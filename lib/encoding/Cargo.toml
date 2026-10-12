@@ -15,6 +15,7 @@ foldhash.workspace = true
 rdf-fusion-common.workspace = true
 datafusion.workspace = true
 thiserror.workspace = true
+geoarrow = "0.8"
 
 [dev-dependencies]
 criterion.workspace = true
