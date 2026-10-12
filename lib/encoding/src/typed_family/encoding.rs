@@ -68,6 +68,7 @@ impl TypedFamilyEncoding {
             TypedFamilyRef::new::<DurationFamily>(),
             TypedFamilyRef::new::<GeometryFamily>(),
             TypedFamilyRef::new::<UnknownFamily>(),
+            TypedFamilyRef::new::<GeometryFamily>(),
         ];
         Self::new_with_families(families)
     }
