@@ -1,8 +1,8 @@
 use crate::plain_term::{PlainTermArray, PlainTermType};
 use crate::typed_family::families::{
-    FamilyArray, FamilyComparator, TypeClaim, TypedFamily,
+    FamilyArray, TypeClaim, TypedFamily,
 };
-use crate::typed_family::{FamilyScalar, TypedFamilyId};
+use crate::typed_family::TypedFamilyId;
 use datafusion::arrow::array::{
     Array, ArrayRef, AsArray, BinaryArray, BooleanArray, Float64Array, Float64Builder,
     GenericBinaryBuilder, StringArray, StructArray,
@@ -135,7 +135,7 @@ pub fn parse_wkt_point(lexical: &str) -> Option<(f64,f64)> {
     }
 
     let keyword = s.get(..5)?;
-    let !keyword.eq_ignore_ascii_case("POINT") {
+    if !keyword.eq_ignore_ascii_case("POINT") {
         return None;
     }
     let body = s[5..].trim_start().strip_prefix('(')?;
@@ -192,8 +192,8 @@ impl FamilyArray for GeometryFamilyArray {
         &self.array
     }
 
-    fn into_array_ref(&self) -> &ArrayRef {
-        &self.array
+    fn into_array_ref(self) -> ArrayRef {
+        self.array
     }
 
     fn null_buffer(&self) -> NullBuffer {
@@ -236,9 +236,105 @@ impl FamilyArray for GeometryFamilyArray {
         for i in 0..len {
             match self.point(i) {
                 Some((x,y)) => {
-                    
+                    let mut bytes = [0u8; 16];
+                    bytes[..8].copy_from_slice(&sortable_f64(x));
+                    bytes[8..].copy_from_slice(&sortable_f64(y));
+                    builder.append_value(bytes);
                 }
+                None => builder.append_null(),
             }
+        }
+        Ok(builder.finish())
+    }
+}
+
+fn sortable_f64(v: f64) -> [u8; 8] {
+    let bits = v.to_bits();
+    let key = if bits >> 63 == 1 {
+        !bits
+    } else {
+        bits | (1 << 63)
+    };
+    key.to_be_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wkt(values: &[&str]) -> PlainTermArray {
+        PlainTermArray::try_new_literals(
+            StringArray::from(values.to_vec()),
+            StringArray::from(vec![GEO_WKT_LITERAL; values.len()]),
+            StringArray::new_null(values.len()),
+            None,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn parses_points() {
+        assert_eq!(parse_wkt_point("POINT(10 20)"), Some((10.0, 20.0)));
+        assert_eq!(parse_wkt_point("  point(-1.5 2e3)"), Some((-1.5, 2000.0)));
+        assert_eq!(parse_wkt_point(&format!("<{CRS84}> POINT(1 2)")), Some((1.0, 2.0)));
+    }
+
+    #[test]
+    fn create_array_from_plain_terms() {
+        let array = GeometryFamily::create_array_from_plain_term(&wkt(&[
+            "POINT (10 20)",
+            "LINESTRING (0 0, 1 1)",
+        ]))
+        .unwrap();
+
+        assert_eq!(array.inner_ref().data_type(), GeometryFamily::data_type());
+        assert_eq!(array.point(0), Some((10.0, 20.0)));
+        assert_eq!(array.x().value(0), 10.0);
+        assert_eq!(array.point(1), None);
+        assert_eq!(array.null_buffer().null_count(), 1);
+    }
+
+    #[test]
+    fn rejects_foreign_datatype() {
+        let input = PlainTermArray::try_new_literals(
+            StringArray::from(vec!["1"]),
+            StringArray::from(vec!["http://www.w3.org/2001/XMLSchema#integer"]),
+            StringArray::new_null(1),
+            None,
+        )
+        .unwrap();
+        assert!(GeometryFamily::create_array_from_plain_term(&input).is_err());
+    }
+
+    #[test]
+    fn roundtrips_to_plain_terms() {
+        let array = GeometryFamily::create_array_from_plain_term(&wkt(&[
+            "Point(10.0 20)",
+            "garbage"
+        ]))
+        .unwrap();
+        let plain = array.cast_to_plain_term_array().unwrap();
+        let parts = plain.as_parts();
+
+        assert_eq!(parts.value.value(0), "POINT (10 20)");
+        assert_eq!(parts.data_type.value(0), GEO_WKT_LITERAL);
+        assert!(plain.as_parts().struct_array.is_null(1));
+    }
+
+    #[test]
+    fn sortable_bytes_follow_numeric_order() {
+        let array = GeometryFamily::create_array_from_plain_term(&wkt(&[
+            "POINT (-5 0)",
+            "POINT (-1 0)",
+            "POINT (0 0)",
+            "POINT (3 -1)",
+            "POINT (3 2)",
+        ]))
+        .unwrap();
+        let bytes = array.cast_to_sortable_bytes().unwrap();
+        for i in 1..bytes.len() {
+            assert!(bytes.value(i-1) < bytes.value(i), "row {i}");
         }
     }
 }
+
