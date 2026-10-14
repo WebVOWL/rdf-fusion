@@ -5142,6 +5142,7 @@ dependencies = [
  "object_store",
  "oxrdfio",
  "oxttl",
+ "quick-xml 0.37.5",
  "rdf-fusion",
  "rdf-fusion-common",
  "rdf-fusion-sparql-parser",
