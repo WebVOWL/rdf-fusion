@@ -73,6 +73,12 @@ deltalake = { version = "1.1", features = ["datafusion", "datafusion-ext"] }
 reqwest = { version = "0.12", features = ["stream"] }
 tokio = { version = "1.52", features = ["rt", "sync", "macros"] }
 
+# GeoSPARQL 
+geoarrow-array = "0.9"
+geoarrow-schema = "0.9"
+geo-traits = "0.3"
+wkt = "0.14"
+
 # Logging / Tracing
 
 tracing = "0.1"

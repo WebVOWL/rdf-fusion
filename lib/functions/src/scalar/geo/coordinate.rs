@@ -7,6 +7,8 @@ use datafusion::common::exec_err;
 use datafusion::logical_expr::{
     ColumnarValue, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature, Volatility,
 };
+use geo_traits::{CoordTrait, GeometryTrait, GeometryType as Kind, PointTrait};
+use geoarrow_array::{GeoArrowArray, GeoArrowArrayAccessor};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray, NumericFamily, NumericFamilyArray, TypedFamily,
@@ -54,11 +56,21 @@ impl Axis {
         }
     }
 
-    fn values(self, points:&GeometryFamilyArray) -> &Float64Array {
-        match self {
-            Axis::X => points.x(),
-            Axis::Y => points.y(),
-        }
+    fn values(self, geometries: &GeometryFamilyArray) -> Float64Array {
+        let geometries = geometries.geometries();
+        (0..geometries.len())
+            .map(|i| {
+                let geometry = geometries.get(i).ok()??;
+                let Kind::Point(point) = geometry.as_type() else {
+                    return None;
+                };
+                let coord = point.coord()?;
+                Some(match self {
+                    Axis::X => coord.x(),
+                    Axis::Y => coord.y(),
+                })
+            })
+            .collect()
     }
 }
 
@@ -121,11 +133,8 @@ impl ScalarUDFImpl for CoordinateSparqlUDF {
                         DowncastTypedFamilyArray::Extension(id, array)
                             if id == GeometryFamily::FAMILY_ID => 
                         {
-                            let points = GeometryFamilyArray::from_array_unchecked(array);
-                            let coords = Float64Array::new(
-                                self.axis.values(&points).values().clone(),
-                                points.inner_ref().logical_nulls(),
-                            );
+                            let geometries = GeometryFamilyArray::from_array_unchecked(array);
+                            let coords = self.axis.values(&geometries);
                             tf_encoding.create_array_with_single_family(
                                 NumericFamily::FAMILY_ID,
                                 NumericFamilyArray::new_doubles(coords).into_array_ref(),
@@ -158,7 +167,11 @@ mod tests {
         let tf_encoding = Arc::clone(encodings.typed_family());
 
         let input = PlainTermArray::try_new_literals(
-            StringArray::from(vec!["POINT (10 20)", "LINESTRING (0 0, 1 1)", "5"]),
+            StringArray::from(vec![
+                "POINT (10 20)", 
+                "POLYGON ((0 0, 10 0, 10 10, 0 0))", 
+                "5",
+            ]),
             StringArray::from(vec![GEO_WKT_LITERAL, GEO_WKT_LITERAL, XSD_INTEGER]),
             StringArray::new_null(3),
             None,

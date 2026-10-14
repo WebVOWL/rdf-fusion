@@ -1,0 +1,126 @@
+#![cfg(test)]
+#![allow(clippy::panic_in)]
+
+use futures::StreamExt;
+use rdf_fusion::execution::results::QueryResults;
+use rdf_fusion::store::Store;
+use rdf_fusion_common::{RdfFormat, Term};
+use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
+use std::error::Error;
+
+const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
+
+const DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:alice ex:location "POINT (10 20)"^^geo:wktLiteral .
+ex:park ex:shape     "PLOYGON ((0 0, 10 0, 10 10, 0 0))"^^geo:wktLiteral .
+"#;
+
+const PREFIXES: &str = r#"
+PREFIX ex:   <http://example.com/>
+PREFIX geo:  <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+"#;
+
+async fn store_with_data() -> Result<Store, Box<dyn Error>> {
+    let store = Store::new_in_memory().await;
+    store
+        .load_from_reader(
+            DATA.as_bytes(),
+            RdfFileScanOptions::with_format(RdfFormat::Turtle),
+        )
+        .await?;
+    Ok(store)
+}
+
+async fn select(
+    store: &Store,
+    query: &str,
+    vars: &[&str],
+) -> Result<Vec<Vec<Option<Term>>>, Box<dyn Error>> {
+    let QueryResults::Solutions(mut solutions) =
+        store.query(&format!("{PREFIXES}{query}")).await?
+    else {
+        panic!("Expected QueryResults::Solutions");
+    };
+
+    let mut rows = Vec::new();
+    while let Some(solution) = solutions.next().await {
+        let solution = solution?;
+        rows.push(vars.iter().map(|v| solution.get(*v).cloned()).collect());
+    }
+    Ok(rows)
+}
+
+fn assert_double(term: &Option<Term>, expected: f64) {
+    let Some(Term::Literal(literal)) = term else {
+        panic!("Expected a literal, got {term:?}");
+    };
+    assert_eq!(literal.datatype().as_str(), XSD_DOUBLE);
+    assert_eq!(literal.value().parse::<f64>().unwrap(), expected);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_get_x_and_get_y_of_point() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?x ?y WHERE {
+            ex:alice ex:location ?loc .
+            BIND(geof:getX(?loc) AS ?x)
+            BIND(geof:getY(?loc) AS ?y)
+        }", 
+        &["x","y"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_double(&rows[0][0], 10.0);
+    assert_double(&rows[0][1], 20.0);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_get_x_of_unsuppored_geometry_is_unbound() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?x WHERE {
+            ex:park ex:shape ?shape .
+            BIND(geof:getX(?shape) AS ?x)
+        }", 
+        &["x"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0][0], None);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?s WHERE {
+            ?s ?p ?geom .
+            FILTER(geof:getX(?geom) > 5)
+        }", 
+        &["s"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0][0].as_ref().map(ToString::to_string).as_deref(),
+        Some("<http://example.com/alice>")
+    );
+    Ok(())
+}
+

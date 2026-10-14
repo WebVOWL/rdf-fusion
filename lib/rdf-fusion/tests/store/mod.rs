@@ -11,6 +11,7 @@ use std::sync::Arc;
 use url::Url;
 
 mod dump_fallback;
+mod geo_tests;
 mod store_tests;
 
 pub async fn create_store_for_result(

@@ -15,11 +15,14 @@ foldhash.workspace = true
 rdf-fusion-common.workspace = true
 datafusion.workspace = true
 thiserror.workspace = true
-geoarrow = "0.8"
+geoarrow-array.workspace = true
+geoarrow-schema.workspace = true
+wkt.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
 insta.workspace = true
+geo-traits.workspace = true
 
 [lints]
 workspace = true
