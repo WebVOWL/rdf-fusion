@@ -5,6 +5,7 @@ pub mod conversion;
 pub mod dates_and_times;
 pub mod error;
 pub mod functional_form;
+pub mod geo;
 pub mod numeric;
 mod renamed;
 pub mod signature;
