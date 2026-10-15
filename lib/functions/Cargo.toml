@@ -1,49 +1,49 @@
 [package]
-name = "rdf-fusion-functions"
-version.workspace = true
-authors.workspace = true
-license.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-description = """
+    authors.workspace=true
+    description="""
 RDF Fusion Functions
 """
+    edition.workspace=true
+    license.workspace=true
+    name="rdf-fusion-functions"
+    rust-version.workspace=true
+    version.workspace=true
 
 [dependencies]
-async-trait.workspace = true
-base16ct.workspace = true
-datafusion.workspace = true
-arrow-string.workspace = true
-rdf-fusion-compute.workspace = true
-rdf-fusion-extensions.workspace = true
-rdf-fusion-encoding.workspace = true
-rdf-fusion-common.workspace = true
-itertools.workspace = true
-md-5.workspace = true
-sha1.workspace = true
-sha2.workspace = true
-rand.workspace = true
-regex.workspace = true
-thiserror.workspace = true
-uuid = { workspace = true, features = ["v4"] }
-futures.workspace = true
-tokio = { workspace = true, features = ["rt"] }
-geo-traits = { workspace = true, features = ["geo-types"] }
-geo.workspace = true
-geoarrow-array.workspace = true
+    arrow-string.workspace=true
+    async-trait.workspace=true
+    base16ct.workspace=true
+    datafusion.workspace=true
+    futures.workspace=true
+    geo.workspace=true
+    geo-traits={workspace=true, features=["geo-types"]}
+    geoarrow.workspace=true
+    itertools.workspace=true
+    md-5.workspace=true
+    rand.workspace=true
+    rdf-fusion-common.workspace=true
+    rdf-fusion-compute.workspace=true
+    rdf-fusion-encoding.workspace=true
+    rdf-fusion-extensions.workspace=true
+    regex.workspace=true
+    sha1.workspace=true
+    sha2.workspace=true
+    thiserror.workspace=true
+    tokio={workspace=true, features=["rt"]}
+    uuid={workspace=true, features=["v4"]}
 
 [dev-dependencies]
-criterion = { workspace = true, features = ["async_tokio"] }
-insta.workspace = true
-tokio.workspace = true
+    criterion={workspace=true, features=["async_tokio"]}
+    insta.workspace=true
+    tokio.workspace=true
 
 [lints]
-workspace = true
+    workspace=true
 
 [[bench]]
-name = "scalar"
-harness = false
+    harness=false
+    name="scalar"
 
 [[bench]]
-name = "scalar_binary"
-harness = false
+    harness=false
+    name="scalar_binary"

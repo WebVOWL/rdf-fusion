@@ -1,5 +1,7 @@
-mod coordinate;
-mod relation;
+pub mod coordinate;
 
-pub use coordinate::*;
-pub use relation::*;
+#[macro_use]
+pub mod relation;
+pub mod egenhofer;
+pub mod region_connection_calc;
+pub mod simple_features;

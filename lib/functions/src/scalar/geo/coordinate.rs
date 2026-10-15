@@ -8,13 +8,15 @@ use datafusion::logical_expr::{
     ColumnarValue, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature, Volatility,
 };
 use geo_traits::{CoordTrait, GeometryTrait, GeometryType as Kind, PointTrait};
-use geoarrow_array::{GeoArrowArray, GeoArrowArrayAccessor};
+use geoarrow::array::{GeoArrowArray, GeoArrowArrayAccessor};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray, NumericFamily, NumericFamilyArray, TypedFamily,
+    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    NumericFamily, NumericFamilyArray, TypedFamily,
 };
 use rdf_fusion_encoding::{
-    DowncastEncodingArgs, EncodingArray, EncodingName, RdfFusionEncodings, TermEncoding, detect_encoding_from_types,
+    DowncastEncodingArgs, EncodingArray, EncodingName, RdfFusionEncodings, TermEncoding,
+    detect_encoding_from_types,
 };
 use std::fmt::{Debug, Formatter};
 
