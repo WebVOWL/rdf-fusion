@@ -28,7 +28,8 @@ thiserror.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 futures.workspace = true
 tokio = { workspace = true, features = ["rt"] }
-geo-traits.workspace = true
+geo-traits = { workspace = true, features = ["geo-types"] }
+geo.workspace = true
 geoarrow-array.workspace = true
 
 [dev-dependencies]

@@ -17,15 +17,18 @@ use std::str::FromStr;
 use std::sync::LazyLock;
 use wkt::Wkt;
 
+/// geo:wktLiteral
 pub const GEO_WKT_LITERAL: &str = "http://www.opengis.net/ont/geosparql#wktLiteral";
 
+/// The default coordinate reference system (CRS84)
 pub const CRS84: &str = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
 
 
-
+/// Family for GeoSPARQL geometries of any type.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GeometryFamily {}
 
+/// The GeoArrow type of the family array.
 static GEOMETRY_TYPE: LazyLock<GeometryType> = 
     LazyLock::new(|| GeometryType::default().with_coord_type(CoordType::Separated));
 
@@ -38,6 +41,7 @@ static CLAIM: LazyLock<TypeClaim> = LazyLock::new(|| {
 });
 
 impl GeometryFamily {
+    /// The GeoArrow type used for this family.
     pub fn geometry_type() -> &'static GeometryType {
         &GEOMETRY_TYPE
     }
@@ -82,6 +86,7 @@ impl TypedFamily for GeometryFamily {
     }
 }
 
+/// Error handing for input with terms not claimed by this family.
 fn validate_input(array: &PlainTermArray) -> Result<(), ArrowError> {
     let parts = array.as_parts();
     for i in 0..parts.struct_array.len() {
@@ -107,6 +112,7 @@ fn validate_input(array: &PlainTermArray) -> Result<(), ArrowError> {
     Ok(())
 }
 
+/// Only accepts the CRS84 coordinate reference system (need fix to support other coordinate systems)
 pub fn parse_wkt(lexical: &str) -> Option<Wkt<f64>> {
     let mut s = lexical.trim();
 
@@ -133,11 +139,13 @@ pub struct GeometryFamilyArray {
     geometries: GeometryArray,
 }
 
+
 impl GeometryFamilyArray {
     pub fn geometries(&self) -> &GeometryArray {
         &self.geometries
     }
 
+    /// Turns geometries into WKT text
     pub fn wkt(&self, index: usize) -> Option<String> {
         let geometry = self.geometries.get(index).ok()??;
         let mut out = String::new();
@@ -152,7 +160,7 @@ impl FamilyArray for GeometryFamilyArray {
     fn from_array_unchecked(array: ArrayRef) -> Self {
         let geometries = GeometryArray::try_from((array.as_ref(), GEOMETRY_TYPE.clone()))
             .expect("Array of the geometry family must be a GeoArrow geometry array");
-        Self { array, geometries}
+        Self {array, geometries}
     }
 
     fn inner_ref(&self) -> &ArrayRef {

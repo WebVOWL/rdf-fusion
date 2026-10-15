@@ -15,7 +15,8 @@ const DATA: &str = r#"
 @prefix geo: <http://www.opengis.net/ont/geosparql#> .
 
 ex:alice ex:location "POINT (10 20)"^^geo:wktLiteral .
-ex:park ex:shape     "PLOYGON ((0 0, 10 0, 10 10, 0 0))"^^geo:wktLiteral .
+ex:bob ex:location "POINT (5 2)"^^geo:wktLiteral .
+ex:park ex:shape     "POLYGON ((0 0, 10 0, 10 10, 0 0))"^^geo:wktLiteral .
 "#;
 
 const PREFIXES: &str = r#"
@@ -121,6 +122,56 @@ async fn test_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
         rows[0][0].as_ref().map(ToString::to_string).as_deref(),
         Some("<http://example.com/alice>")
     );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_who_is_in_the_park() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?person WHERE {
+            ?person ex:location ?loc .
+            ex:park ex:shape ?shape .
+            FILTER(geof:sfWithin(?loc, ?shape))
+        }", 
+        &["person"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0][0].as_ref().map(ToString::to_string).as_deref(),
+        Some("<http://example.com/bob>")
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_sf_within_returns_boolean() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?inside WHERE {
+            ex:alice ex:location ?loc .
+            ex:park ex:shape ?shape .
+            BIND(geof:sfWithin(?loc, ?shape) AS ?inside)
+        }", 
+        &["inside"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    let Some(Term::Literal(literal)) = &rows[0][0] else {
+        panic!("Expected a literal, got {:?}", rows[0][0]);
+    };
+    assert_eq!(
+        literal.datatype().as_str(),
+        "http://www.w3.org/2001/XMLSchema#boolean"
+    );
+    assert_eq!(literal.value(), "false");
     Ok(())
 }
 
