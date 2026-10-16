@@ -104,7 +104,7 @@ impl DefaultRdfFusionFunctionRegistry {
                 udafs: HashMap::default(),
             })),
         };
-        register_functions(&mut registry)
+        register_builtin_functions(&mut registry)
             .expect("Default functions should be registered without errors");
         registry
     }
@@ -127,6 +127,22 @@ impl DefaultRdfFusionFunctionRegistry {
             }
         }
         Ok(())
+    }
+
+    /// Register multiple UDFs.
+    pub fn register_udfs(self, udfs: impl IntoIterator<Item = ScalarUDF>) -> Self {
+        for udf in udfs {
+            self.register_udf(Arc::new(udf));
+        }
+        self
+    }
+
+    /// Register multiple UDAFs.
+    pub fn register_udafs(self, udafs: impl IntoIterator<Item = AggregateUDF>) -> Self {
+        for udaf in udafs {
+            self.register_udaf(Arc::new(udaf));
+        }
+        self
     }
 }
 
@@ -283,7 +299,9 @@ where
     ScalarUDF::new_from_impl(renamed)
 }
 
-fn register_functions(registry: &mut DefaultRdfFusionFunctionRegistry) -> DFResult<()> {
+fn register_builtin_functions(
+    registry: &mut DefaultRdfFusionFunctionRegistry,
+) -> DFResult<()> {
     let scalar_fns: Vec<ScalarUDF> = vec![
         str_udf(registry.encodings.clone())?,
         lang_udf(registry.encodings.clone())?,
@@ -370,7 +388,7 @@ fn register_functions(registry: &mut DefaultRdfFusionFunctionRegistry) -> DFResu
         with_string_encoding(registry.encodings.clone()),
         effective_boolean_value_udf(registry.encodings.clone())?,
         is_compatible_udf(registry.encodings.clone())?,
-        get_x_udf(registry.encodings.clone())?, // TODO:
+        get_x_udf(registry.encodings.clone())?,
         get_y_udf(registry.encodings.clone())?,
         sf_within_udf(registry.encodings.clone())?,
     ];
