@@ -31,7 +31,7 @@ use std::hash::Hash;
 ///
 /// # Examples
 /// ```
-/// relation_udf!(sf_within_udf, SimpleFeatures::Within);
+/// geo_relation_udf!(sf_within_udf, SimpleFeatures::Within);
 /// ```
 /// generates the following function:
 /// ```
@@ -44,17 +44,19 @@ use std::hash::Hash;
 ///    )))
 /// }
 /// ```
-macro_rules! relation_udf {
+#[macro_export]
+macro_rules! geo_relation_udf {
     ($fn_name:ident, $op:path) => {
         pub fn $fn_name(
-            encodings: rdf_fusion_encoding::RdfFusionEncodings,
+            encodings: $crate::scalar::geo::__private::RdfFusionEncodings,
         ) -> Result<
-            datafusion::logical_expr::ScalarUDF,
+            std::sync::Arc<datafusion::logical_expr::ScalarUDF>,
             $crate::scalar::error::SparqlUDFCreationError,
         > {
-            Ok(datafusion::logical_expr::ScalarUDF::new_from_impl(
+            let udf = datafusion::logical_expr::ScalarUDF::new_from_impl(
                 $crate::scalar::geo::relation::GeoSparqlRelationUDF::new(encodings, $op),
-            ))
+            );
+            Ok(std::sync::Arc::new(udf))
         }
     };
 }
@@ -90,14 +92,14 @@ pub trait GeoRelationOp:
 /// [ScalarUDFImpl] for operators satisfying the trait [GeoRelationOp], i.e. binary operators
 /// on geometries that return a boolean value.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct GeoSparqlRelationUDF<Op: GeoRelationOp> {
+pub struct GeoSparqlRelationUDF<GeoRelationOp> {
     encodings: RdfFusionEncodings,
     signature: Signature,
     name: String,
-    op: Op,
+    op: GeoRelationOp,
 }
 
-impl<Op: GeoRelationOp> Debug for GeoSparqlRelationUDF<Op> {
+impl<T: GeoRelationOp> Debug for GeoSparqlRelationUDF<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SimpleFeaturesSparqlUDF")
             .field("relation", &self.op)
@@ -106,8 +108,8 @@ impl<Op: GeoRelationOp> Debug for GeoSparqlRelationUDF<Op> {
     }
 }
 
-impl<Op: GeoRelationOp> GeoSparqlRelationUDF<Op> {
-    pub fn new(encodings: RdfFusionEncodings, op: Op) -> Self {
+impl<T: GeoRelationOp> GeoSparqlRelationUDF<T> {
+    pub fn new(encodings: RdfFusionEncodings, op: T) -> Self {
         let type_signature = SparqlUDFTypeSignatureBuilder::new()
             .with_supported_encoding(encodings.typed_family().as_ref())
             .with_binary_arity()
@@ -141,7 +143,7 @@ impl<Op: GeoRelationOp> GeoSparqlRelationUDF<Op> {
     }
 }
 
-impl<Op: GeoRelationOp> ScalarUDFImpl for GeoSparqlRelationUDF<Op> {
+impl<T: GeoRelationOp> ScalarUDFImpl for GeoSparqlRelationUDF<T> {
     fn name(&self) -> &str {
         &self.name
     }

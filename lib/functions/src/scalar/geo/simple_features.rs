@@ -1,14 +1,14 @@
 use crate::scalar::geo::relation::GeoRelationOp;
 use std::fmt::{Debug, Display, Formatter};
 
-relation_udf!(sf_contains_udf, SimpleFeatures::Contains);
-relation_udf!(sf_crosses_udf, SimpleFeatures::Crosses);
-relation_udf!(sf_disjoint_udf, SimpleFeatures::Disjoint);
-relation_udf!(sf_equals_udf, SimpleFeatures::Equals);
-relation_udf!(sf_intersects_udf, SimpleFeatures::Intersects);
-relation_udf!(sf_overlaps_udf, SimpleFeatures::Overlaps);
-relation_udf!(sf_touches_udf, SimpleFeatures::Touches);
-relation_udf!(sf_within_udf, SimpleFeatures::Within);
+geo_relation_udf!(sf_contains_udf, SimpleFeatures::Contains);
+geo_relation_udf!(sf_crosses_udf, SimpleFeatures::Crosses);
+geo_relation_udf!(sf_disjoint_udf, SimpleFeatures::Disjoint);
+geo_relation_udf!(sf_equals_udf, SimpleFeatures::Equals);
+geo_relation_udf!(sf_intersects_udf, SimpleFeatures::Intersects);
+geo_relation_udf!(sf_overlaps_udf, SimpleFeatures::Overlaps);
+geo_relation_udf!(sf_touches_udf, SimpleFeatures::Touches);
+geo_relation_udf!(sf_within_udf, SimpleFeatures::Within);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SimpleFeatures {
@@ -116,7 +116,7 @@ mod tests {
         let udf = sf_within_udf(encodings).unwrap();
         assert_eq!(udf.name(), SimpleFeatures::Within.to_string());
 
-        let batches = evaluate_binary_function_for_test(lhs, rhs, Arc::new(udf))
+        let batches = evaluate_binary_function_for_test(lhs, rhs, udf)
             .collect()
             .await
             .unwrap();

@@ -2,14 +2,14 @@ use crate::scalar::geo::relation::GeoRelationOp;
 use std::fmt::{Debug, Display, Formatter};
 use std::hash::Hash;
 
-relation_udf!(rcc_dc_udf, RegionConnectionCalculus::DC);
-relation_udf!(rcc_ec_udf, RegionConnectionCalculus::EC);
-relation_udf!(rcc_eq_udf, RegionConnectionCalculus::EQ);
-relation_udf!(rcc_ntpp_udf, RegionConnectionCalculus::NTPP);
-relation_udf!(rcc_ntppi_udf, RegionConnectionCalculus::NTPPI);
-relation_udf!(rcc_po_udf, RegionConnectionCalculus::PO);
-relation_udf!(rcc_tpp_udf, RegionConnectionCalculus::TPP);
-relation_udf!(rcc_tppi_udf, RegionConnectionCalculus::TPPI);
+geo_relation_udf!(rcc_dc_udf, RegionConnectionCalculus::DC);
+geo_relation_udf!(rcc_ec_udf, RegionConnectionCalculus::EC);
+geo_relation_udf!(rcc_eq_udf, RegionConnectionCalculus::EQ);
+geo_relation_udf!(rcc_ntpp_udf, RegionConnectionCalculus::NTPP);
+geo_relation_udf!(rcc_ntppi_udf, RegionConnectionCalculus::NTPPI);
+geo_relation_udf!(rcc_po_udf, RegionConnectionCalculus::PO);
+geo_relation_udf!(rcc_tpp_udf, RegionConnectionCalculus::TPP);
+geo_relation_udf!(rcc_tppi_udf, RegionConnectionCalculus::TPPI);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RegionConnectionCalculus {

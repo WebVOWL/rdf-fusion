@@ -1,0 +1,6 @@
+@prefix ex: <http://example.org/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:alice ex:location "POINT (10 20)"^^geo:wktLiteral .
+ex:bob ex:location "POINT (5 2)"^^geo:wktLiteral .
+ex:park ex:shape "POLYGON ((0 0, 10 0, 10 10, 0 0))"^^geo:wktLiteral .

@@ -2,14 +2,14 @@ use crate::scalar::geo::relation::GeoRelationOp;
 use std::fmt::{Debug, Display, Formatter};
 use std::hash::Hash;
 
-relation_udf!(eh_contains_udf, Egenhofer::Contains);
-relation_udf!(eh_covered_by_udf, Egenhofer::CoveredBy);
-relation_udf!(eh_covers_udf, Egenhofer::Covers);
-relation_udf!(eh_disjoint_udf, Egenhofer::Disjoint);
-relation_udf!(eh_equals_udf, Egenhofer::Equals);
-relation_udf!(eh_meet_udf, Egenhofer::Meet);
-relation_udf!(eh_overlap_udf, Egenhofer::Overlap);
-relation_udf!(eh_inside_udf, Egenhofer::Inside);
+geo_relation_udf!(eh_contains_udf, Egenhofer::Contains);
+geo_relation_udf!(eh_covered_by_udf, Egenhofer::CoveredBy);
+geo_relation_udf!(eh_covers_udf, Egenhofer::Covers);
+geo_relation_udf!(eh_disjoint_udf, Egenhofer::Disjoint);
+geo_relation_udf!(eh_equals_udf, Egenhofer::Equals);
+geo_relation_udf!(eh_meet_udf, Egenhofer::Meet);
+geo_relation_udf!(eh_overlap_udf, Egenhofer::Overlap);
+geo_relation_udf!(eh_inside_udf, Egenhofer::Inside);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Egenhofer {
