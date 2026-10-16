@@ -1,5 +1,6 @@
 mod avg;
 mod count;
+mod geo;
 mod group_concat;
 mod min_max;
 mod numeric_state;
