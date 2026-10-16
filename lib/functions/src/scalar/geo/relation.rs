@@ -22,6 +22,7 @@ use std::fmt::{Debug, Display, Formatter};
 use std::hash::Hash;
 
 /// Defines a function that produces a [GeoSparqlRelationUDF] with the given [GeoRelationOp].
+/// The function is called in a SPARQL query by using the [Display] string of the [GeoRelationOp].
 ///
 /// # Arguments:
 ///
