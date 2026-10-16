@@ -1,15 +1,15 @@
 use crate::plain_term::{PlainTermArray, PlainTermType};
-use crate::typed_family::families::{FamilyArray, TypeClaim, TypedFamily,};
 use crate::typed_family::TypedFamilyId;
+use crate::typed_family::families::{FamilyArray, TypeClaim, TypedFamily};
 use datafusion::arrow::array::{
     Array, ArrayRef, BinaryArray, BooleanArray, GenericBinaryBuilder, StringArray,
 };
 use datafusion::arrow::datatypes::DataType;
 use datafusion::arrow::error::ArrowError;
-use geoarrow_array::array::GeometryArray;
-use geoarrow_array::builder::GeometryBuilder;
-use geoarrow_array::{GeoArrowArray, GeoArrowArrayAccessor};
-use geoarrow_schema::{CoordType, GeometryType};
+use geoarrow::array::{
+    GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, GeometryBuilder,
+};
+use geoarrow::datatypes::{CoordType, GeometryType};
 use rdf_fusion_common::{AResult, NamedNode};
 use std::collections::BTreeSet;
 use std::fmt::{Debug, Formatter};
@@ -23,13 +23,12 @@ pub const GEO_WKT_LITERAL: &str = "http://www.opengis.net/ont/geosparql#wktLiter
 /// The default coordinate reference system (CRS84)
 pub const CRS84: &str = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
 
-
 /// Family for GeoSPARQL geometries of any type.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GeometryFamily {}
 
 /// The GeoArrow type of the family array.
-static GEOMETRY_TYPE: LazyLock<GeometryType> = 
+static GEOMETRY_TYPE: LazyLock<GeometryType> =
     LazyLock::new(|| GeometryType::default().with_coord_type(CoordType::Separated));
 
 static DATA_TYPE: LazyLock<DataType> = LazyLock::new(|| GEOMETRY_TYPE.data_type());
@@ -60,7 +59,7 @@ impl TypedFamily for GeometryFamily {
         &CLAIM
     }
 
-    fn create_array_from_plain_term(array: &PlainTermArray,) -> AResult<Self::Array> {
+    fn create_array_from_plain_term(array: &PlainTermArray) -> AResult<Self::Array> {
         validate_input(array)?;
 
         let parts = array.as_parts();
@@ -69,7 +68,7 @@ impl TypedFamily for GeometryFamily {
         for i in 0..parts.struct_array.len() {
             match parse_wkt(parts.value.value(i)) {
                 Some(geometry) => {
-                    if builder.push_geometry(Some(&geometry)).is_err(){
+                    if builder.push_geometry(Some(&geometry)).is_err() {
                         builder.push_null();
                     }
                 }
@@ -82,7 +81,6 @@ impl TypedFamily for GeometryFamily {
             array: geometries.to_array_ref(),
             geometries,
         })
-        
     }
 }
 
@@ -128,7 +126,7 @@ pub fn parse_wkt(lexical: &str) -> Option<Wkt<f64>> {
 }
 
 impl Debug for GeometryFamily {
-    fn fmt(&self, f:&mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.write_str(Self::FAMILY_ID.as_str())
     }
 }
@@ -138,7 +136,6 @@ pub struct GeometryFamilyArray {
     array: ArrayRef,
     geometries: GeometryArray,
 }
-
 
 impl GeometryFamilyArray {
     pub fn geometries(&self) -> &GeometryArray {
@@ -160,7 +157,7 @@ impl FamilyArray for GeometryFamilyArray {
     fn from_array_unchecked(array: ArrayRef) -> Self {
         let geometries = GeometryArray::try_from((array.as_ref(), GEOMETRY_TYPE.clone()))
             .expect("Array of the geometry family must be a GeoArrow geometry array");
-        Self {array, geometries}
+        Self { array, geometries }
     }
 
     fn inner_ref(&self) -> &ArrayRef {
@@ -241,7 +238,10 @@ mod tests {
     fn rejects_unsupported() {
         assert!(parse_wkt("POINT(a b)").is_none());
         assert!(parse_wkt("NOT WKT").is_none());
-        assert!(parse_wkt("<http://www.opengis.net/def/crs/EPSG/0/4326> POINT(1 2)").is_none());     
+        assert!(
+            parse_wkt("<http://www.opengis.net/def/crs/EPSG/0/4326> POINT(1 2)")
+                .is_none()
+        );
     }
 
     #[test]
@@ -278,7 +278,9 @@ mod tests {
 
     #[test]
     fn survives_from_array_unchecked() {
-        let array = GeometryFamily::create_array_from_plain_term(&wkt_terms(&["POINT (1 2)"])).unwrap();
+        let array =
+            GeometryFamily::create_array_from_plain_term(&wkt_terms(&["POINT (1 2)"]))
+                .unwrap();
 
         let rebuilt = GeometryFamilyArray::from_array_unchecked(array.into_array_ref());
         assert!(same_wkt(&rebuilt.wkt(0).unwrap(), "POINT (1 2)"));
@@ -301,7 +303,7 @@ mod tests {
         let array = GeometryFamily::create_array_from_plain_term(&wkt_terms(&[
             "Point(10.0 20)",
             "POLYGON ((0 0, 10 0, 10 10, 0 0))",
-            "garbage"
+            "garbage",
         ]))
         .unwrap();
         let plain = array.cast_to_plain_term_array().unwrap();
@@ -309,11 +311,10 @@ mod tests {
 
         assert!(same_wkt(parts.value.value(0), "POINT (10 20)"));
         assert!(same_wkt(
-            parts.value.value(1), 
+            parts.value.value(1),
             "POLYGON ((0 0, 10 0, 10 10, 0 0))"
         ));
         assert_eq!(parts.data_type.value(0), GEO_WKT_LITERAL);
         assert!(parts.struct_array.is_null(2));
     }
 }
-

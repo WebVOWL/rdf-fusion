@@ -130,19 +130,25 @@ impl DefaultRdfFusionFunctionRegistry {
     }
 
     /// Register multiple UDFs.
-    pub fn register_udfs(self, udfs: impl IntoIterator<Item = ScalarUDF>) -> Self {
+    pub fn register_udfs(
+        self,
+        udfs: impl IntoIterator<Item = ScalarUDF>,
+    ) -> DFResult<Self> {
         for udf in udfs {
-            self.register_udf(Arc::new(udf));
+            self.register_udf(Arc::new(udf))?;
         }
-        self
+        Ok(self)
     }
 
     /// Register multiple UDAFs.
-    pub fn register_udafs(self, udafs: impl IntoIterator<Item = AggregateUDF>) -> Self {
+    pub fn register_udafs(
+        self,
+        udafs: impl IntoIterator<Item = AggregateUDF>,
+    ) -> DFResult<Self> {
         for udaf in udafs {
-            self.register_udaf(Arc::new(udaf));
+            self.register_udaf(Arc::new(udaf))?;
         }
-        self
+        Ok(self)
     }
 }
 
