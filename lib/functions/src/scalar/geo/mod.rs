@@ -2,7 +2,7 @@
 pub mod relation;
 pub mod coordinate;
 pub mod egenhofer;
-pub mod extent;
+// pub mod extent;
 pub mod region_connection_calc;
 pub mod simple_features;
 
