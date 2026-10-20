@@ -75,7 +75,7 @@ impl SpatialAggregate {
 }
 */
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct SpatialUDAF {
+pub struct SpatialUDAF {
     encoding: TypedFamilyEncodingRef,
     name: String,
     signature: Signature,
@@ -109,7 +109,7 @@ impl AggregateUDFImpl for SpatialUDAF {
 
     fn accumulator(&self, _acc_args: AccumulatorArgs) -> DFResult<Box<dyn Accumulator>> {
         Ok(Box::new(UnionAccumulator::new(
-            self.encoding.clone(),
+            Arc::clone(&self.encoding),
             self.typ.clone(),
         )))
     }
@@ -197,8 +197,7 @@ impl UnionAccumulator {
 
 impl Accumulator for UnionAccumulator {
     fn update_batch(&mut self, values: &[ArrayRef]) -> DFResult<()> {
-        self.acc_union(&values[0], true);
-        Ok(())
+        self.acc_union(&values[0], true)
     }
 
     fn evaluate(&mut self) -> DFResult<ScalarValue> {
@@ -219,7 +218,6 @@ impl Accumulator for UnionAccumulator {
     }
 
     fn merge_batch(&mut self, states: &[ArrayRef]) -> DFResult<()> {
-        self.acc_union(&states[0], true);
-        Ok(())
+        self.acc_union(&states[0], true)
     }
 }
