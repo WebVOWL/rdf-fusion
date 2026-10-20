@@ -1,12 +1,14 @@
 #![cfg(test)]
-#![allow(clippy::panic_in)]
 
+use datafusion::logical_expr::AggregateUDF;
 use futures::StreamExt;
 use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::store::Store;
 use rdf_fusion_common::{RdfFormat, Term};
+use rdf_fusion_execution::results::QueryResultsFormat;
+use rdf_fusion_functions::aggregates::spatial::SpatialUDAF;
 use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
-use std::error::Error;
+use std::{error::Error, sync::Arc};
 
 const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
 
@@ -16,7 +18,11 @@ const DATA: &str = r#"
 
 ex:alice ex:location "POINT (10 20)"^^geo:wktLiteral .
 ex:bob ex:location "POINT (5 2)"^^geo:wktLiteral .
-ex:park ex:shape     "POLYGON ((0 0, 10 0, 10 10, 0 0))"^^geo:wktLiteral .
+ex:park ex:shape "POLYGON ((0 0, 10 0, 10 10, 0 0))"^^geo:wktLiteral .
+
+ex:right ex:shape "POLYGON((4 0, 4 4, 8 4, 8 0, 4 0))"^^geo:wktLiteral .
+ex:left ex:shape "POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))"^^geo:wktLiteral .
+ex:sep_pcs ex:shape "POLYGON((14 10, 14 14, 18 14, 18 10, 14 10))"^^geo:wktLiteral .
 "#;
 
 const PREFIXES: &str = r#"
@@ -64,6 +70,36 @@ fn assert_double(term: &Option<Term>, expected: f64) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geo_spatial_union() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let context = store.context();
+    let registry = context.functions();
+    let udaf = AggregateUDF::new_from_impl(SpatialUDAF::new(Arc::clone(
+        context.encodings().typed_family(),
+    )));
+    registry.register_udaf(Arc::new(udaf))?;
+
+    let query = "
+    SELECT (geof:union(?s) AS ?geo)
+    WHERE {
+        ?s ex:shape ?o
+    }
+    ";
+    let result = store.query(format!("{PREFIXES}\n{query}").as_str()).await?;
+
+    let mut result_buffer = Vec::new();
+    result
+        .write(&mut result_buffer, QueryResultsFormat::Csv)
+        .await?;
+    let result = String::from_utf8(result_buffer)?;
+
+    println!("{result}");
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_get_x_and_get_y_of_point() -> Result<(), Box<dyn Error>> {
     let store = store_with_data().await?;
 
@@ -73,8 +109,8 @@ async fn test_get_x_and_get_y_of_point() -> Result<(), Box<dyn Error>> {
             ex:alice ex:location ?loc .
             BIND(geof:getX(?loc) AS ?x)
             BIND(geof:getY(?loc) AS ?y)
-        }", 
-        &["x","y"],
+        }",
+        &["x", "y"],
     )
     .await?;
 
@@ -93,7 +129,7 @@ async fn test_get_x_of_unsuppored_geometry_is_unbound() -> Result<(), Box<dyn Er
         "SELECT ?x WHERE {
             ex:park ex:shape ?shape .
             BIND(geof:getX(?shape) AS ?x)
-        }", 
+        }",
         &["x"],
     )
     .await?;
@@ -112,7 +148,7 @@ async fn test_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
         "SELECT ?s WHERE {
             ?s ?p ?geom .
             FILTER(geof:getX(?geom) > 5)
-        }", 
+        }",
         &["s"],
     )
     .await?;
@@ -135,7 +171,7 @@ async fn test_who_is_in_the_park() -> Result<(), Box<dyn Error>> {
             ?person ex:location ?loc .
             ex:park ex:shape ?shape .
             FILTER(geof:sfWithin(?loc, ?shape))
-        }", 
+        }",
         &["person"],
     )
     .await?;
@@ -158,7 +194,7 @@ async fn test_sf_within_returns_boolean() -> Result<(), Box<dyn Error>> {
             ex:alice ex:location ?loc .
             ex:park ex:shape ?shape .
             BIND(geof:sfWithin(?loc, ?shape) AS ?inside)
-        }", 
+        }",
         &["inside"],
     )
     .await?;
@@ -174,4 +210,3 @@ async fn test_sf_within_returns_boolean() -> Result<(), Box<dyn Error>> {
     assert_eq!(literal.value(), "false");
     Ok(())
 }
-
