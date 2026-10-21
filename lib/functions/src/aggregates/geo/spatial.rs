@@ -2,6 +2,7 @@ use datafusion::arrow::array::ArrayRef;
 use datafusion::arrow::compute::concat;
 use datafusion::arrow::datatypes::FieldRef;
 use datafusion::common::exec_err;
+use datafusion::logical_expr::AggregateUDF;
 use datafusion::logical_expr::function::StateFieldsArgs;
 use datafusion::logical_expr::utils::format_state_name;
 use datafusion::scalar::ScalarValue;
@@ -43,19 +44,19 @@ impl Display for SpatialAggregate {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let name = match self {
             Self::BoundingBox => {
-                "http://www.opengis.net/def/function/geosparql/aggboundingBox"
+                "http://www.opengis.net/def/function/geosparql/aggBoundingBox"
             }
             Self::BoundingCircle => {
-                "http://www.opengis.net/def/function/geosparql/boundingCircle"
+                "http://www.opengis.net/def/function/geosparql/aggBoundingCircle"
             }
-            Self::Centroid => "http://www.opengis.net/def/function/geosparql/centroid",
+            Self::Centroid => "http://www.opengis.net/def/function/geosparql/aggCentroid",
             Self::ConcaveHull => {
-                "http://www.opengis.net/def/function/geosparql/concaveHull"
+                "http://www.opengis.net/def/function/geosparql/aggConcaveHull"
             }
             Self::ConvexHull => {
-                "http://www.opengis.net/def/function/geosparql/convexHull"
+                "http://www.opengis.net/def/function/geosparql/aggConvexHull"
             }
-            Self::Union => "http://www.opengis.net/def/function/geosparql/union",
+            Self::Union => "http://www.opengis.net/def/function/geosparql/aggUnion",
         };
         f.write_str(name)
     }
@@ -75,7 +76,7 @@ impl SpatialAggregate {
 }
 */
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct SpatialUDAF {
+pub(crate) struct SpatialUDAF {
     encoding: TypedFamilyEncodingRef,
     name: String,
     signature: Signature,
@@ -123,7 +124,7 @@ impl AggregateUDFImpl for SpatialUDAF {
 }
 
 #[derive(Debug)]
-struct UnionAccumulator {
+pub(crate) struct UnionAccumulator {
     union: MultiPolygon,
     encoding: TypedFamilyEncodingRef,
     typ: MultiPolygonType,
@@ -222,4 +223,8 @@ impl Accumulator for UnionAccumulator {
         self.acc_union(&states[0], true);
         Ok(())
     }
+}
+
+pub fn geo_union_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+    AggregateUDF::new_from_impl(SpatialUDAF::new(encoding))
 }
