@@ -11,11 +11,12 @@ use datafusion::{
         Accumulator, AggregateUDFImpl, Signature, Volatility, function::AccumulatorArgs,
     },
 };
-use geo::MultiPolygon;
 use geo::algorithm::unary_union;
+use geo::orient::Direction;
+use geo::{MultiPolygon, Orient};
 use geo_traits::to_geo::ToGeoMultiPolygon;
 use geoarrow::array::{
-    GeoArrowArray, GeoArrowArrayAccessor, IntoArrow, MultiPolygonArray,
+    GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, IntoArrow, MultiPolygonArray,
     MultiPolygonBuilder,
 };
 use geoarrow::datatypes::{Dimension, MultiPolygonType};
@@ -28,6 +29,8 @@ use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 use std::fmt::{Display, Formatter};
 use std::iter::once;
 use std::sync::Arc;
+
+use crate::aggregates::geo::create_scalar_from_geometry_array;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SpatialAggregate {
@@ -153,9 +156,19 @@ impl UnionAccumulator {
                     let geo_family_array =
                         GeometryFamilyArray::from_array_unchecked(array);
                     let geo_array = geo_family_array.geometries();
-                    let polygons = MultiPolygonArray::from(
-                        geo_array.polygon_child(self.typ.dimension()),
-                    );
+
+                    let mut builder = MultiPolygonBuilder::new(self.typ.clone());
+                    let polygon_arr = geo_array.polygon_child(self.typ.dimension());
+                    for i in 0..polygon_arr.len() {
+                        let polygon = polygon_arr
+                            .value(i)
+                            .or_else(|err| exec_err!("{}", err.to_string()))?;
+                        builder
+                            .push_polygon(Some(&polygon))
+                            .or_else(|err| exec_err!("{}", err.to_string()))?;
+                    }
+                    let polygons = builder.finish();
+
                     let multipolygons =
                         geo_array.multi_polygon_child(self.typ.dimension());
 
@@ -177,14 +190,16 @@ impl UnionAccumulator {
                         .iter()
                         .filter(|x| x.as_ref().is_some_and(|x| x.is_ok()))
                         .map(|x| match x {
-                            Some(Ok(y)) => y.to_multi_polygon(),
+                            Some(Ok(y)) => {
+                                // TODO: Consider if the user should be responsible for a correct winding order or if RDF Fusion is.
+                                y.to_multi_polygon().orient(Direction::Default)
+                            }
                             _ => panic!("Argument was not Some(Ok(_))"),
                         })
                         .collect::<Vec<_>>();
 
                     // We pass the existing union to unary_union in addition to the new MultiPolygons,
                     // which allows this function to be called by both update_batch and merge_batch.
-                    // TODO: unary_union requires homogenous winding order from its input polygons. Check if we need to normalize them!
                     self.union =
                         unary_union(once(&self.union).chain(geo_polygons.iter()));
                 }
@@ -213,8 +228,11 @@ impl Accumulator for UnionAccumulator {
         builder
             .push_multi_polygon(Some(&self.union))
             .or_else(|err| exec_err!("{}", err.to_string()))?;
-        let arrow_array = builder.finish().into_arrow();
-        Ok(vec![ScalarValue::try_from_array(&arrow_array, 0)?])
+        let arr: GeometryArray = builder.finish().into();
+        Ok(vec![create_scalar_from_geometry_array(
+            arr,
+            &self.encoding,
+        )?])
     }
 
     fn merge_batch(&mut self, states: &[ArrayRef]) -> DFResult<()> {
