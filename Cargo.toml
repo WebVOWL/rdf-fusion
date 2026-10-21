@@ -49,6 +49,8 @@
     rand="0.10"
     redb="4.2.0"
     redb-derive="0.1.0"
+    geo-types="0.7"
+    geojson = {version = "1.0.0", features = ["geo-types"]}
     regex="1.13"
     serde={version="1.0", features=["derive"]}
     serde_json="1.0"
