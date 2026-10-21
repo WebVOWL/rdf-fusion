@@ -207,6 +207,15 @@ impl FamilyArray for GeometryFamilyArray {
     }
 }
 
+impl From<GeometryArray> for GeometryFamilyArray {
+    fn from(value: GeometryArray) -> Self {
+        GeometryFamilyArray {
+            array: value.to_array_ref(),
+            geometries: value,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

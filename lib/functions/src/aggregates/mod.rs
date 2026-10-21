@@ -8,6 +8,7 @@ mod sum;
 
 pub use avg::*;
 pub use count::*;
+pub use geo::*;
 pub use group_concat::*;
 pub use min_max::*;
 pub use sum::*;

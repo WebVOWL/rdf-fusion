@@ -6,7 +6,7 @@ use datafusion::common::exec_err;
 use datafusion::logical_expr::{
     ColumnarValue, ScalarFunctionArgs, ScalarUDFImpl, Signature, Volatility,
 };
-use geo::{Geometry, Relate};
+use geo::{CoordNum, GeoFloat, Geometry, Relate};
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::{GeoArrowArray, GeoArrowArrayAccessor};
 use rdf_fusion_common::{AResult, DFResult};
@@ -70,7 +70,14 @@ pub trait GeoRelationOp:
     /// Default implementation for matching a specification.
     ///
     /// Implementors of this trait should usually not redefine this function.
-    fn apply(&self, lhs: &Geometry<f64>, rhs: &Geometry<f64>) -> bool {
+    ///
+    /// # Panics
+    /// If [`GeoRelationOp::get_specs`] returns an invalid DE-9IM spec string.
+    fn apply<T: CoordNum + GeoFloat>(
+        &self,
+        lhs: &Geometry<T>,
+        rhs: &Geometry<T>,
+    ) -> bool {
         let matrix = lhs.relate(rhs);
         self.get_specs().iter().any(|spec| {
             matrix
