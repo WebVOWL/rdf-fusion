@@ -15,10 +15,13 @@ use std::collections::BTreeSet;
 use std::fmt::{Debug, Formatter};
 use std::str::FromStr;
 use std::sync::LazyLock;
-use wkt::Wkt;
+use wkt::{ToWkt, Wkt};
 
 /// geo:wktLiteral
 pub const GEO_WKT_LITERAL: &str = "http://www.opengis.net/ont/geosparql#wktLiteral";
+
+/// geo:geoJSONLiteral
+pub const GEO_GEOJSON_LITERAL: &str = "http://www.opengis.net/ont/geosparql#geoJSONLiteral";
 
 /// The default coordinate reference system (CRS84)
 pub const CRS84: &str = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
@@ -36,6 +39,7 @@ static DATA_TYPE: LazyLock<DataType> = LazyLock::new(|| GEOMETRY_TYPE.data_type(
 static CLAIM: LazyLock<TypeClaim> = LazyLock::new(|| {
     let mut types = BTreeSet::new();
     types.insert(NamedNode::new_unchecked(GEO_WKT_LITERAL));
+    types.insert(NamedNode::new_unchecked(GEO_GEOJSON_LITERAL));
     TypeClaim::Literal(types)
 });
 
@@ -66,7 +70,14 @@ impl TypedFamily for GeometryFamily {
         let mut builder = GeometryBuilder::new(GEOMETRY_TYPE.clone());
 
         for i in 0..parts.struct_array.len() {
-            match parse_wkt(parts.value.value(i)) {
+            let lexical = parts.value.value(i);
+            let datatype = parts.data_type.value(i);
+            let geometry = match datatype {
+                GEO_WKT_LITERAL => parse_wkt(lexical),
+                GEO_GEOJSON_LITERAL => parse_geojson(lexical),
+                _ => None,
+            };
+            match geometry {
                 Some(geometry) => {
                     if builder.push_geometry(Some(&geometry)).is_err() {
                         builder.push_null();
@@ -123,6 +134,24 @@ pub fn parse_wkt(lexical: &str) -> Option<Wkt<f64>> {
     }
 
     Wkt::from_str(s).ok()
+}
+
+/// Parses the lexical form of a `geo:geoJSONLiteral`.
+///
+/// GeoJSON geometries and single-feature geometries are converted to WKT.
+/// Feature collections are not supported.
+pub fn parse_geojson(lexical: &str) -> Option<Wkt<f64>> {
+    let geojson = lexical.parse::<geojson::GeoJson>().ok()?;
+
+    let geometry = match geojson {
+        geojson::GeoJson::Geometry(geometry) => geometry,
+        geojson::GeoJson::Feature(feature) => feature.geometry?,
+        geojson::GeoJson::FeatureCollection(_) => return None,
+    };
+
+    let geometry: geo_types::Geometry<f64> = geometry.value.try_into().ok()?;
+
+    Some(geometry.to_wkt())
 }
 
 impl Debug for GeometryFamily {
@@ -222,6 +251,16 @@ mod tests {
         .unwrap()
     }
 
+    fn geojson_terms(values: &[&str]) -> PlainTermArray {
+        PlainTermArray::try_new_literals(
+            StringArray::from(values.to_vec()),
+            StringArray::from(vec![GEO_GEOJSON_LITERAL; values.len()]),
+            StringArray::new_null(values.len()),
+            None,
+        )
+        .unwrap()
+    }
+
     fn same_wkt(actual: &str, expected: &str) -> bool {
         let strip = |s: &str| s.split_whitespace().collect::<String>();
         strip(actual) == strip(expected)
@@ -232,6 +271,21 @@ mod tests {
         assert!(parse_wkt("POINT(10 20)").is_some());
         assert!(parse_wkt("POLYGON ((0 0, 10 0, 10 10, 0 0))").is_some());
         assert!(parse_wkt(&format!("<{CRS84}> POINT(1 2)")).is_some());
+    }
+
+    #[test]
+    fn parses_geojson_point() {
+        let geometry =
+            parse_geojson(r#"{"type":"Point","coordinates":[10,20]}"#).unwrap();
+        assert!(same_wkt(&geometry.to_string(), "POINT (10 20)"));
+    }
+
+    #[test]
+    fn rejects_invalid_geojson() {
+        assert!(parse_geojson("not JSON").is_none());
+        assert!(
+            parse_geojson(r#"{"type":"FeatureCollection","features":[]}"#).is_none()
+        );
     }
 
     #[test]
@@ -316,5 +370,18 @@ mod tests {
         ));
         assert_eq!(parts.data_type.value(0), GEO_WKT_LITERAL);
         assert!(parts.struct_array.is_null(2));
+    }
+
+    #[test]
+    fn converts_geojson_to_wkt_literal() {
+        let array = GeometryFamily::create_array_from_plain_term(&geojson_terms(&[
+            r#"{"type":"Point","coordinates":[10,20]}"#,
+        ]))
+        .unwrap();
+        let plain = array.cast_to_plain_term_array().unwrap();
+        let parts = plain.as_parts();
+
+        assert!(same_wkt(parts.value.value(0), "POINT (10 20)"));
+        assert_eq!(parts.data_type.value(0), GEO_WKT_LITERAL);
     }
 }
