@@ -81,7 +81,7 @@ async fn test_geo_spatial_union() -> Result<(), Box<dyn Error>> {
     registry.register_udaf(Arc::new(udaf))?;
 
     let query = "
-    SELECT (geof:union(?s) AS ?geo)
+    SELECT (geof:union(?o) AS ?geo)
     WHERE {
         ?s ex:shape ?o
     }
