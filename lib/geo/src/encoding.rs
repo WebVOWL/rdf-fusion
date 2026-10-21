@@ -13,14 +13,15 @@ use geoarrow::array::{
     GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, GeometryBuilder,
 };
 use geoarrow::datatypes::{CoordType, GeometryType};
+use geojson::GeoJson::{Feature, FeatureCollection, Geometry as GeoJsonGeometry};
 use rdf_fusion_common::{AResult, NamedNode};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug, Formatter};
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock};
-use wkt::Wkt;
 use wkt::types::{GeometryCollection, MultiPolygon};
+use wkt::{ToWkt, Wkt};
 
 mod gml;
 mod wkt_writer;
@@ -32,6 +33,10 @@ pub const GEO_WKT_LITERAL: &str = "http://www.opengis.net/ont/geosparql#wktLiter
 
 /// geo:gmlLiteral
 pub const GEO_GML_LITERAL: &str = "http://www.opengis.net/ont/geosparql#gmlLiteral";
+
+/// geo:geoJSONLiteral
+pub const GEO_GEOJSON_LITERAL: &str =
+    "http://www.opengis.net/ont/geosparql#geoJSONLiteral";
 
 /// The default coordinate reference system (CRS84)
 pub const CRS84: &str = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
@@ -55,6 +60,8 @@ pub enum GeometryFormat {
     Wkt,
     /// `geo:gmlLiteral`
     Gml,
+    /// `geo:geoJSONLiteral`
+    GeoJson,
 }
 
 impl GeometryFormat {
@@ -63,6 +70,7 @@ impl GeometryFormat {
         match datatype {
             GEO_WKT_LITERAL => Some(Self::Wkt),
             GEO_GML_LITERAL => Some(Self::Gml),
+            GEO_GEOJSON_LITERAL => Some(Self::GeoJson),
             _ => None,
         }
     }
@@ -72,6 +80,7 @@ impl GeometryFormat {
         match self {
             Self::Wkt => GEO_WKT_LITERAL,
             Self::Gml => GEO_GML_LITERAL,
+            Self::GeoJson => GEO_GEOJSON_LITERAL,
         }
     }
 
@@ -80,13 +89,15 @@ impl GeometryFormat {
         match self {
             Self::Wkt => parse_wkt(lexical),
             Self::Gml => parse_gml(lexical),
+            Self::GeoJson => parse_geojson(lexical),
         }
     }
 
     /// Writes the geometry as the lexical form of a literal in this format. As only CRS84 is
     /// supported, the coordinate reference system is preserved.
     ///
-    /// Fails if the format cannot represent the geometry, e.g., GML has no M values.
+    /// Fails if the format cannot represent the geometry, e.g., GML has no M values. GeoJSON
+    /// cannot be written yet.
     fn write(
         self,
         out: &mut impl fmt::Write,
@@ -95,6 +106,7 @@ impl GeometryFormat {
         match self {
             Self::Wkt => wkt_writer::write_wkt(out, geometry),
             Self::Gml => gml::write_gml(out, geometry, CRS84),
+            Self::GeoJson => Err(fmt::Error),
         }
     }
 
@@ -103,12 +115,14 @@ impl GeometryFormat {
         match self {
             Self::Wkt => 0,
             Self::Gml => 1,
+            Self::GeoJson => 2,
         }
     }
 
     fn from_id(id: u8) -> Self {
         match id {
             1 => Self::Gml,
+            2 => Self::GeoJson,
             _ => Self::Wkt,
         }
     }
@@ -163,6 +177,7 @@ static CLAIM: LazyLock<TypeClaim> = LazyLock::new(|| {
     let mut types = BTreeSet::new();
     types.insert(NamedNode::new_unchecked(GEO_WKT_LITERAL));
     types.insert(NamedNode::new_unchecked(GEO_GML_LITERAL));
+    types.insert(NamedNode::new_unchecked(GEO_GEOJSON_LITERAL));
     TypeClaim::Literal(types)
 });
 
@@ -296,6 +311,24 @@ fn prepare_for_geoarrow(geometry: Wkt<f64>) -> Option<Wkt<f64>> {
         geometry => geometry,
     };
     Some(geometry)
+}
+
+/// Parses the lexical form of a `geo:geoJSONLiteral`.
+///
+/// GeoJSON geometries and single-feature geometries are converted to WKT.
+/// Feature collections are not supported.
+pub fn parse_geojson(lexical: &str) -> Option<Wkt<f64>> {
+    let geojson = lexical.parse::<geojson::GeoJson>().ok()?;
+
+    let geometry = match geojson {
+        GeoJsonGeometry(geometry) => geometry,
+        Feature(feature) => feature.geometry?,
+        FeatureCollection(_) => return None,
+    };
+
+    let geometry: geo_types::Geometry<f64> = geometry.value.try_into().ok()?;
+
+    Some(geometry.to_wkt())
 }
 
 impl Debug for GeometryFamily {
@@ -551,6 +584,21 @@ mod tests {
                 .map(|v| (*v, GEO_WKT_LITERAL))
                 .collect::<Vec<_>>(),
         )
+    }
+
+    fn geojson_terms(values: &[&str]) -> PlainTermArray {
+        PlainTermArray::try_new_literals(
+            StringArray::from(values.to_vec()),
+            StringArray::from(vec![GEO_GEOJSON_LITERAL; values.len()]),
+            StringArray::new_null(values.len()),
+            None,
+        )
+        .unwrap()
+    }
+
+    fn same_wkt(actual: &str, expected: &str) -> bool {
+        let strip = |s: &str| s.split_whitespace().collect::<String>();
+        strip(actual) == strip(expected)
     }
 
     #[test]
@@ -906,5 +954,61 @@ mod tests {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(write_number(&mut String::new(), value).is_err());
         }
+    }
+
+    #[test]
+    fn parses_geojson_point() {
+        let geometry =
+            parse_geojson(r#"{"type":"Point","coordinates":[10,20]}"#).unwrap();
+        assert!(same_wkt(&geometry.to_string(), "POINT (10 20)"));
+    }
+
+    #[test]
+    fn rejects_invalid_geojson() {
+        assert!(parse_geojson("not JSON").is_none());
+        assert!(parse_geojson(r#"{"type":"FeatureCollection","features":[]}"#).is_none());
+    }
+
+    #[test]
+    fn converts_geojson_to_wkt_literal() {
+        let geojson = r#"{"type":"Point","coordinates":[10,20]}"#;
+        let array =
+            GeometryFamily::create_array_from_plain_term(&geojson_terms(&[geojson]))
+                .unwrap();
+
+        // The literal keeps its lexical form and datatype.
+        let plain = array.cast_to_plain_term_array().unwrap();
+        assert_eq!(plain.as_parts().value.value(0), geojson);
+        assert_eq!(plain.as_parts().data_type.value(0), GEO_GEOJSON_LITERAL);
+
+        let wkt = array.to_format(GeometryFormat::Wkt).unwrap();
+        let plain = wkt.cast_to_plain_term_array().unwrap();
+        assert_eq!(plain.as_parts().value.value(0), "POINT(10 20)");
+        assert_eq!(plain.as_parts().data_type.value(0), GEO_WKT_LITERAL);
+    }
+
+    #[test]
+    fn parses_geojson_geometry_collection() {
+        let geometry = parse_geojson(
+            r#"{
+                "type": "GeometryCollection",
+                "geometries": [
+                    {
+                        "type": "Point",
+                        "coordinates": [10, 20]
+                    },
+                    {
+                        "type": "LineString",
+                        "coordinates": [[0, 0], [1, 1]]
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        let wkt = geometry.to_string();
+        assert!(wkt.starts_with("GEOMETRYCOLLECTION"));
+        assert!(wkt.contains("POINT"));
+        assert!(wkt.contains("LINESTRING"));
     }
 }
