@@ -41,6 +41,51 @@ ex:left_id ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0, 
 ex:sep_pcs ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((14 10, 14 14, 18 14, 18 10))"^^geo:wktLiteral .
 "#;
 
+const GEOJSON_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:geojson_alice ex:location
+  """{"type":"Point","coordinates":[10,20]}"""
+  ^^geo:geoJSONLiteral .
+
+ex:geojson_bob ex:location
+  """{"type":"Point","coordinates":[5,2]}"""
+  ^^geo:geoJSONLiteral .
+
+ex:geojson_park ex:shape
+  """{
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [0, 0],
+        [10, 0],
+        [10, 10],
+        [0, 0]
+      ]
+    ]
+  }"""
+  ^^geo:geoJSONLiteral .
+"#;
+
+const FEATURE_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:geojson_feature_alice ex:location
+  """{
+    "type": "Feature",
+    "properties": {
+      "name": "Alice"
+    },
+    "geometry": {
+      "type": "Point",
+      "coordinates": [12, 34]
+    }
+  }"""
+  ^^geo:geoJSONLiteral .
+"#;
+
 const PREFIXES: &str = r#"
 PREFIX ex:   <http://example.com/>
 PREFIX geo:  <http://www.opengis.net/ont/geosparql#>
@@ -925,5 +970,112 @@ async fn test_as_wkt_function() -> Result<(), Box<dyn Error>> {
     assert_eq!(rows.len(), 1);
     assert_eq!(literal_value(&rows[0][0], GEO_WKT_LITERAL), "POINT(3 1)");
     assert_eq!(literal_value(&rows[0][1], GEO_WKT_LITERAL), "POINT(10 20)");
+    Ok(())
+}
+
+/// Registers `geof:getX`, `geof:getY`, and `geof:sfWithin`.
+fn register_geo_functions(store: &Store) -> Result<(), Box<dyn Error>> {
+    let context = store.context();
+    let registry = context.functions();
+    registry.register_udf(Arc::new(get_x_udf(context.encodings().clone())?))?;
+    registry.register_udf(Arc::new(get_y_udf(context.encodings().clone())?))?;
+    registry.register_udf(sf_within_udf(context.encodings().clone())?)?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_get_x_from_geojson_point() -> Result<(), Box<dyn Error>> {
+    let store = store_with(GEOJSON_DATA).await?;
+    register_geo_functions(&store)?;
+
+    let rows = select(
+        &store,
+        "SELECT ?x WHERE {
+            ex:geojson_alice ex:location ?loc .
+            BIND(geof:getX(?loc) AS ?x)
+        }",
+        &["x"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_double(&rows[0][0], 10.0);
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_get_x_from_geojson_feature() -> Result<(), Box<dyn Error>> {
+    let store = store_with(FEATURE_DATA).await?;
+    register_geo_functions(&store)?;
+
+    let rows = select(
+        &store,
+        "SELECT ?x WHERE {
+            ex:geojson_feature_alice ex:location ?loc .
+            BIND(geof:getX(?loc) AS ?x)
+        }",
+        &["x"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_double(&rows[0][0], 12.0);
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_mixed_wkt_and_geojson_points() -> Result<(), Box<dyn Error>> {
+    let store = store_with(&format!("{DATA}{GEOJSON_DATA}")).await?;
+    register_geo_functions(&store)?;
+
+    let rows = select(
+        &store,
+        "SELECT ?person WHERE {
+            ?person ex:location ?location .
+            FILTER(geof:getX(?location) > 5)
+        }",
+        &["person"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 2);
+
+    let people = rows
+        .iter()
+        .filter_map(|row| row[0].as_ref().map(ToString::to_string))
+        .collect::<Vec<_>>();
+
+    assert!(people.contains(&"<http://example.com/alice>".to_string()));
+    assert!(people.contains(&"<http://example.com/geojson_alice>".to_string()));
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geojson_point_within_geojson_polygon() -> Result<(), Box<dyn Error>> {
+    let store = store_with(GEOJSON_DATA).await?;
+    register_geo_functions(&store)?;
+
+    let rows = select(
+        &store,
+        "SELECT ?inside WHERE {
+            ex:geojson_bob ex:location ?point .
+            ex:geojson_park ex:shape ?park .
+            BIND(geof:sfWithin(?point, ?park) AS ?inside)
+        }",
+        &["inside"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+
+    let Some(Term::Literal(literal)) = &rows[0][0] else {
+        panic!("Expected a literal, got {:?}", rows[0][0]);
+    };
+
+    assert_eq!(literal.value(), "true");
+
     Ok(())
 }
