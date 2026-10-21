@@ -23,7 +23,9 @@ RDF Fusion GeoSPARQL Extension
     datafusion.workspace=true
     geo={git="https://github.com/WebVOWL/geo", branch="geo-0.33.2", version="0.33.2"}
     geo-traits={version="0.3", features=["geo-types"]}
+    geo-types="0.7"
     geoarrow="0.9"                                                                    # uses Arrow v59
+    geojson={version="1.0.0", features=["geo-types"]}
     itertools.workspace=true
     proj={version="0.32", features=["bundled_proj", "bundled_proj_sqlite"]}
     # Not the workspace version (0.37, used by the testsuite), as the GML parser relies on the
