@@ -26,6 +26,9 @@ RDF Fusion GeoSPARQL Extension
     geoarrow="0.9"                                                                    # uses Arrow v59
     itertools.workspace=true
     proj={version="0.32", features=["bundled_proj", "bundled_proj_sqlite"]}
+    # Not the workspace version (0.37, used by the testsuite), as the GML parser relies on the
+    # reference events of quick-xml 0.38+.
+    quick-xml="0.39"
     rand.workspace=true
     rdf-fusion-common.workspace=true
     rdf-fusion-encoding.workspace=true

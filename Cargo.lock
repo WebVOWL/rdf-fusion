@@ -5403,6 +5403,7 @@ dependencies = [
  "insta",
  "itertools 0.15.0",
  "proj",
+ "quick-xml 0.39.4",
  "rand 0.10.2",
  "rdf-fusion-common",
  "rdf-fusion-encoding",

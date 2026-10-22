@@ -22,6 +22,7 @@ const DATA: &str = r#"
 
 ex:alice ex:location "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (10 20)"^^geo:wktLiteral .
 ex:bob ex:location "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (5 2)"^^geo:wktLiteral .
+ex:carol ex:gmlLocation "<gml:Point xmlns:gml='http://www.opengis.net/gml/3.2'><gml:pos>3 1</gml:pos></gml:Point>"^^geo:gmlLiteral .
 
 ex:street ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> LINESTRING(8 6, 14 2)"^^geo:wktLiteral .
 
@@ -744,5 +745,85 @@ async fn test_geo_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
     s
     http://example.com/alice
     ");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_gml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+    let context = store.context();
+    let registry = context.functions();
+    registry.register_udf(Arc::new(get_x_udf(context.encodings().clone())?))?;
+    registry.register_udf(sf_within_udf(context.encodings().clone())?)?;
+
+    let rows = select(
+        &store,
+        "SELECT ?x ?inside WHERE {
+            ex:carol ex:gmlLocation ?loc .
+            BIND(geof:getX(?loc) AS ?x)
+            BIND(geof:sfWithin(?loc, \"POLYGON ((0 0, 10 0, 10 10, 0 0))\"^^geo:wktLiteral) AS ?inside)
+        }",
+        &["x", "inside"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_double(&rows[0][0], 3.0);
+    let Some(Term::Literal(literal)) = &rows[0][1] else {
+        panic!("Expected a literal, got {:?}", rows[0][1]);
+    };
+    assert_eq!(literal.value(), "true");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geometry_keeps_its_lexical_form() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?g WHERE {
+            { ex:alice ex:location ?loc } UNION { ex:carol ex:gmlLocation ?loc }
+            BIND(IF(true, ?loc, ?loc) AS ?g)
+        }",
+        &["g"],
+    )
+    .await?;
+
+    let mut values = rows
+        .iter()
+        .map(|row| {
+            let Some(Term::Literal(literal)) = &row[0] else {
+                panic!("Expected a literal, got {:?}", row[0]);
+            };
+            literal.value().to_owned()
+        })
+        .collect::<Vec<_>>();
+    values.sort();
+    assert_eq!(
+        values,
+        [
+            "<gml:Point xmlns:gml='http://www.opengis.net/gml/3.2'><gml:pos>3 1</gml:pos></gml:Point>",
+            "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (10 20)",
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_distinct_keeps_different_lexical_forms() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT DISTINCT ?g WHERE {
+            VALUES ?loc { \"POINT (1 2)\"^^geo:wktLiteral \"POINT(1 2)\"^^geo:wktLiteral }
+            BIND(IF(true, ?loc, ?loc) AS ?g)
+        }",
+        &["g"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 2);
     Ok(())
 }
