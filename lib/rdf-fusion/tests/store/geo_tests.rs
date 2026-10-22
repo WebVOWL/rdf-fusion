@@ -1,12 +1,11 @@
 #![cfg(test)]
 
-use datafusion::logical_expr::AggregateUDF;
 use futures::StreamExt;
 use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::store::Store;
 use rdf_fusion_common::{RdfFormat, Term};
 use rdf_fusion_execution::results::QueryResultsFormat;
-use rdf_fusion_functions::aggregates::spatial::SpatialUDAF;
+use rdf_fusion_functions::aggregates::spatial::geo_union_udaf;
 use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
 use std::{error::Error, sync::Arc};
 
@@ -75,9 +74,7 @@ async fn test_geo_spatial_union() -> Result<(), Box<dyn Error>> {
 
     let context = store.context();
     let registry = context.functions();
-    let udaf = AggregateUDF::new_from_impl(SpatialUDAF::new(Arc::clone(
-        context.encodings().typed_family(),
-    )));
+    let udaf = geo_union_udaf(Arc::clone(context.encodings().typed_family()));
     registry.register_udaf(Arc::new(udaf))?;
 
     let query = "

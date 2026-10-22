@@ -1,5 +1,4 @@
 use datafusion::arrow::array::ArrayRef;
-use datafusion::arrow::compute::concat;
 use datafusion::arrow::datatypes::FieldRef;
 use datafusion::common::exec_err;
 use datafusion::logical_expr::AggregateUDF;
@@ -17,8 +16,7 @@ use geo::orient::Direction;
 use geo::{MultiPolygon, Orient};
 use geo_traits::to_geo::ToGeoMultiPolygon;
 use geoarrow::array::{
-    GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, IntoArrow, MultiPolygonArray,
-    MultiPolygonBuilder,
+    GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, MultiPolygonBuilder,
 };
 use geoarrow::datatypes::{Dimension, MultiPolygonType};
 use rdf_fusion_common::DFResult;
@@ -79,14 +77,14 @@ impl SpatialAggregate {
 }
 */
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct SpatialUDAF {
+pub struct UnionUDAF {
     encoding: TypedFamilyEncodingRef,
     name: String,
     signature: Signature,
     typ: MultiPolygonType,
 }
 
-impl SpatialUDAF {
+impl UnionUDAF {
     pub fn new(encoding: TypedFamilyEncodingRef) -> Self {
         let data_type = encoding.data_type().clone();
         Self {
@@ -98,7 +96,7 @@ impl SpatialUDAF {
     }
 }
 
-impl AggregateUDFImpl for SpatialUDAF {
+impl AggregateUDFImpl for UnionUDAF {
     fn name(&self) -> &str {
         &self.name
     }
@@ -158,37 +156,27 @@ impl UnionAccumulator {
                         GeometryFamilyArray::from_array_unchecked(array);
                     let geo_array = geo_family_array.geometries();
 
+                    // We would like to call unary_union with all input polygons at once
+                    // so we use a builder to convert the PolygonArray to a MultiPolygonArray.
                     let mut builder = MultiPolygonBuilder::new(self.typ.clone());
-                    let polygon_arr = geo_array.polygon_child(self.typ.dimension());
-                    for i in 0..polygon_arr.len() {
-                        let polygon = polygon_arr
+                    let polygons = geo_array.polygon_child(self.typ.dimension());
+                    for i in 0..polygons.len() {
+                        let polygon = polygons
                             .value(i)
                             .or_else(|err| exec_err!("{}", err.to_string()))?;
                         builder
                             .push_polygon(Some(&polygon))
                             .or_else(|err| exec_err!("{}", err.to_string()))?;
                     }
-                    let polygons = builder.finish();
-
                     let multipolygons =
                         geo_array.multi_polygon_child(self.typ.dimension());
 
-                    // GeoArrow arrays are immutable but we would like to pass all MultiPolygons to unary_union at once,
-                    // so we merge the arrays through Arrow and then restore the extension type
-                    let arrow_array = concat(&[
-                        polygons.to_array_ref().as_ref(),
-                        multipolygons.to_array_ref().as_ref(),
-                    ])?;
-                    let merged = MultiPolygonArray::try_from((
-                        arrow_array.as_ref(),
-                        multipolygons.extension_type().clone(),
-                    ))
-                    .or_else(|err| exec_err!("{}", err.to_string()))?;
-
-                    // With the arrays merged we filter out invalid values and turn the valid ones into geo::MultiPolygons.
+                    // We merge the arrays, filter out invalid values, and turn the valid ones into geo::MultiPolygons.
                     // The panic! should never be reached since we filter out anything that would match its pattern.
-                    let geo_polygons = merged
+                    let geo_polygons = builder
+                        .finish()
                         .iter()
+                        .chain(multipolygons.iter())
                         .filter(|x| x.as_ref().is_some_and(|x| x.is_ok()))
                         .map(|x| match x {
                             Some(Ok(y)) => {
@@ -242,5 +230,5 @@ impl Accumulator for UnionAccumulator {
 }
 
 pub fn geo_union_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(SpatialUDAF::new(encoding))
+    AggregateUDF::new_from_impl(UnionUDAF::new(encoding))
 }

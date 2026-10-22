@@ -1,5 +1,12 @@
+use std::{
+    f64::consts::PI,
+    ops::{Add, Div},
+};
+
 use datafusion::scalar::ScalarValue;
+use geo::{Coord, Distance, Euclidean, LineString, Polygon, coord};
 use geoarrow::array::GeometryArray;
+use rand::{rngs::ThreadRng, seq::SliceRandom};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::{
     EncodingScalar,
@@ -7,8 +14,10 @@ use rdf_fusion_encoding::{
         FamilyArray, GeometryFamily, GeometryFamilyArray, TypedFamilyEncodingRef,
     },
 };
-
+pub mod bounding_box;
+pub mod centroid;
 pub mod spatial;
+pub mod unionmap;
 
 fn create_scalar_from_geometry_array(
     arr: GeometryArray,
@@ -20,4 +29,80 @@ fn create_scalar_from_geometry_array(
         .create_scalar_from_family::<GeometryFamily>(s)?
         .into_scalar_value();
     Ok(p)
+}
+
+struct Circle {
+    center: Coord<f64>,
+    radius: f64,
+}
+
+impl Circle {
+    fn new(center: Coord<f64>, radius: f64) -> Self {
+        Self { center, radius }
+    }
+
+    /// Given a non-empty vector of [Coords](Coord), returns a minimum bounding circle under the assumption that the problem is trivial,
+    /// that is, the given vector only contains points known to be on the boundary of the circle.
+    fn new_from_trivial(r: &Vec<Coord<f64>>) -> Self {
+        let p0 = r[0];
+        let center: Coord = r
+            .iter()
+            .fold(Coord::<f64>::zero(), |c1, c2| c1.add(*c2))
+            .div(r.len() as f64);
+        Self {
+            center,
+            radius: Euclidean.distance(center, p0),
+        }
+    }
+
+    /// Consumes self and returns an approximate [Polygon] with VERTEX_COUNT vertices.
+    fn into_polygon<const VERTEX_COUNT: i32>(self) -> Polygon {
+        let angle_increment = 2.0 * PI / VERTEX_COUNT as f64;
+        Polygon::new(
+            LineString::from(
+                (0..VERTEX_COUNT)
+                    .map(|i| {
+                        let a = (i as f64) * angle_increment;
+                        coord! {
+                            x: f64::cos(a)*self.radius + self.center.x,
+                            y: f64::sin(a)*self.radius + self.center.y
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            vec![],
+        )
+    }
+
+    fn contains(&self, p: Coord<f64>) -> bool {
+        Euclidean.distance(self.center, p) <= self.radius
+    }
+}
+
+/// Implementation of [Welzl's algorithm](https://en.wikipedia.org/wiki/Smallest-circle_problem#Welzl's_algorithm) for finding the minimum bounding circle.
+///
+/// Shuffles the input vector, then runs the recursive step of the algorithm until a minimum bounding circle is found and transforms the result into a [Polygon].
+fn welzl(mut p: Vec<Coord<f64>>) -> Polygon {
+    p.shuffle(&mut ThreadRng::default());
+    let mut r = Vec::<Coord<f64>>::new();
+    r.reserve_exact(3);
+    welzl_recursive(p.as_slice(), &mut r).into_polygon::<8>()
+}
+
+/// Recursive part of Welzl's algorithm for finding the minimum bounding circle. Not meant to be used as standalone.
+/// See [welzl] for a more user-friendly interface.
+fn welzl_recursive(p: &[Coord<f64>], r: &mut Vec<Coord<f64>>) -> Circle {
+    if p.is_empty() || r.len() == 3 {
+        Circle::new_from_trivial(r)
+    } else {
+        let d = welzl_recursive(&p[1..], r);
+        if d.contains(p[0]) {
+            d
+        } else {
+            r.push(p[0]);
+            let d = welzl_recursive(&p[1..], r);
+            r.pop(); // Backtracking like this means we don't have to clone the vector
+            d
+        }
+    }
 }
