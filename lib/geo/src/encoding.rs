@@ -14,6 +14,7 @@ use geoarrow::array::{
 };
 use geoarrow::datatypes::{CoordType, GeometryType};
 use geojson::GeoJson::{Feature, FeatureCollection, Geometry as GeoJsonGeometry};
+use kml::Kml;
 use rdf_fusion_common::{AResult, NamedNode};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -37,6 +38,9 @@ pub const GEO_GML_LITERAL: &str = "http://www.opengis.net/ont/geosparql#gmlLiter
 /// geo:geoJSONLiteral
 pub const GEO_GEOJSON_LITERAL: &str =
     "http://www.opengis.net/ont/geosparql#geoJSONLiteral";
+
+/// geo:kmlLiteral
+pub const GEO_KML_LITERAL: &str = "http://www.opengis.net/ont/geosparql#kmlLiteral";
 
 /// The default coordinate reference system (CRS84)
 pub const CRS84: &str = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
@@ -62,6 +66,8 @@ pub enum GeometryFormat {
     Gml,
     /// `geo:geoJSONLiteral`
     GeoJson,
+    /// `geo:kmlLiteral`
+    Kml,
 }
 
 impl GeometryFormat {
@@ -71,6 +77,7 @@ impl GeometryFormat {
             GEO_WKT_LITERAL => Some(Self::Wkt),
             GEO_GML_LITERAL => Some(Self::Gml),
             GEO_GEOJSON_LITERAL => Some(Self::GeoJson),
+            GEO_KML_LITERAL => Some(Self::Kml),
             _ => None,
         }
     }
@@ -81,6 +88,7 @@ impl GeometryFormat {
             Self::Wkt => GEO_WKT_LITERAL,
             Self::Gml => GEO_GML_LITERAL,
             Self::GeoJson => GEO_GEOJSON_LITERAL,
+            Self::Kml => GEO_KML_LITERAL,
         }
     }
 
@@ -90,14 +98,15 @@ impl GeometryFormat {
             Self::Wkt => parse_wkt(lexical),
             Self::Gml => parse_gml(lexical),
             Self::GeoJson => parse_geojson(lexical),
+            Self::Kml => parse_kml(lexical),
         }
     }
 
     /// Writes the geometry as the lexical form of a literal in this format. As only CRS84 is
     /// supported, the coordinate reference system is preserved.
     ///
-    /// Fails if the format cannot represent the geometry, e.g., GML has no M values. GeoJSON
-    /// cannot be written yet.
+    /// Fails if the format cannot represent the geometry, e.g., GML has no M values. GeoJSON and
+    /// KML cannot be written yet.
     fn write(
         self,
         out: &mut impl fmt::Write,
@@ -106,7 +115,7 @@ impl GeometryFormat {
         match self {
             Self::Wkt => wkt_writer::write_wkt(out, geometry),
             Self::Gml => gml::write_gml(out, geometry, CRS84),
-            Self::GeoJson => Err(fmt::Error),
+            Self::GeoJson | Self::Kml => Err(fmt::Error),
         }
     }
 
@@ -116,6 +125,7 @@ impl GeometryFormat {
             Self::Wkt => 0,
             Self::Gml => 1,
             Self::GeoJson => 2,
+            Self::Kml => 3,
         }
     }
 
@@ -123,6 +133,7 @@ impl GeometryFormat {
         match id {
             1 => Self::Gml,
             2 => Self::GeoJson,
+            3 => Self::Kml,
             _ => Self::Wkt,
         }
     }
@@ -178,6 +189,7 @@ static CLAIM: LazyLock<TypeClaim> = LazyLock::new(|| {
     types.insert(NamedNode::new_unchecked(GEO_WKT_LITERAL));
     types.insert(NamedNode::new_unchecked(GEO_GML_LITERAL));
     types.insert(NamedNode::new_unchecked(GEO_GEOJSON_LITERAL));
+    types.insert(NamedNode::new_unchecked(GEO_KML_LITERAL));
     TypeClaim::Literal(types)
 });
 
@@ -334,6 +346,24 @@ pub fn parse_geojson(lexical: &str) -> Option<Wkt<f64>> {
 impl Debug for GeometryFamily {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(Self::FAMILY_ID.as_str())
+    }
+}
+
+/// Parses the lexical form of a `geo:kmlLiteral`.
+///
+/// A single KML geometry keeps its original geometry type. KML documents
+/// containing multiple geometries are converted to a WKT geometry collection.
+pub fn parse_kml(lexical: &str) -> Option<Wkt<f64>> {
+    let kml: Kml<f64> = lexical.trim().parse().ok()?;
+    let geometries: Vec<geo_types::Geometry<f64>> = kml.try_into().ok()?;
+
+    match geometries.len() {
+        0 => Some(geo_types::GeometryCollection(Vec::new()).to_wkt()),
+        1 => geometries
+            .into_iter()
+            .next()
+            .map(|geometry| geometry.to_wkt()),
+        _ => Some(geo_types::GeometryCollection(geometries).to_wkt()),
     }
 }
 
@@ -1010,5 +1040,80 @@ mod tests {
         assert!(wkt.starts_with("GEOMETRYCOLLECTION"));
         assert!(wkt.contains("POINT"));
         assert!(wkt.contains("LINESTRING"));
+    }
+
+    #[test]
+    fn parses_kml_point() {
+        let geometry = parse_kml(
+            r#"
+            <Point>
+            <coordinates>10,20</coordinates>
+            </Point>
+            "#,
+        )
+        .unwrap();
+        assert!(same_wkt(&geometry.to_string(), "POINT (10 20)"));
+    }
+
+    #[test]
+    fn parses_kml_polygon() {
+        let geometry = parse_kml(
+            r#"
+            <Polygon>
+            <outerBoundaryIs>
+                <LinearRing>
+                <coordinates>
+                    0,0 10,0 10,10 0,0
+                </coordinates>
+                </LinearRing>
+            </outerBoundaryIs>
+            </Polygon>
+            "#,
+        )
+        .unwrap();
+
+        assert!(geometry.to_string().contains("POLYGON"));
+    }
+
+    #[test]
+    fn parses_kml_document_as_geometry_collection() {
+        let geometry = parse_kml(
+            r#"
+            <Document>
+            <Placemark>
+                <Point>
+                <coordinates>10,20</coordinates>
+                </Point>
+            </Placemark>
+            <Placemark>
+                <Point>
+                <coordinates>5,2</coordinates>
+                </Point>
+            </Placemark>
+            </Document>
+            "#,
+        )
+        .unwrap();
+
+        assert!(geometry.to_string().contains("GEOMETRYCOLLECTION"));
+    }
+
+    #[test]
+    fn parses_kml_folder_as_geometry_collection() {
+        let geometry = parse_kml(
+            r#"
+            <Folder>
+            <Point>
+                <coordinates>10,20</coordinates>
+            </Point>
+            <Point>
+                <coordinates>5,2</coordinates>
+            </Point>
+            </Folder>
+            "#,
+        )
+        .unwrap();
+
+        assert!(geometry.to_string().starts_with("GEOMETRYCOLLECTION"));
     }
 }
