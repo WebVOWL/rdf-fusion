@@ -16,12 +16,17 @@ use std::fmt::{Debug, Formatter};
 use std::str::FromStr;
 use std::sync::LazyLock;
 use wkt::{ToWkt, Wkt};
-
+use geojson::GeoJson::{Feature, FeatureCollection, Geometry as GeoJsonGeometry};
+use geo_types::GeometryCollection;
+use kml::Kml;
 /// geo:wktLiteral
 pub const GEO_WKT_LITERAL: &str = "http://www.opengis.net/ont/geosparql#wktLiteral";
 
 /// geo:geoJSONLiteral
 pub const GEO_GEOJSON_LITERAL: &str = "http://www.opengis.net/ont/geosparql#geoJSONLiteral";
+
+/// geo:kmlLiteral
+pub const GEO_KML_LITERAL: &str = "http://www.opengis.net/ont/geosparql#kmlLiteral";
 
 /// The default coordinate reference system (CRS84)
 pub const CRS84: &str = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
@@ -40,6 +45,7 @@ static CLAIM: LazyLock<TypeClaim> = LazyLock::new(|| {
     let mut types = BTreeSet::new();
     types.insert(NamedNode::new_unchecked(GEO_WKT_LITERAL));
     types.insert(NamedNode::new_unchecked(GEO_GEOJSON_LITERAL));
+    types.insert(NamedNode::new_unchecked(GEO_KML_LITERAL));
     TypeClaim::Literal(types)
 });
 
@@ -75,6 +81,7 @@ impl TypedFamily for GeometryFamily {
             let geometry = match datatype {
                 GEO_WKT_LITERAL => parse_wkt(lexical),
                 GEO_GEOJSON_LITERAL => parse_geojson(lexical),
+                GEO_KML_LITERAL => parse_kml(lexical),
                 _ => None,
             };
             match geometry {
@@ -144,9 +151,9 @@ pub fn parse_geojson(lexical: &str) -> Option<Wkt<f64>> {
     let geojson = lexical.parse::<geojson::GeoJson>().ok()?;
 
     let geometry = match geojson {
-        geojson::GeoJson::Geometry(geometry) => geometry,
-        geojson::GeoJson::Feature(feature) => feature.geometry?,
-        geojson::GeoJson::FeatureCollection(_) => return None,
+        GeoJsonGeometry(geometry) => geometry,
+        Feature(feature) => feature.geometry?,
+        FeatureCollection(_) => return None,
     };
 
     let geometry: geo_types::Geometry<f64> = geometry.value.try_into().ok()?;
@@ -159,6 +166,22 @@ impl Debug for GeometryFamily {
         f.write_str(Self::FAMILY_ID.as_str())
     }
 }
+
+/// Parses the lexical form of a `geo:kmlLiteral`.
+///
+/// A single KML geometry keeps its original geometry type. KML documents
+/// containing multiple geometries are converted to a WKT geometry collection.
+pub fn parse_kml(lexical: &str) -> Option<Wkt<f64>> {
+    let kml: Kml<f64> = lexical.trim().parse().ok()?;
+    let geometries: Vec<geo_types::Geometry<f64>> = kml.try_into().ok()?;
+
+    match geometries.len() {
+        0 => Some(GeometryCollection(Vec::new()).to_wkt()),
+        1 => geometries.into_iter().next().map(|geometry| geometry.to_wkt()),
+        _ => Some(GeometryCollection(geometries).to_wkt()),
+    }
+}
+
 
 #[derive(Debug, Clone)]
 pub struct GeometryFamilyArray {
@@ -274,21 +297,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_geojson_point() {
-        let geometry =
-            parse_geojson(r#"{"type":"Point","coordinates":[10,20]}"#).unwrap();
-        assert!(same_wkt(&geometry.to_string(), "POINT (10 20)"));
-    }
-
-    #[test]
-    fn rejects_invalid_geojson() {
-        assert!(parse_geojson("not JSON").is_none());
-        assert!(
-            parse_geojson(r#"{"type":"FeatureCollection","features":[]}"#).is_none()
-        );
-    }
-
-    #[test]
     fn rejects_unsupported() {
         assert!(parse_wkt("POINT(a b)").is_none());
         assert!(parse_wkt("NOT WKT").is_none());
@@ -373,6 +381,21 @@ mod tests {
     }
 
     #[test]
+    fn parses_geojson_point() {
+        let geometry =
+            parse_geojson(r#"{"type":"Point","coordinates":[10,20]}"#).unwrap();
+        assert!(same_wkt(&geometry.to_string(), "POINT (10 20)"));
+    }
+
+    #[test]
+    fn rejects_invalid_geojson() {
+        assert!(parse_geojson("not JSON").is_none());
+        assert!(
+            parse_geojson(r#"{"type":"FeatureCollection","features":[]}"#).is_none()
+        );
+    }
+
+    #[test]
     fn converts_geojson_to_wkt_literal() {
         let array = GeometryFamily::create_array_from_plain_term(&geojson_terms(&[
             r#"{"type":"Point","coordinates":[10,20]}"#,
@@ -384,4 +407,105 @@ mod tests {
         assert!(same_wkt(parts.value.value(0), "POINT (10 20)"));
         assert_eq!(parts.data_type.value(0), GEO_WKT_LITERAL);
     }
+    #[test]
+    fn parses_geojson_geometry_collection() {
+        let geometry = parse_geojson(
+            r#"{
+                "type": "GeometryCollection",
+                "geometries": [
+                    {
+                        "type": "Point",
+                        "coordinates": [10, 20]
+                    },
+                    {
+                        "type": "LineString",
+                        "coordinates": [[0, 0], [1, 1]]
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        let wkt = geometry.to_string();
+        assert!(wkt.starts_with("GEOMETRYCOLLECTION"));
+        assert!(wkt.contains("POINT"));
+        assert!(wkt.contains("LINESTRING"));
+    }
+
+    #[test]
+    fn parses_kml_point() {
+        let geometry = parse_kml(
+            r#"
+            <Point>
+            <coordinates>10,20</coordinates>
+            </Point>
+            "#,
+        )
+        .unwrap();
+        assert!(same_wkt(&geometry.to_string(), "POINT (10 20)"));
+    }
+
+    #[test]
+    fn parses_kml_polygon() {
+        let geometry = parse_kml(
+            r#"
+            <Polygon>
+            <outerBoundaryIs>
+                <LinearRing>
+                <coordinates>
+                    0,0 10,0 10,10 0,0
+                </coordinates>
+                </LinearRing>
+            </outerBoundaryIs>
+            </Polygon>
+            "#,
+        )
+        .unwrap();
+
+        assert!(geometry.to_string().contains("POLYGON"));
+    }
+
+    #[test]
+    fn parses_kml_document_as_geometry_collection() {
+        let geometry = parse_kml(
+            r#"
+            <Document>
+            <Placemark>
+                <Point>
+                <coordinates>10,20</coordinates>
+                </Point>
+            </Placemark>
+            <Placemark>
+                <Point>
+                <coordinates>5,2</coordinates>
+                </Point>
+            </Placemark>
+            </Document>
+            "#,
+        )
+        .unwrap();
+
+        assert!(geometry.to_string().contains("GEOMETRYCOLLECTION"));
+    }
+
+
+    #[test]
+    fn parses_kml_folder_as_geometry_collection() {
+        let geometry = parse_kml(
+            r#"
+            <Folder>
+            <Point>
+                <coordinates>10,20</coordinates>
+            </Point>
+            <Point>
+                <coordinates>5,2</coordinates>
+            </Point>
+            </Folder>
+            "#,
+        )
+        .unwrap();
+
+        assert!(geometry.to_string().starts_with("GEOMETRYCOLLECTION"));
+    }
 }
+

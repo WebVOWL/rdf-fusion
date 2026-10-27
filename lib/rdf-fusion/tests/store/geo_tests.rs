@@ -67,6 +67,70 @@ ex:geojson_feature_alice ex:location
   ^^geo:geoJSONLiteral .
 "#;
 
+const KML_POINT_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:kml_alice ex:location
+  """<Point>
+       <coordinates>10,20</coordinates>
+     </Point>"""
+  ^^geo:kmlLiteral .
+"#;
+
+const KML_WITHIN_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:kml_bob ex:location
+  """<Point>
+       <coordinates>5,2</coordinates>
+     </Point>"""
+  ^^geo:kmlLiteral .
+
+ex:kml_park ex:shape
+  """<Polygon>
+       <outerBoundaryIs>
+         <LinearRing>
+           <coordinates>
+             0,0 10,0 10,10 0,0
+           </coordinates>
+         </LinearRing>
+       </outerBoundaryIs>
+     </Polygon>"""
+  ^^geo:kmlLiteral .
+"#;
+
+const KML_POINT_WKT_PARK_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:kml_bob ex:location
+  """<Point><coordinates>5,2</coordinates></Point>"""
+  ^^geo:kmlLiteral .
+
+ex:wkt_park ex:shape
+  "POLYGON ((0 0, 10 0, 10 10, 0 0))"
+  ^^geo:wktLiteral .
+"#;
+
+
+const MIXED_POINT_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:wkt_person ex:location
+  "POINT (5 2)"
+  ^^geo:wktLiteral .
+
+ex:geojson_person ex:location
+  """{"type":"Point","coordinates":[5,2]}"""
+  ^^geo:geoJSONLiteral .
+
+ex:kml_person ex:location
+  """<Point><coordinates>5,2</coordinates></Point>"""
+  ^^geo:kmlLiteral .
+"#;
 
 const PREFIXES: &str = r#"
 PREFIX ex:   <http://example.com/>
@@ -189,6 +253,78 @@ async fn test_get_x_of_unsuppored_geometry_is_unbound() -> Result<(), Box<dyn Er
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data(DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?s WHERE {
+            ?s ?p ?geom .
+            FILTER(geof:getX(?geom) > 5)
+        }",
+        &["s"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0][0].as_ref().map(ToString::to_string).as_deref(),
+        Some("<http://example.com/alice>")
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_who_is_in_the_park() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data(DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?person WHERE {
+            ?person ex:location ?loc .
+            ex:park ex:shape ?shape .
+            FILTER(geof:sfWithin(?loc, ?shape))
+        }",
+        &["person"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0][0].as_ref().map(ToString::to_string).as_deref(),
+        Some("<http://example.com/bob>")
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_sf_within_returns_boolean() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data(DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?inside WHERE {
+            ex:alice ex:location ?loc .
+            ex:park ex:shape ?shape .
+            BIND(geof:sfWithin(?loc, ?shape) AS ?inside)
+        }",
+        &["inside"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    let Some(Term::Literal(literal)) = &rows[0][0] else {
+        panic!("Expected a literal, got {:?}", rows[0][0]);
+    };
+    assert_eq!(
+        literal.datatype().as_str(),
+        "http://www.w3.org/2001/XMLSchema#boolean"
+    );
+    assert_eq!(literal.value(), "false");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_get_x_from_geojson_point() -> Result<(), Box<dyn Error>> {
     let store = store_with_data(DATA).await?;
 
@@ -282,73 +418,109 @@ async fn test_geojson_point_within_geojson_polygon() -> Result<(), Box<dyn Error
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn test_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
-    let store = store_with_data(DATA).await?;
+async fn test_get_x_from_kml_point() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data(KML_POINT_DATA).await?;
 
     let rows = select(
         &store,
-        "SELECT ?s WHERE {
-            ?s ?p ?geom .
-            FILTER(geof:getX(?geom) > 5)
+        "SELECT ?x WHERE {
+            ex:kml_alice ex:location ?location .
+            BIND(geof:getX(?location) AS ?x)
         }",
-        &["s"],
+        &["x"],
     )
     .await?;
 
-    assert_eq!(rows.len(), 2);
-    assert_eq!(
-        rows[0][0].as_ref().map(ToString::to_string).as_deref(),
-        Some("<http://example.com/alice>")
-    );
+    assert_eq!(rows.len(), 1);
+    assert_double(&rows[0][0], 10.0);
+
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn test_who_is_in_the_park() -> Result<(), Box<dyn Error>> {
-    let store = store_with_data(DATA).await?;
-
-    let rows = select(
-        &store,
-        "SELECT ?person WHERE {
-            ?person ex:location ?loc .
-            ex:park ex:shape ?shape .
-            FILTER(geof:sfWithin(?loc, ?shape))
-        }",
-        &["person"],
-    )
-    .await?;
-
-    assert_eq!(rows.len(), 2);
-    assert_eq!(
-        rows[0][0].as_ref().map(ToString::to_string).as_deref(),
-        Some("<http://example.com/bob>")
-    );
-    Ok(())
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn test_sf_within_returns_boolean() -> Result<(), Box<dyn Error>> {
-    let store = store_with_data(DATA).await?;
+async fn test_kml_point_within_kml_polygon() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data(KML_WITHIN_DATA).await?;
 
     let rows = select(
         &store,
         "SELECT ?inside WHERE {
-            ex:alice ex:location ?loc .
-            ex:park ex:shape ?shape .
-            BIND(geof:sfWithin(?loc, ?shape) AS ?inside)
+            ex:kml_bob ex:location ?point .
+            ex:kml_park ex:shape ?park .
+            BIND(geof:sfWithin(?point, ?park) AS ?inside)
         }",
         &["inside"],
     )
     .await?;
 
     assert_eq!(rows.len(), 1);
+
     let Some(Term::Literal(literal)) = &rows[0][0] else {
-        panic!("Expected a literal, got {:?}", rows[0][0]);
+        panic!("Expected a boolean literal, got {:?}", rows[0][0]);
     };
+
+    assert_eq!(literal.value(), "true");
+
+    Ok(())
+}
+
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_kml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data(KML_POINT_WKT_PARK_DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?inside WHERE {
+            ex:kml_bob ex:location ?point .
+            ex:wkt_park ex:shape ?park .
+            BIND(geof:sfWithin(?point, ?park) AS ?inside)
+        }",
+        &["inside"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+
+    let Some(Term::Literal(literal)) = &rows[0][0] else {
+        panic!("Expected a boolean literal, got {:?}", rows[0][0]);
+    };
+
+    assert_eq!(literal.value(), "true");
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_mixed_wkt_geojson_and_kml_points() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data(MIXED_POINT_DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?person WHERE {
+            ?person ex:location ?location .
+            FILTER(geof:getX(?location) > 4.9)
+            FILTER(geof:getX(?location) < 5.1)
+        }",
+        &["person"],
+    )
+    .await?;
+
+    let mut people = rows
+        .iter()
+        .filter_map(|row| row[0].as_ref().map(ToString::to_string))
+        .collect::<Vec<_>>();
+
+    people.sort();
+
     assert_eq!(
-        literal.datatype().as_str(),
-        "http://www.w3.org/2001/XMLSchema#boolean"
+        people,
+        vec![
+            "<http://example.com/geojson_person>",
+            "<http://example.com/kml_person>",
+            "<http://example.com/wkt_person>",
+        ]
     );
-    assert_eq!(literal.value(), "false");
+
     Ok(())
 }
