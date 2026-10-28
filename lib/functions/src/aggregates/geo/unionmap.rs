@@ -1,6 +1,7 @@
 use crate::aggregates::geo::create_scalar_from_geometry_array;
-use crate::aggregates::geo::spatial::{UnionAccumulator, geo_union_udaf};
+use crate::aggregates::geo::spatial::UnionAccumulator;
 use crate::aggregates::geo::welzl;
+use crate::aggregates::{SpatialAggregate, geo_union_udaf};
 use datafusion::arrow::array::ArrayRef;
 use datafusion::arrow::datatypes::FieldRef;
 use datafusion::common::exec_err;
@@ -21,8 +22,9 @@ use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{FamilyArray, GeometryFamilyArray};
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 use std::fmt::Debug;
-use std::fmt::{Display, Formatter};
+use std::fmt::Display;
 use std::hash::Hash;
+use std::sync::Arc;
 
 /// Trait defining aggregate GeoSPARQL functions that can be expressed
 /// as a function that transforms the input geometries into a polygon.
@@ -31,51 +33,24 @@ use std::hash::Hash;
 pub trait UnionMappingOp:
     Debug + Display + Clone + PartialEq + Eq + Hash + Send + Sync + 'static
 {
-    fn get_fn(&self) -> impl Fn(MultiPolygon) -> Polygon;
+    fn apply(&self, input: MultiPolygon) -> Polygon;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BuiltinMappingOp {
-    BoundingBox,
-    BoundingCircle,
-    ConcaveHull,
-    ConvexHull,
-}
-
-impl UnionMappingOp for BuiltinMappingOp {
-    fn get_fn(&self) -> impl Fn(MultiPolygon) -> Polygon {
+impl UnionMappingOp for SpatialAggregate {
+    fn apply(&self, input: MultiPolygon) -> Polygon {
         match self {
-            Self::BoundingBox => |p: MultiPolygon| {
-                p.bounding_rect()
-                    .expect("bounding_rect should produce a Rect")
-                    .to_polygon()
-            },
-            Self::BoundingCircle => {
-                |p: MultiPolygon| welzl(p.exterior_coords_iter().collect())
+            SpatialAggregate::BoundingBox => input
+                .bounding_rect()
+                .expect("bounding_rect should produce a Rect")
+                .to_polygon(),
+            SpatialAggregate::BoundingCircle => {
+                welzl(input.exterior_coords_iter().collect())
             }
-            Self::ConcaveHull => |p: MultiPolygon| p.concave_hull(),
-            Self::ConvexHull => |p: MultiPolygon| p.convex_hull(),
+            SpatialAggregate::Centroid => todo!(),
+            SpatialAggregate::ConcaveHull => input.concave_hull(),
+            SpatialAggregate::ConvexHull => input.convex_hull(),
+            SpatialAggregate::Union => todo!(),
         }
-    }
-}
-
-impl Display for BuiltinMappingOp {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        let name = match self {
-            Self::BoundingBox => {
-                "https://www.opengis.net/def/function/geosparql/aggBoundingBox"
-            }
-            Self::BoundingCircle => {
-                "http://www.opengis.net/def/function/geosparql/aggBoundingCircle"
-            }
-            Self::ConcaveHull => {
-                "http://www.opengis.net/def/function/geosparql/aggConcaveHull"
-            }
-            Self::ConvexHull => {
-                "http://www.opengis.net/def/function/geosparql/aggConvexHull"
-            }
-        };
-        f.write_str(name)
     }
 }
 
@@ -177,7 +152,7 @@ impl<T: UnionMappingOp> Accumulator for UnionMapAccumulator<T> {
             .map(|x| x.to_multi_polygon())
             .or_else(|err| exec_err!("{}", err.to_string()))?;
 
-        let result = self.op.get_fn()(multipolygon);
+        let result = self.op.apply(multipolygon);
 
         let mut builder: PolygonBuilder = PolygonBuilder::new(self.typ.clone());
         builder
