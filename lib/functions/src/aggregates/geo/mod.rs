@@ -1,9 +1,10 @@
 use std::{
     f64::consts::PI,
+    fmt::{Display, Formatter},
     ops::{Add, Div},
 };
 
-use datafusion::scalar::ScalarValue;
+use datafusion::{logical_expr::AggregateUDF, scalar::ScalarValue};
 use geo::{Coord, Distance, Euclidean, LineString, Polygon, coord};
 use geoarrow::array::GeometryArray;
 use rand::{rngs::ThreadRng, seq::SliceRandom};
@@ -14,21 +15,84 @@ use rdf_fusion_encoding::{
         FamilyArray, GeometryFamily, GeometryFamilyArray, TypedFamilyEncodingRef,
     },
 };
+
+use crate::aggregates::{
+    bounding_box::BoundingBoxUDAF, centroid::CentroidUDAF, spatial::UnionUDAF,
+    unionmap::UnionMapUDAF,
+};
 pub mod bounding_box;
 pub mod centroid;
 pub mod spatial;
 pub mod unionmap;
 
-fn create_scalar_from_geometry_array(
-    arr: GeometryArray,
-    encoding: &TypedFamilyEncodingRef,
-) -> DFResult<ScalarValue> {
-    let family: GeometryFamilyArray = arr.into();
-    let s = ScalarValue::try_from_array(&family.into_array_ref(), 0)?;
-    let p = encoding
-        .create_scalar_from_family::<GeometryFamily>(s)?
-        .into_scalar_value();
-    Ok(p)
+pub fn geo_union_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+    AggregateUDF::new_from_impl(UnionUDAF::new(encoding))
+}
+
+// Maybe faster than other boundingbox udaf
+pub fn geo_bounding_box_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+    AggregateUDF::new_from_impl(BoundingBoxUDAF::new(encoding))
+}
+
+// Maybe slower than other boundingbox udaf
+pub fn geo_boundin_box_udaf2(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+    AggregateUDF::new_from_impl(UnionMapUDAF::new(
+        encoding,
+        SpatialAggregate::BoundingBox,
+    ))
+}
+
+pub fn geo_boundin_circle_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+    AggregateUDF::new_from_impl(UnionMapUDAF::new(
+        encoding,
+        SpatialAggregate::BoundingCircle,
+    ))
+}
+
+pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+    AggregateUDF::new_from_impl(CentroidUDAF::new(encoding))
+}
+
+pub fn geo_concave_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+    AggregateUDF::new_from_impl(UnionMapUDAF::new(
+        encoding,
+        SpatialAggregate::ConcaveHull,
+    ))
+}
+pub fn geo_convex_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+    AggregateUDF::new_from_impl(UnionMapUDAF::new(encoding, SpatialAggregate::ConvexHull))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SpatialAggregate {
+    BoundingBox,
+    BoundingCircle,
+    Centroid,
+    ConcaveHull,
+    ConvexHull,
+    Union,
+}
+
+impl Display for SpatialAggregate {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let name = match self {
+            Self::BoundingBox => {
+                "http://www.opengis.net/def/function/geosparql/aggBoundingBox"
+            }
+            Self::BoundingCircle => {
+                "http://www.opengis.net/def/function/geosparql/aggBoundingCircle"
+            }
+            Self::Centroid => "http://www.opengis.net/def/function/geosparql/aggCentroid",
+            Self::ConcaveHull => {
+                "http://www.opengis.net/def/function/geosparql/aggConcaveHull"
+            }
+            Self::ConvexHull => {
+                "http://www.opengis.net/def/function/geosparql/aggConvexHull"
+            }
+            Self::Union => "http://www.opengis.net/def/function/geosparql/aggUnion",
+        };
+        f.write_str(name)
+    }
 }
 
 struct Circle {
@@ -43,7 +107,7 @@ impl Circle {
 
     /// Given a non-empty vector of [Coords](Coord), returns a minimum bounding circle under the assumption that the problem is trivial,
     /// that is, the given vector only contains points known to be on the boundary of the circle.
-    fn new_from_trivial(r: &Vec<Coord<f64>>) -> Self {
+    fn new_from_trivial(r: &[Coord<f64>]) -> Self {
         let p0 = r[0];
         let center: Coord = r
             .iter()
@@ -77,6 +141,18 @@ impl Circle {
     fn contains(&self, p: Coord<f64>) -> bool {
         Euclidean.distance(self.center, p) <= self.radius
     }
+}
+
+fn create_scalar_from_geometry_array(
+    arr: GeometryArray,
+    encoding: &TypedFamilyEncodingRef,
+) -> DFResult<ScalarValue> {
+    let family: GeometryFamilyArray = arr.into();
+    let s = ScalarValue::try_from_array(&family.into_array_ref(), 0)?;
+    let p = encoding
+        .create_scalar_from_family::<GeometryFamily>(s)?
+        .into_scalar_value();
+    Ok(p)
 }
 
 /// Implementation of [Welzl's algorithm](https://en.wikipedia.org/wiki/Smallest-circle_problem#Welzl's_algorithm) for finding the minimum bounding circle.
