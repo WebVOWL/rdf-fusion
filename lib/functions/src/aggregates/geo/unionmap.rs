@@ -80,7 +80,7 @@ impl Display for BuiltinMappingOp {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct UnionMapUDAF<UnionMappingOp> {
+pub struct UnionMapUDAF<UnionMappingOp> {
     encoding: TypedFamilyEncodingRef,
     name: String,
     op: UnionMappingOp,
@@ -93,7 +93,7 @@ impl<T: UnionMappingOp> UnionMapUDAF<T> {
     pub fn new(encoding: TypedFamilyEncodingRef, op: T) -> Self {
         let data_type = encoding.data_type().clone();
         Self {
-            encoding: encoding.clone(),
+            encoding: Arc::clone(&encoding),
             name: op.to_string(),
             op,
             signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
@@ -118,11 +118,14 @@ impl<T: UnionMappingOp> AggregateUDFImpl for UnionMapUDAF<T> {
 
     fn accumulator(&self, _acc_args: AccumulatorArgs) -> DFResult<Box<dyn Accumulator>> {
         Ok(Box::new(UnionMapAccumulator::new(
-            self.encoding.clone(),
+            Arc::clone(&self.encoding),
             self.op.clone(),
             Box::new(UnionAccumulator::new(
-                self.encoding.clone(),
-                MultiPolygonType::new(self.typ.dimension(), self.typ.metadata().clone()),
+                Arc::clone(&self.encoding),
+                MultiPolygonType::new(
+                    self.typ.dimension(),
+                    Arc::clone(self.typ.metadata()),
+                ),
             )),
             self.typ.clone(),
         )))
@@ -181,10 +184,7 @@ impl<T: UnionMappingOp> Accumulator for UnionMapAccumulator<T> {
             .push_polygon(Some(&result))
             .or_else(|err| exec_err!("{}", err.to_string()))?;
         let result_array: GeometryArray = builder.finish().into();
-        Ok(create_scalar_from_geometry_array(
-            result_array,
-            &self.encoding,
-        )?)
+        create_scalar_from_geometry_array(result_array, &self.encoding)
     }
 
     fn size(&self) -> usize {
