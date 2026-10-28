@@ -5,7 +5,10 @@ use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::store::Store;
 use rdf_fusion_common::{RdfFormat, Term};
 use rdf_fusion_execution::results::QueryResultsFormat;
-use rdf_fusion_functions::aggregates::spatial::geo_union_udaf;
+use rdf_fusion_functions::aggregates::{
+    geo_boundin_box_udaf2, geo_boundin_circle_udaf, geo_bounding_box_udaf,
+    geo_centroid_udaf, geo_concave_hull_udaf, geo_convex_hull_udaf, geo_union_udaf,
+};
 use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
 use std::{error::Error, sync::Arc};
 
@@ -69,7 +72,7 @@ fn assert_double(term: &Option<Term>, expected: f64) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn test_geo_spatial_union() -> Result<(), Box<dyn Error>> {
+async fn test_geo_aggregate_union() -> Result<(), Box<dyn Error>> {
     let store = store_with_data().await?;
 
     let context = store.context();
@@ -78,7 +81,7 @@ async fn test_geo_spatial_union() -> Result<(), Box<dyn Error>> {
     registry.register_udaf(Arc::new(udaf))?;
 
     let query = "
-    SELECT (geof:union(?o) AS ?geo)
+    SELECT (geof:aggUnion(?o) AS ?union)
     WHERE {
         ?s ex:shape ?o
     }
@@ -90,9 +93,38 @@ async fn test_geo_spatial_union() -> Result<(), Box<dyn Error>> {
         .write(&mut result_buffer, QueryResultsFormat::Csv)
         .await?;
     let result = String::from_utf8(result_buffer)?;
+    assert_eq!(
+        result,
+        "union\r\n\"MULTIPOLYGON(((0 4,0 0,10 0,10 10,4 4,0 4)),((14 14,14 10,18 10,18 14,14 14)))\"\r\n"
+            .to_string()
+    );
 
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geo_aggregate_bounding_box() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let context = store.context();
+    let registry = context.functions();
+    let udaf = geo_bounding_box_udaf(Arc::clone(context.encodings().typed_family()));
+    registry.register_udaf(Arc::new(udaf))?;
+
+    let query = "
+    SELECT (geof:aggBoundingBox(?o) AS ?bb)
+    WHERE {
+        ?s ex:shape ?o
+    }
+    ";
+    let result = store.query(format!("{PREFIXES}\n{query}").as_str()).await?;
+
+    let mut result_buffer = Vec::new();
+    result
+        .write(&mut result_buffer, QueryResultsFormat::Csv)
+        .await?;
+    let result = String::from_utf8(result_buffer)?;
     println!("{result}");
-
     Ok(())
 }
 
