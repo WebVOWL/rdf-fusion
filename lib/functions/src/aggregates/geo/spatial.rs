@@ -1,7 +1,6 @@
 use datafusion::arrow::array::ArrayRef;
 use datafusion::arrow::datatypes::FieldRef;
 use datafusion::common::exec_err;
-use datafusion::logical_expr::AggregateUDF;
 use datafusion::logical_expr::function::StateFieldsArgs;
 use datafusion::logical_expr::utils::format_state_name;
 use datafusion::scalar::ScalarValue;
@@ -25,57 +24,12 @@ use rdf_fusion_encoding::typed_family::{
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
-use std::fmt::{Display, Formatter};
 use std::iter::once;
 use std::sync::Arc;
 
+use crate::aggregates::SpatialAggregate;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum SpatialAggregate {
-    BoundingBox,
-    BoundingCircle,
-    Centroid,
-    ConcaveHull,
-    ConvexHull,
-    Union,
-}
-
-impl Display for SpatialAggregate {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        let name = match self {
-            Self::BoundingBox => {
-                "http://www.opengis.net/def/function/geosparql/aggBoundingBox"
-            }
-            Self::BoundingCircle => {
-                "http://www.opengis.net/def/function/geosparql/aggBoundingCircle"
-            }
-            Self::Centroid => "http://www.opengis.net/def/function/geosparql/aggCentroid",
-            Self::ConcaveHull => {
-                "http://www.opengis.net/def/function/geosparql/aggConcaveHull"
-            }
-            Self::ConvexHull => {
-                "http://www.opengis.net/def/function/geosparql/aggConvexHull"
-            }
-            Self::Union => "http://www.opengis.net/def/function/geosparql/aggUnion",
-        };
-        f.write_str(name)
-    }
-}
-/*
-impl SpatialAggregate {
-    fn accumulator(&self, _acc_args: AccumulatorArgs) -> Box<dyn Accumulator> {
-        match self {
-            Self::BoundingBox => {}
-            Self::BoundingCircle => {}
-            Self::Centroid => {}
-            Self::ConcaveHull => {}
-            Self::ConvexHull => {}
-            Self::Union => {}
-        }
-    }
-}
-*/
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UnionUDAF {
     encoding: TypedFamilyEncodingRef,
@@ -227,8 +181,4 @@ impl Accumulator for UnionAccumulator {
     fn merge_batch(&mut self, states: &[ArrayRef]) -> DFResult<()> {
         self.acc_union(&states[0], true)
     }
-}
-
-pub fn geo_union_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(UnionUDAF::new(encoding))
 }

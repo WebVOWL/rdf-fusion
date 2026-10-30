@@ -24,11 +24,11 @@ use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 
 use std::sync::Arc;
 
+use crate::aggregates::SpatialAggregate;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
-use crate::aggregates::geo::spatial::SpatialAggregate;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct CentroidUDAF {
+pub struct CentroidUDAF {
     encoding: TypedFamilyEncodingRef,
     name: String,
     signature: Signature,
@@ -62,7 +62,7 @@ impl AggregateUDFImpl for CentroidUDAF {
 
     fn accumulator(&self, _acc_args: AccumulatorArgs) -> DFResult<Box<dyn Accumulator>> {
         Ok(Box::new(CentroidAccumulator::new(
-            self.encoding.clone(),
+            Arc::clone(&self.encoding),
             self.typ.clone(),
         )))
     }
@@ -144,10 +144,7 @@ impl Accumulator for CentroidAccumulator {
             &point! {x: (self.xs / self.count as f64), y: (self.ys / self.count as f64)},
         ));
         let result_array: GeometryArray = builder.finish().into();
-        Ok(create_scalar_from_geometry_array(
-            result_array,
-            &self.encoding,
-        )?)
+        create_scalar_from_geometry_array(result_array, &self.encoding)
     }
 
     fn size(&self) -> usize {
@@ -185,7 +182,7 @@ pub fn map_coords<T, U: Fn(Coord<'_>) -> T>(
     dim: Dimension,
     f: U,
 ) -> Vec<T> {
-    vec![
+    [
         geos.point_child(dim).coords(),
         geos.line_string_child(dim).coords(),
         geos.polygon_child(dim).coords(),
@@ -194,7 +191,6 @@ pub fn map_coords<T, U: Fn(Coord<'_>) -> T>(
         geos.multi_polygon_child(dim).coords(),
     ]
     .iter()
-    .map(|buffer| (0..buffer.len()).map(|i| f(buffer.value(i))))
-    .flatten()
+    .flat_map(|buffer| (0..buffer.len()).map(|i| f(buffer.value(i))))
     .collect()
 }

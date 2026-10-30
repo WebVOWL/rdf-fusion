@@ -80,9 +80,9 @@ pub trait GeoRelationOp:
     ) -> bool {
         let matrix = lhs.relate(rhs);
         self.get_specs().iter().any(|spec| {
-            matrix
-                .matches(spec)
-                .unwrap_or_else(|_| panic!("'{spec}' is not a valid DE-9IM spec string."))
+            matrix.matches(spec).unwrap_or_else(|e| {
+                panic!("'{spec}' is not a valid DE-9IM spec string: {e}")
+            })
         })
     }
 

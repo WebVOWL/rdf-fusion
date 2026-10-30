@@ -24,12 +24,12 @@ use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 
 use std::sync::Arc;
 
+use crate::aggregates::SpatialAggregate;
 use crate::aggregates::geo::centroid::map_coords;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
-use crate::aggregates::geo::spatial::SpatialAggregate;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct BoundingBoxUDAF {
+pub struct BoundingBoxUDAF {
     encoding: TypedFamilyEncodingRef,
     name: String,
     signature: Signature,
@@ -41,7 +41,7 @@ impl BoundingBoxUDAF {
         let data_type = encoding.data_type().clone();
         Self {
             encoding,
-            name: SpatialAggregate::Centroid.to_string(),
+            name: SpatialAggregate::BoundingBox.to_string(),
             signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
             typ: BoxType::new(Dimension::XY, Default::default()), //TODO: Capture metadata!
         }
@@ -63,7 +63,7 @@ impl AggregateUDFImpl for BoundingBoxUDAF {
 
     fn accumulator(&self, _acc_args: AccumulatorArgs) -> DFResult<Box<dyn Accumulator>> {
         Ok(Box::new(BoundingBoxAccumulator::new(
-            self.encoding.clone(),
+            Arc::clone(&self.encoding),
             self.typ.clone(),
         )))
     }
@@ -152,10 +152,7 @@ impl Accumulator for BoundingBoxAccumulator {
         );
         let polygon_array: PolygonArray = builder.finish().into();
         let result_array: GeometryArray = polygon_array.into();
-        Ok(create_scalar_from_geometry_array(
-            result_array,
-            &self.encoding,
-        )?)
+        create_scalar_from_geometry_array(result_array, &self.encoding)
     }
 
     fn size(&self) -> usize {
