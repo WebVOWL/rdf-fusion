@@ -101,10 +101,6 @@ struct Circle {
 }
 
 impl Circle {
-    fn new(center: Coord<f64>, radius: f64) -> Self {
-        Self { center, radius }
-    }
-
     /// Given a non-empty vector of [Coords](Coord), returns a minimum bounding circle under the assumption that the problem is trivial,
     /// that is, the given vector only contains points known to be on the boundary of the circle.
     fn new_from_trivial(r: &[Coord<f64>]) -> Self {

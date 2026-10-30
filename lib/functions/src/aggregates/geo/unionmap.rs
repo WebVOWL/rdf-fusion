@@ -14,10 +14,12 @@ use datafusion::{
         Accumulator, AggregateUDFImpl, Signature, Volatility, function::AccumulatorArgs,
     },
 };
-use geo::{BoundingRect, ConcaveHull, ConvexHull, CoordsIter, MultiPolygon, Polygon};
-use geo_traits::to_geo::ToGeoMultiPolygon;
-use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, PolygonBuilder};
-use geoarrow::datatypes::{Dimension, MultiPolygonType, PolygonType};
+use geo::{
+    BoundingRect, Centroid, ConcaveHull, ConvexHull, CoordsIter, Geometry, MultiPolygon,
+};
+use geo_traits::to_geo::{ToGeoGeometry, ToGeoMultiPolygon};
+use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, GeometryBuilder};
+use geoarrow::datatypes::{Dimension, GeometryType, MultiPolygonType};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{FamilyArray, GeometryFamilyArray};
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
@@ -33,23 +35,24 @@ use std::sync::Arc;
 pub trait UnionMappingOp:
     Debug + Display + Clone + PartialEq + Eq + Hash + Send + Sync + 'static
 {
-    fn apply(&self, input: MultiPolygon) -> Polygon;
+    fn apply(&self, input: MultiPolygon) -> Option<Geometry>;
 }
 
 impl UnionMappingOp for SpatialAggregate {
-    fn apply(&self, input: MultiPolygon) -> Polygon {
+    fn apply(&self, input: MultiPolygon) -> Option<Geometry> {
         match self {
-            SpatialAggregate::BoundingBox => input
-                .bounding_rect()
-                .expect("bounding_rect should produce a Rect")
-                .to_polygon(),
-            SpatialAggregate::BoundingCircle => {
-                welzl(input.exterior_coords_iter().collect())
+            SpatialAggregate::BoundingBox => {
+                input.bounding_rect().and_then(|g| g.try_to_geometry())
             }
-            SpatialAggregate::Centroid => todo!(),
-            SpatialAggregate::ConcaveHull => input.concave_hull(),
-            SpatialAggregate::ConvexHull => input.convex_hull(),
-            SpatialAggregate::Union => todo!(),
+            SpatialAggregate::BoundingCircle => {
+                welzl(input.exterior_coords_iter().collect()).try_to_geometry()
+            }
+            SpatialAggregate::Centroid => {
+                input.centroid().and_then(|g| g.try_to_geometry())
+            }
+            SpatialAggregate::ConcaveHull => input.concave_hull().try_to_geometry(),
+            SpatialAggregate::ConvexHull => input.convex_hull().try_to_geometry(),
+            SpatialAggregate::Union => input.try_to_geometry(),
         }
     }
 }
@@ -60,7 +63,7 @@ pub struct UnionMapUDAF<UnionMappingOp> {
     name: String,
     op: UnionMappingOp,
     signature: Signature,
-    typ: PolygonType,
+    typ: GeometryType,
     union_inner: AggregateUDF,
 }
 
@@ -72,7 +75,7 @@ impl<T: UnionMappingOp> UnionMapUDAF<T> {
             name: op.to_string(),
             op,
             signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
-            typ: PolygonType::new(Dimension::XY, Default::default()), //TODO: Capture metadata!
+            typ: GeometryType::new(Default::default()), //TODO: Capture metadata!
             union_inner: geo_union_udaf(encoding),
         }
     }
@@ -97,10 +100,7 @@ impl<T: UnionMappingOp> AggregateUDFImpl for UnionMapUDAF<T> {
             self.op.clone(),
             Box::new(UnionAccumulator::new(
                 Arc::clone(&self.encoding),
-                MultiPolygonType::new(
-                    self.typ.dimension(),
-                    Arc::clone(self.typ.metadata()),
-                ),
+                MultiPolygonType::new(Dimension::XY, Arc::clone(self.typ.metadata())),
             )),
             self.typ.clone(),
         )))
@@ -116,7 +116,7 @@ struct UnionMapAccumulator<UnionMappingOp> {
     encoding: TypedFamilyEncodingRef,
     op: UnionMappingOp,
     union_acc: Box<dyn Accumulator>,
-    typ: PolygonType,
+    typ: GeometryType,
 }
 
 impl<T: UnionMappingOp> UnionMapAccumulator<T> {
@@ -125,7 +125,7 @@ impl<T: UnionMappingOp> UnionMapAccumulator<T> {
         encoding: TypedFamilyEncodingRef,
         op: T,
         union_acc: Box<dyn Accumulator>,
-        typ: PolygonType,
+        typ: GeometryType,
     ) -> Self {
         Self {
             encoding,
@@ -147,16 +147,16 @@ impl<T: UnionMappingOp> Accumulator for UnionMapAccumulator<T> {
         let geo_array = GeometryFamilyArray::from_array_unchecked(array);
         let multipolygon = geo_array
             .geometries()
-            .multi_polygon_child(self.typ.dimension())
+            .multi_polygon_child(Dimension::XY)
             .value(0)
             .map(|x| x.to_multi_polygon())
             .or_else(|err| exec_err!("{}", err.to_string()))?;
 
         let result = self.op.apply(multipolygon);
 
-        let mut builder: PolygonBuilder = PolygonBuilder::new(self.typ.clone());
+        let mut builder: GeometryBuilder = GeometryBuilder::new(self.typ.clone());
         builder
-            .push_polygon(Some(&result))
+            .push_geometry(result.as_ref())
             .or_else(|err| exec_err!("{}", err.to_string()))?;
         let result_array: GeometryArray = builder.finish().into();
         create_scalar_from_geometry_array(result_array, &self.encoding)
