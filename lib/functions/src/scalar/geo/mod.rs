@@ -11,3 +11,4 @@ pub mod simple_features;
 pub mod __private {
     pub use rdf_fusion_encoding::RdfFusionEncodings;
 }
+pub mod non_topological;

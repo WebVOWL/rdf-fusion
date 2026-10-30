@@ -13,7 +13,7 @@ use datafusion::{
 };
 use geo::point;
 use geo_traits::CoordTrait;
-use geoarrow::array::{Coord, GeoArrowArray, GeometryArray, IntoArrow, PointBuilder};
+use geoarrow::array::{Coord, GeoArrowArray, GeometryArray, PointBuilder};
 use geoarrow::datatypes::{Dimension, PointType};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{

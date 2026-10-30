@@ -1,0 +1,208 @@
+use crate::scalar::geo::non_topological::non_topological::{
+    NonTopological, NonTopologicalTrait,
+};
+use crate::scalar::geo::non_topological::{
+    dimensions, get_downcast_to_geo_family_arr, get_raw, make_unary_arrow_geometry_args,
+    perimeter,
+};
+use geo::{Area, Euclidean, Extremes, Geometry, Length};
+use geo_traits::to_geo::ToGeoGeometry;
+use geo_traits::{
+    Dimensions, GeometryCollectionTrait, GeometryTrait, MultiLineStringTrait,
+    MultiPointTrait, MultiPolygonTrait,
+};
+use geoarrow::array::Geometry as ArrowGeometry;
+use rdf_fusion_common::AResult;
+use rdf_fusion_encoding::typed_family::{
+    DowncastTypedFamilyArray, GeometryFamilyArray, NumericFamilyArray, TypedFamilyArray,
+    TypedFamilyEncodingRef,
+};
+use std::fmt::{Debug, Display, Formatter};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GeometryToFloat {
+    MetricArea,
+    /// Same as MetricArea but unit of measurement is dictated by argument
+    Area,
+    MetricLength,
+    /// Same as MetricLength but unit of measurement is dictated by argument
+    Length,
+    MaxX,
+    MaxY,
+    /// GeoRust interface does not support 3D. GeoArrow must be used for this implementation.
+    MaxZ,
+    MinX,
+    MinY,
+    /// GeoRust interface does not support 3D. GeoArrow must be used for this implementation.
+    MinZ,
+    /// Same as MetricPerimeter but unit of measurement is dictated by argument
+    Perimeter,
+    MetricPerimeter,
+}
+
+impl Display for GeometryToFloat {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&NonTopological::GeometryToFloat(*self).to_string())
+    }
+}
+
+impl NonTopologicalTrait for GeometryToFloat {
+    type DowncastArgs = GeometryFamilyArray;
+    type Args<'a> = ArrowGeometry<'a>;
+    type Return = Option<f64>;
+
+    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+        match self {
+            Self::MetricArea | Self::Area => {
+                |g: ArrowGeometry| Some(g.try_to_geometry()?.unsigned_area())
+            }
+
+            Self::MetricLength | Self::Length => |g: ArrowGeometry| {
+                Some(match g.try_to_geometry()? {
+                    Geometry::Line(g) => Euclidean.length(&g),
+                    Geometry::LineString(g) => Euclidean.length(&g),
+                    Geometry::MultiLineString(g) => Euclidean.length(&g),
+                    _ => 0.0,
+                })
+            },
+            Self::MaxX => |g: ArrowGeometry| {
+                g.try_to_geometry()?
+                    .extremes()
+                    .map(|outcome| outcome.x_max.coord.x)
+            },
+
+            Self::MaxY => |g: ArrowGeometry| {
+                g.try_to_geometry()?
+                    .extremes()
+                    .map(|outcome| outcome.y_max.coord.y)
+            },
+
+            Self::MaxZ => |g: ArrowGeometry| {
+                let dims = g.dim();
+                match dims {
+                    Dimensions::Xyz | Dimensions::Xyzm | Dimensions::Unknown(3) => {
+                        if let Some(buffer) = get_raw::<3>(g, dims)
+                            && (!buffer.is_empty())
+                        {
+                            Some(buffer.into_iter().fold(0.0, |a: f64, b| a.max(*b)))
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                }
+            },
+            Self::MinX => |g: ArrowGeometry| {
+                g.try_to_geometry()?
+                    .extremes()
+                    .map(|outcome| outcome.x_min.coord.x)
+            },
+            Self::MinY => |g: ArrowGeometry| {
+                g.try_to_geometry()?
+                    .extremes()
+                    .map(|outcome| outcome.y_min.coord.y)
+            },
+            Self::MinZ => |g: ArrowGeometry| {
+                let dims = g.dim();
+                match dims {
+                    Dimensions::Xyz | Dimensions::Xyzm | Dimensions::Unknown(3) => {
+                        if let Some(buffer) = get_raw::<3>(g, dims)
+                            && (!buffer.is_empty())
+                        {
+                            Some(buffer.into_iter().fold(0.0, |a: f64, b| a.min(*b)))
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                }
+            },
+
+            Self::Perimeter | Self::MetricPerimeter => {
+                |g: ArrowGeometry| Some(perimeter(&g.try_to_geometry()?))
+            }
+        }
+    }
+
+    fn get_downcast_args(
+        downcasts: Vec<DowncastTypedFamilyArray>,
+    ) -> Option<Self::DowncastArgs> {
+        get_downcast_to_geo_family_arr(downcasts)
+    }
+
+    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+        make_unary_arrow_geometry_args(downcast_args)
+    }
+
+    fn results_to_tf(
+        results: Vec<Self::Return>,
+        tf_encoding: &TypedFamilyEncodingRef,
+    ) -> AResult<TypedFamilyArray> {
+        tf_encoding
+            .create_array_from_family(NumericFamilyArray::new_doubles(results.into()))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GeometryToInt {
+    /// Number of values in each coordinate tuple.
+    CoordinateDimension,
+    /// Topological dimension: Is the given geometry a point (0), line (1), or area (2)?
+    Dimension,
+    /// Returns the number of geometries. GeometryCollections and multi-geometries may result in values greater than 1
+    NumGeometries,
+    /// Number of axes excluding Measure
+    SpatialDimension,
+}
+
+impl Display for GeometryToInt {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&NonTopological::GeometryToInt(*self).to_string())
+    }
+}
+
+impl NonTopologicalTrait for GeometryToInt {
+    type DowncastArgs = GeometryFamilyArray;
+    type Args<'a> = ArrowGeometry<'a>;
+    type Return = Option<i32>;
+
+    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+        match self {
+            Self::CoordinateDimension => |g: ArrowGeometry| Some(g.dim().size() as i32),
+            Self::Dimension => |g: ArrowGeometry| dimensions(&g.try_to_geometry()?),
+            Self::NumGeometries => |g: ArrowGeometry| {
+                Some(match g.try_to_geometry()? {
+                    Geometry::MultiPoint(g) => g.num_points(),
+                    Geometry::MultiLineString(g) => g.num_line_strings(),
+                    Geometry::MultiPolygon(g) => g.num_polygons(),
+                    Geometry::GeometryCollection(g) => g.num_geometries(),
+                    _ => 1,
+                } as i32)
+            },
+            Self::SpatialDimension => |g: ArrowGeometry| {
+                Some(match g.dim() {
+                    Dimensions::Xym => 2,
+                    Dimensions::Xyzm => 3,
+                    d => d.size() as i32,
+                })
+            },
+        }
+    }
+
+    fn get_downcast_args(
+        downcasts: Vec<DowncastTypedFamilyArray>,
+    ) -> Option<Self::DowncastArgs> {
+        get_downcast_to_geo_family_arr(downcasts)
+    }
+
+    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+        make_unary_arrow_geometry_args(downcast_args)
+    }
+
+    fn results_to_tf(
+        results: Vec<Self::Return>,
+        tf_encoding: &TypedFamilyEncodingRef,
+    ) -> AResult<TypedFamilyArray> {
+        tf_encoding.create_array_from_family(NumericFamilyArray::new_ints(results.into()))
+    }
+}

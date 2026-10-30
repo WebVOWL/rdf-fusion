@@ -108,7 +108,7 @@ pub struct GeoSparqlRelationUDF<GeoRelationOp> {
 
 impl<T: GeoRelationOp> Debug for GeoSparqlRelationUDF<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SimpleFeaturesSparqlUDF")
+        f.debug_struct("GeoSparqlRelationUDF")
             .field("relation", &self.op)
             .field("encodings", &self.encodings)
             .finish()

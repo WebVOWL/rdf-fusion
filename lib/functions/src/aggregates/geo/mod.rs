@@ -82,7 +82,7 @@ impl Circle {
 /// Implementation of [Welzl's algorithm](https://en.wikipedia.org/wiki/Smallest-circle_problem#Welzl's_algorithm) for finding the minimum bounding circle.
 ///
 /// Shuffles the input vector, then runs the recursive step of the algorithm until a minimum bounding circle is found and transforms the result into a [Polygon].
-fn welzl(mut p: Vec<Coord<f64>>) -> Polygon {
+pub fn welzl(mut p: Vec<Coord<f64>>) -> Polygon {
     p.shuffle(&mut ThreadRng::default());
     let mut r = Vec::<Coord<f64>>::new();
     r.reserve_exact(3);
