@@ -278,7 +278,7 @@ pub trait NonTopologicalTrait:
 
     /// Returns [TypedFamilyArray] of the given length containing default values for the non-topological query function.
     ///
-    /// Operations that return a boolean value could override this to return a [BooleanFamilyArray] of false-values.
+    /// Operations that return a boolean value could override this to return a [BooleanFamilyArray](rdf_fusion_encoding::typed_family::NullFamilyArray) of false-values.
     ///
     /// Default implementation returns a [NullFamilyArray](rdf_fusion_encoding::typed_family::NullFamilyArray).
     fn make_defaults(
