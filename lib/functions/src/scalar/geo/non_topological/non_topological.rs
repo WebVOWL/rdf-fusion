@@ -14,6 +14,7 @@ use rdf_fusion_encoding::{
 };
 use std::fmt::{Debug, Display, Formatter};
 use std::hash::Hash;
+use std::num::NonZeroUsize;
 
 use crate::scalar::geo::non_topological::geometries_to_geometry::GeometriesToGeometry;
 use crate::scalar::geo::non_topological::geometry_to_boolean::GeometryToBoolean;
@@ -22,7 +23,9 @@ use crate::scalar::geo::non_topological::geometry_to_iri::GeometryToIri;
 use crate::scalar::geo::non_topological::geometry_to_numeric::{
     GeometryToFloat, GeometryToInt,
 };
-use crate::scalar::{ScalarSparqlFunctionArgs, SparqlUDFTypeSignatureBuilder};
+use crate::scalar::{
+    ScalarSparqlFunctionArgs, SparqlUDFArity, SparqlUDFTypeSignatureBuilder,
+};
 
 pub enum NonTopological {
     /// Geometry, Double -> MultiPolygon
@@ -248,6 +251,7 @@ impl<T: NonTopologicalTrait> ScalarUDFImpl for UnaryNonTopologicalUDF<T> {
 pub trait NonTopologicalTrait:
     Debug + Display + Clone + PartialEq + Eq + Hash + Send + Sync + 'static
 {
+    const ARITY: usize = 1;
     type DowncastArgs;
     type Args<'a>;
     type Return;
@@ -324,10 +328,14 @@ pub trait NonTopologicalTrait:
 
     /// Returns the [Signature] for the UDF handling the non-topological query function.
     ///
-    /// By default, returns an [immutable](Volatility::Immutable), [unary](SparqlUDFTypeSignatureBuilder::with_unary_arity) type signature with support for [typed values](SparqlUDFTypeSignatureBuilder::with_supported_encoding).
+    /// By default, returns an [immutable](Volatility::Immutable), type signature with support for [Self::ARITY] arguments encoded as [typed values](SparqlUDFTypeSignatureBuilder::with_supported_encoding).
+    ///
+    /// Implementors should set [Self::ARITY] to the desired number rather than overriding this in most cases.
     fn signature(encodings: &RdfFusionEncodings) -> Signature {
-        let builder = SparqlUDFTypeSignatureBuilder::new().with_unary_arity();
-        let type_signature = builder
+        let type_signature = SparqlUDFTypeSignatureBuilder::new()
+            .with_arity(SparqlUDFArity::Fixed(
+                NonZeroUsize::new(Self::ARITY).unwrap(),
+            ))
             .with_supported_encoding(encodings.typed_family().as_ref())
             .build();
         Signature::new(type_signature, Volatility::Immutable)

@@ -7,11 +7,14 @@ use geo_traits::{
     MultiPointTrait, MultiPolygonTrait, PointTrait, PolygonTrait, RectTrait,
 };
 use geoarrow::array::{
-    GeoArrowArrayAccessor, Geometry as ArrowGeometry, SeparatedCoordBufferBuilder,
+    GeoArrowArrayAccessor, Geometry as ArrowGeometry, GeometryBuilder,
+    SeparatedCoordBufferBuilder,
 };
+use geoarrow::datatypes::GeometryType;
+use rdf_fusion_common::AResult;
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
-    TypedFamily,
+    TypedFamily, TypedFamilyArray, TypedFamilyEncodingRef,
 };
 use std::iter::FromIterator;
 use std::sync::Arc;
@@ -29,13 +32,27 @@ fn get_downcast_to_geo_family_arr(
     downcasts: Vec<DowncastTypedFamilyArray>,
 ) -> Option<GeometryFamilyArray> {
     match downcasts[0] {
-        DowncastTypedFamilyArray::Extension(arg_id, ref arg_array)
-            if arg_id == GeometryFamily::FAMILY_ID =>
-        {
+        DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, ref arg_array) => {
             Some(GeometryFamilyArray::from_array_unchecked(Arc::clone(
                 arg_array,
             )))
         }
+        _ => None,
+    }
+}
+/// Turns a [Vec] of [DowncastTypedFamilyArray]s into a pair of [GeometryFamilyArray]s, assuming its first and second
+/// elements are [DowncastTypedFamilyArray::Extension]s with the ID [GeometryFamily::FAMILY_ID].
+fn get_downcast_to_binary_geo_family_arr(
+    downcasts: Vec<DowncastTypedFamilyArray>,
+) -> Option<(GeometryFamilyArray, GeometryFamilyArray)> {
+    match (&downcasts[0], &downcasts[1]) {
+        (
+            DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, lhs_array),
+            DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, rhs_array),
+        ) => Some((
+            GeometryFamilyArray::from_array_unchecked(Arc::clone(lhs_array)),
+            GeometryFamilyArray::from_array_unchecked(Arc::clone(rhs_array)),
+        )),
         _ => None,
     }
 }
@@ -63,6 +80,34 @@ fn make_unary_geometry_args(downcast_arg: &GeometryFamilyArray) -> Option<Vec<Ge
         })
         .collect::<Option<Vec<Geometry>>>()
 }
+/// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray) into a [Vec] of [geo::Geometry]-pairs, returning [None] if any geometries are empty or invalid.
+fn make_binary_geometry_args(
+    downcast_args: &(GeometryFamilyArray, GeometryFamilyArray),
+) -> Option<Vec<(Geometry, Geometry)>> {
+    let (lhs, rhs) = downcast_args;
+    lhs.geometries()
+        .iter()
+        .zip(rhs.geometries().iter())
+        .map(|p| match p {
+            (Some(Ok(x)), Some(Ok(y))) => x
+                .try_to_geometry()
+                .and_then(|x| y.try_to_geometry().map(|y| (x, y))),
+            _ => None,
+        })
+        .collect::<Option<Vec<(Geometry, Geometry)>>>()
+}
+
+fn results_to_geo_family_arr(
+    results: Vec<Option<Geometry>>,
+    tf_encoding: &TypedFamilyEncodingRef,
+) -> AResult<TypedFamilyArray> {
+    let builder = GeometryBuilder::from_nullable_geometries(
+        results.as_slice(),
+        GeometryType::new(Default::default()), //TODO: Capture metadata!
+    )?;
+    tf_encoding.create_array_from_family(GeometryFamilyArray::from(builder.finish()))
+}
+
 /// Return the number of dimensions of the given [Geometry], that is, whether the geometry represents a point (0), a line (1) or an area (2).
 ///
 /// When passed a [GeometryCollection](Geometry::GeometryCollection),

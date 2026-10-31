@@ -2,7 +2,6 @@ use geo::{
     BoundingRect, Centroid, ConcaveHull, ConvexHull, CoordsIter, Geometry, LineString,
 };
 use geo_traits::to_geo::ToGeoGeometry;
-use geoarrow::{array::GeometryBuilder, datatypes::GeometryType};
 use rdf_fusion_common::AResult;
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, GeometryFamilyArray, TypedFamilyArray,
@@ -14,6 +13,7 @@ use crate::{
     scalar::geo::non_topological::{
         get_downcast_to_geo_family_arr, make_unary_geometry_args,
         non_topological::{NonTopological, NonTopologicalTrait},
+        results_to_geo_family_arr,
     },
 };
 use std::fmt::{Debug, Display, Formatter};
@@ -97,10 +97,6 @@ impl NonTopologicalTrait for GeometryToGeometry {
         results: Vec<Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        let builder = GeometryBuilder::from_nullable_geometries(
-            results.as_slice(),
-            GeometryType::new(Default::default()), //TODO: Capture metadata!
-        )?;
-        tf_encoding.create_array_from_family(GeometryFamilyArray::from(builder.finish()))
+        results_to_geo_family_arr(results, tf_encoding)
     }
 }
