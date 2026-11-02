@@ -1047,7 +1047,7 @@ mod tests {
         let geometry = parse_kml(
             r#"
             <Point>
-            <coordinates>10,20</coordinates>
+            <coordinates>10,20,0</coordinates>
             </Point>
             "#,
         )
@@ -1063,7 +1063,7 @@ mod tests {
             <outerBoundaryIs>
                 <LinearRing>
                 <coordinates>
-                    0,0 10,0 10,10 0,0
+                    0,0,0 10,0,0 10,10,0 0,0,0
                 </coordinates>
                 </LinearRing>
             </outerBoundaryIs>
@@ -1082,12 +1082,12 @@ mod tests {
             <Document>
             <Placemark>
                 <Point>
-                <coordinates>10,20</coordinates>
+                <coordinates>10,20,0</coordinates>
                 </Point>
             </Placemark>
             <Placemark>
                 <Point>
-                <coordinates>5,2</coordinates>
+                <coordinates>5,2,0</coordinates>
                 </Point>
             </Placemark>
             </Document>
@@ -1104,10 +1104,10 @@ mod tests {
             r#"
             <Folder>
             <Point>
-                <coordinates>10,20</coordinates>
+                <coordinates>10,20,0</coordinates>
             </Point>
             <Point>
-                <coordinates>5,2</coordinates>
+                <coordinates>5,2,0</coordinates>
             </Point>
             </Folder>
             "#,

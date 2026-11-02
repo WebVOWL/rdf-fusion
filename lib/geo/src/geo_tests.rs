@@ -92,7 +92,7 @@ const KML_POINT_DATA: &str = r#"
 
 ex:kml_alice ex:location
   """<Point>
-       <coordinates>10,20</coordinates>
+       <coordinates>10,20,0</coordinates>
      </Point>"""
   ^^geo:kmlLiteral .
 "#;
@@ -112,7 +112,7 @@ ex:kml_park ex:shape
        <outerBoundaryIs>
          <LinearRing>
            <coordinates>
-             0,0 10,0 10,10 0,0
+             0,0,0 10,0,0 10,10,0 0,0,0
            </coordinates>
          </LinearRing>
        </outerBoundaryIs>
@@ -125,7 +125,7 @@ const KML_POINT_WKT_PARK_DATA: &str = r#"
 @prefix geo: <http://www.opengis.net/ont/geosparql#> .
 
 ex:kml_bob ex:location
-  """<Point><coordinates>5,2</coordinates></Point>"""
+  """<Point><coordinates>5,2,0</coordinates></Point>"""
   ^^geo:kmlLiteral .
 
 ex:wkt_park ex:shape
@@ -146,7 +146,7 @@ ex:geojson_person ex:location
   ^^geo:geoJSONLiteral .
 
 ex:kml_person ex:location
-  """<Point><coordinates>5,2</coordinates></Point>"""
+  """<Point><coordinates>5,2,0</coordinates></Point>"""
   ^^geo:kmlLiteral .
 "#;
 
