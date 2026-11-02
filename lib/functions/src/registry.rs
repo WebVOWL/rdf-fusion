@@ -25,7 +25,7 @@ use crate::scalar::dates_and_times::{
 };
 use crate::scalar::error::SparqlUDFCreationError;
 use crate::scalar::functional_form::{bound_udf, sparql_if_udf};
-use crate::scalar::geo::{get_x_udf, get_y_udf, sf_within_udf};
+use crate::scalar::geo::{get_srid_udf, get_x_udf, get_y_udf, sf_within_udf, transform_udf};
 use crate::scalar::numeric::{
     abs_udf, add_udf, ceil_udf, div_udf, floor_udf, mul_udf, rand_udf, round_udf,
     sub_udf, unary_minus_udf, unary_plus_udf,
@@ -396,6 +396,8 @@ fn register_builtin_functions(
         get_x_udf(registry.encodings.clone())?,
         get_y_udf(registry.encodings.clone())?,
         sf_within_udf(registry.encodings.clone())?,
+        get_srid_udf(registry.encodings.clone())?,
+        transform_udf(registry.encodings.clone())?,
     ];
 
     for udf in scalar_fns {

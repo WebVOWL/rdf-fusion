@@ -12,3 +12,6 @@ pub mod __private {
     pub use rdf_fusion_encoding::RdfFusionEncodings;
 }
 pub mod non_topological;
+
+pub mod srid;
+pub mod transform;
