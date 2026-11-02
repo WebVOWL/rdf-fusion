@@ -84,7 +84,7 @@ const KML_WITHIN_DATA: &str = r#"
 
 ex:kml_bob ex:location
   """<Point>
-       <coordinates>5,2</coordinates>
+       <coordinates>5,2,0</coordinates>
      </Point>"""
   ^^geo:kmlLiteral .
 
