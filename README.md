@@ -112,7 +112,8 @@ In addition to that, this repository also contains the following crates:
 - [rdf-fusion-bench](./bench): A program for executing benchmarks with RDF Fusion. Note that Criterion benchmarks are
   not also part of the other creations.
 - [rdf-fusion-examples](./examples): A collection of examples for using RDF Fusion.
-- [rdf-fusion-testsuite](./testsuite): An end-to-end test suite, including SPARQL conformance tests.
+- [rdf-fusion-testsuite](./testsuite): An end-to-end test suite, including SPARQL conformance tests and the
+  [GeoSPARQL compliance benchmark](https://doi.org/10.3390/ijgi10070487).
 
 In addition to the Rust code, this repository also contains the following folders:
 

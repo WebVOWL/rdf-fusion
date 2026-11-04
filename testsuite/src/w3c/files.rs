@@ -37,6 +37,10 @@ pub fn create_test_runtime_env() -> Arc<RuntimeEnv> {
         &Url::parse("http://www.w3.org/").unwrap(),
         Arc::clone(&test_store) as Arc<dyn ObjectStore>,
     );
+    runtime_env.register_object_store(
+        &Url::parse("https://raw.githubusercontent.com/").unwrap(),
+        Arc::clone(&test_store) as Arc<dyn ObjectStore>,
+    );
     runtime_env
         .register_object_store(&Url::parse("https://codeberg.org/").unwrap(), test_store);
 
@@ -72,6 +76,11 @@ impl TestSuiteObjectStore {
             object_store::path::Path::from(p.replace(
                 "2009/sparql/docs/tests/data-sparql11/",
                 "rdf-tests/sparql/sparql11/",
+            ))
+        } else if p.starts_with("OpenLinkSoftware/GeoSPARQLBenchmark/master/") {
+            object_store::path::Path::from(p.replace(
+                "OpenLinkSoftware/GeoSPARQLBenchmark/master/",
+                "geosparql-benchmark/",
             ))
         } else {
             location.clone()
@@ -210,6 +219,22 @@ impl W3CTestRuntime {
                     res.map_err(std::io::Error::other)
                 }),
         ))
+    }
+
+    /// Returns whether a file exists at the given URL.
+    pub async fn file_exists(&self, url: &str) -> Result<bool> {
+        let parsed_url = Url::parse(url)?;
+
+        let object_store = self.env.object_store_registry.get_store(&parsed_url)?;
+        let path = object_store::path::Path::from(parsed_url.path());
+
+        match object_store.head(&path).await {
+            Ok(_) => Ok(true),
+            Err(object_store::Error::NotFound { .. }) => Ok(false),
+            Err(e) => {
+                Err(anyhow::Error::from(e).context(format!("Failed to check {url}")))
+            }
+        }
     }
 
     pub async fn read_file_to_string(&self, url: &str) -> Result<String> {

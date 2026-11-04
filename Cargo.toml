@@ -100,6 +100,7 @@ assert_cmd = "2.2"
 criterion = { version = "0.8", features = ["async_tokio"] }
 insta = { version = "1.48", features = ["filters"] }
 prettytable-rs = "0.10"
+quick-xml = "0.37"
 text-diff = "0.4"
 tempfile = "3.27"
 tokio-test = "0.4"

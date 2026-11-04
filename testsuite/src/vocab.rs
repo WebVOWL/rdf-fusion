@@ -98,3 +98,12 @@ pub mod ut {
         "http://www.w3.org/2009/sparql/tests/test-update#request",
     );
 }
+
+pub mod geo {
+    use rdf_fusion::common::NamedNodeRef;
+
+    pub const WKT_LITERAL: NamedNodeRef<'_> =
+        NamedNodeRef::new_unchecked("http://www.opengis.net/ont/geosparql#wktLiteral");
+    pub const GML_LITERAL: NamedNodeRef<'_> =
+        NamedNodeRef::new_unchecked("http://www.opengis.net/ont/geosparql#gmlLiteral");
+}
