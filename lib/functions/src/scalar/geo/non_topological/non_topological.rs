@@ -8,6 +8,7 @@ use crate::scalar::geo::non_topological::geometry_to_numeric::{
     GeometryToFloat, GeometryToInt,
 };
 
+// TODO Implement UoM-conversions!
 pub enum NonTopological {
     /// Geometry, Double -> MultiPolygon
     MetricBuffer,

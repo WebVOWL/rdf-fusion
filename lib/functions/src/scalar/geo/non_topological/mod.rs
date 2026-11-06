@@ -25,6 +25,7 @@ pub mod geometry_to_geometry;
 pub mod geometry_to_iri;
 pub mod geometry_to_numeric;
 pub mod non_topological;
+pub mod nth;
 
 /// Turns a [Vec] of [DowncastTypedFamilyArray]s into a [GeometryFamilyArray], assuming its first
 /// element is a [DowncastTypedFamilyArray::Extension] with the ID [GeometryFamily::FAMILY_ID].
