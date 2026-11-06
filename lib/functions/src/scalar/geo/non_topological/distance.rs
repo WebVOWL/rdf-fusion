@@ -1,11 +1,14 @@
+use datafusion::logical_expr::ScalarUDF;
 use geo::{Distance, Euclidean, Geometry};
-use rdf_fusion_common::AResult;
+use rdf_fusion_common::{AResult, DFResult};
+use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::typed_family::NumericFamilyArray;
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, GeometryFamilyArray, TypedFamilyArray,
     TypedFamilyEncodingRef,
 };
 
+use crate::scalar::extension_helpers::modular::ModularScalarUDF;
 use crate::scalar::geo::non_topological::{
     get_downcast_to_binary_geo_family_arr, make_binary_geometry_args,
 };
@@ -50,4 +53,11 @@ impl ModularUDFTrait for MetricDistance {
         tf_encoding
             .create_array_from_family(NumericFamilyArray::new_doubles(results.into()))
     }
+}
+
+pub fn geo_metric_distance_udf(encodings: RdfFusionEncodings) -> DFResult<ScalarUDF> {
+    Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
+        encodings.clone(),
+        MetricDistance {},
+    )))
 }

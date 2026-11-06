@@ -1,17 +1,19 @@
+use crate::scalar::extension_helpers::modular::ModularScalarUDF;
+use crate::scalar::{
+    extension_helpers::modular::ModularUDFTrait,
+    geo::non_topological::{non_topological::NonTopological, results_to_geo_family_arr},
+};
+use datafusion::logical_expr::ScalarUDF;
 use geo::{Buffer as GeoBuffer, Geometry};
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::GeoArrowArrayAccessor;
-use rdf_fusion_common::{AResult, Numeric};
+use rdf_fusion_common::{AResult, DFResult, Numeric};
+use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamilyArray, TypedFamily,
     TypedFamilyArray, TypedFamilyEncodingRef,
 };
 use rdf_fusion_encoding::typed_family::{GeometryFamily, NumericFamilyArray};
-
-use crate::scalar::{
-    extension_helpers::modular::ModularUDFTrait,
-    geo::non_topological::{non_topological::NonTopological, results_to_geo_family_arr},
-};
 use std::fmt::{Debug, Display, Formatter};
 use std::sync::Arc;
 
@@ -74,4 +76,11 @@ impl ModularUDFTrait for MetricBuffer {
     ) -> AResult<TypedFamilyArray> {
         results_to_geo_family_arr(results, tf_encoding)
     }
+}
+
+pub fn geo_metric_buffer_udf(encodings: RdfFusionEncodings) -> DFResult<ScalarUDF> {
+    Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
+        encodings.clone(),
+        MetricBuffer {},
+    )))
 }
