@@ -9,6 +9,7 @@ use crate::scalar::geo::non_topological::geometry_to_numeric::{
 };
 
 // TODO Implement UoM-conversions!
+// TODO Respect coordinate reference systems!
 pub enum NonTopological {
     /// Geometry, Double -> MultiPolygon
     MetricBuffer,

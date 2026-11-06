@@ -19,6 +19,8 @@ use rdf_fusion_encoding::typed_family::{
 use std::iter::FromIterator;
 use std::sync::Arc;
 
+pub mod buffer;
+pub mod distance;
 pub mod geometries_to_geometry;
 pub mod geometry_to_boolean;
 pub mod geometry_to_geometry;
