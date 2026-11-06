@@ -1,6 +1,5 @@
-use crate::scalar::geo::non_topological::non_topological::{
-    NonTopological, NonTopologicalTrait,
-};
+use crate::scalar::extension_helpers::modular::ModularUDFTrait;
+use crate::scalar::geo::non_topological::non_topological::NonTopological;
 use crate::scalar::geo::non_topological::{
     dimensions, get_downcast_to_geo_family_arr, get_raw, make_unary_arrow_geometry_args,
     perimeter,
@@ -46,7 +45,7 @@ impl Display for GeometryToFloat {
     }
 }
 
-impl NonTopologicalTrait for GeometryToFloat {
+impl ModularUDFTrait for GeometryToFloat {
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = ArrowGeometry<'a>;
     type Return = Option<f64>;
@@ -161,7 +160,7 @@ impl Display for GeometryToInt {
     }
 }
 
-impl NonTopologicalTrait for GeometryToInt {
+impl ModularUDFTrait for GeometryToInt {
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = ArrowGeometry<'a>;
     type Return = Option<i32>;

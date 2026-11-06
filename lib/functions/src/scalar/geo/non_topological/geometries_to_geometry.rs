@@ -7,10 +7,12 @@ use rdf_fusion_encoding::typed_family::{
     TypedFamilyEncodingRef,
 };
 
-use crate::scalar::geo::non_topological::{
-    get_downcast_to_binary_geo_family_arr, make_binary_geometry_args,
-    non_topological::{NonTopological, NonTopologicalTrait},
-    results_to_geo_family_arr,
+use crate::scalar::{
+    extension_helpers::modular::ModularUDFTrait,
+    geo::non_topological::{
+        get_downcast_to_binary_geo_family_arr, make_binary_geometry_args,
+        non_topological::NonTopological, results_to_geo_family_arr,
+    },
 };
 use std::fmt::{Debug, Display, Formatter};
 
@@ -30,7 +32,7 @@ impl Display for GeometriesToGeometry {
     }
 }
 
-impl NonTopologicalTrait for GeometriesToGeometry {
+impl ModularUDFTrait for GeometriesToGeometry {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray);
     type Args<'a> = (Geometry, Geometry);

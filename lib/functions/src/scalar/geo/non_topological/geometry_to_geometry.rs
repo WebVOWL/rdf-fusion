@@ -10,10 +10,12 @@ use rdf_fusion_encoding::typed_family::{
 
 use crate::{
     aggregates::welzl,
-    scalar::geo::non_topological::{
-        get_downcast_to_geo_family_arr, make_unary_geometry_args,
-        non_topological::{NonTopological, NonTopologicalTrait},
-        results_to_geo_family_arr,
+    scalar::{
+        extension_helpers::modular::ModularUDFTrait,
+        geo::non_topological::{
+            get_downcast_to_geo_family_arr, make_unary_geometry_args,
+            non_topological::NonTopological, results_to_geo_family_arr,
+        },
     },
 };
 use std::fmt::{Debug, Display, Formatter};
@@ -35,7 +37,7 @@ impl Display for GeometryToGeometry {
     }
 }
 
-impl NonTopologicalTrait for GeometryToGeometry {
+impl ModularUDFTrait for GeometryToGeometry {
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = Geometry;
     type Return = Option<Geometry>;

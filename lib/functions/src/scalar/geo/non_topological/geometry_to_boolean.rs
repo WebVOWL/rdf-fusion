@@ -8,13 +8,12 @@ use rdf_fusion_common::AResult;
 use rdf_fusion_encoding::typed_family::{BooleanFamilyArray, GeometryFamilyArray};
 use rdf_fusion_encoding::typed_family::{TypedFamilyArray, TypedFamilyEncodingRef};
 
+use crate::scalar::extension_helpers::modular::ModularUDFTrait;
 use crate::scalar::geo::non_topological::{
     get_downcast_to_geo_family_arr, make_unary_arrow_geometry_args,
 };
 use crate::scalar::geo::non_topological::{
-    has_interiors,
-    non_topological::{NonTopological, NonTopologicalTrait},
-    self_intersects,
+    has_interiors, non_topological::NonTopological, self_intersects,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -35,7 +34,7 @@ impl Display for GeometryToBoolean {
     }
 }
 
-impl NonTopologicalTrait for GeometryToBoolean {
+impl ModularUDFTrait for GeometryToBoolean {
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = ArrowGeometry<'a>;
     type Return = Option<bool>;
