@@ -42,6 +42,7 @@ impl Display for GeometryToFloat {
 }
 
 impl ModularUDFTrait for GeometryToFloat {
+    const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = ArrowGeometry<'a>;
     type Return = Option<f64>;
@@ -156,6 +157,7 @@ impl Display for GeometryToInt {
 }
 
 impl ModularUDFTrait for GeometryToInt {
+    const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = ArrowGeometry<'a>;
     type Return = Option<i32>;

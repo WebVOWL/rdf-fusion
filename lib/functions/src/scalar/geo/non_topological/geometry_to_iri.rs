@@ -29,6 +29,7 @@ impl Display for GeometryToIri {
 }
 
 impl ModularUDFTrait for GeometryToIri {
+    const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = ArrowGeometry<'a>;
     type Return = Option<&'static str>;

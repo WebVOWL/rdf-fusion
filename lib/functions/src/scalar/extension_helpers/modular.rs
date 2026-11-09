@@ -82,7 +82,7 @@ impl<T: ModularUDFTrait> ScalarUDFImpl for ModularScalarUDF<T> {
 pub trait ModularUDFTrait:
     Debug + Display + Clone + PartialEq + Eq + Hash + Send + Sync + 'static
 {
-    const ARITY: usize = 1;
+    const ARITY: usize;
     type DowncastArgs;
     type Args<'a>;
     type Return;

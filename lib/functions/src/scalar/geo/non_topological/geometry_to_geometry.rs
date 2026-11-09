@@ -38,6 +38,7 @@ impl Display for GeometryToGeometry {
 }
 
 impl ModularUDFTrait for GeometryToGeometry {
+    const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = Geometry;
     type Return = Option<Geometry>;

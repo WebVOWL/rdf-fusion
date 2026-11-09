@@ -35,6 +35,7 @@ impl Display for GeometryToBoolean {
 }
 
 impl ModularUDFTrait for GeometryToBoolean {
+    const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = ArrowGeometry<'a>;
     type Return = Option<bool>;
