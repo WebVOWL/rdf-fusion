@@ -10,22 +10,20 @@ use geo_traits::{
     Dimensions, GeometryCollectionTrait, GeometryTrait, MultiLineStringTrait,
     MultiPointTrait, MultiPolygonTrait,
 };
-use geoarrow::array::Geometry as ArrowGeometry;
+use geoarrow::array::{GeoArrowArrayAccessor, Geometry as ArrowGeometry};
 use rdf_fusion_common::AResult;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, GeometryFamilyArray, NumericFamilyArray, TypedFamilyArray,
+    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    NumericFamilyArray, StringFamilyArray, TypedFamily, TypedFamilyArray,
     TypedFamilyEncodingRef,
 };
 use std::fmt::{Debug, Display, Formatter};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GeometryToFloat {
     MetricArea,
-    /// Same as MetricArea but unit of measurement is dictated by argument
-    Area,
     MetricLength,
-    /// Same as MetricLength but unit of measurement is dictated by argument
-    Length,
     MaxX,
     MaxY,
     /// GeoRust interface does not support 3D. GeoArrow must be used for this implementation.
@@ -34,8 +32,6 @@ pub enum GeometryToFloat {
     MinY,
     /// GeoRust interface does not support 3D. GeoArrow must be used for this implementation.
     MinZ,
-    /// Same as MetricPerimeter but unit of measurement is dictated by argument
-    Perimeter,
     MetricPerimeter,
 }
 
@@ -52,11 +48,10 @@ impl ModularUDFTrait for GeometryToFloat {
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
         match self {
-            Self::MetricArea | Self::Area => {
+            Self::MetricArea => {
                 |g: ArrowGeometry| Some(g.try_to_geometry()?.unsigned_area())
             }
-
-            Self::MetricLength | Self::Length => |g: ArrowGeometry| {
+            Self::MetricLength => |g: ArrowGeometry| {
                 Some(match g.try_to_geometry()? {
                     Geometry::Line(g) => Euclidean.length(&g),
                     Geometry::LineString(g) => Euclidean.length(&g),
@@ -117,7 +112,7 @@ impl ModularUDFTrait for GeometryToFloat {
                 }
             },
 
-            Self::Perimeter | Self::MetricPerimeter => {
+            Self::MetricPerimeter => {
                 |g: ArrowGeometry| Some(perimeter(&g.try_to_geometry()?))
             }
         }
@@ -203,5 +198,82 @@ impl ModularUDFTrait for GeometryToInt {
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_ints(results.into()))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GeometryAndUnitToFloat {
+    /// Same as MetricArea but unit of measurement is dictated by argument
+    Area,
+    /// Same as MetricLength but unit of measurement is dictated by argument
+    Length,
+    /// Same as MetricPerimeter but unit of measurement is dictated by argument
+    Perimeter,
+}
+
+impl Display for GeometryAndUnitToFloat {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&NonTopological::GeometryAndUnitToFloat(*self).to_string())
+    }
+}
+
+impl ModularUDFTrait for GeometryAndUnitToFloat {
+    const ARITY: usize = 2;
+    type DowncastArgs = (GeometryFamilyArray, StringFamilyArray);
+    type Args<'a> = (ArrowGeometry<'a>, &'a str);
+    type Return = Option<f64>;
+
+    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+        match self {
+            Self::Area => {
+                |(g, u): Self::Args<'_>| Some(g.try_to_geometry()?.unsigned_area())
+            }
+            Self::Length => |(g, u): Self::Args<'_>| {
+                Some(match g.try_to_geometry()? {
+                    Geometry::Line(g) => Euclidean.length(&g),
+                    Geometry::LineString(g) => Euclidean.length(&g),
+                    Geometry::MultiLineString(g) => Euclidean.length(&g),
+                    _ => 0.0,
+                })
+            },
+            Self::Perimeter => {
+                |(g, u): Self::Args<'_>| Some(perimeter(&g.try_to_geometry()?))
+            }
+        }
+    }
+
+    fn get_downcast_args(
+        downcasts: Vec<DowncastTypedFamilyArray>,
+    ) -> Option<Self::DowncastArgs> {
+        match (&downcasts[0], &downcasts[1]) {
+            (
+                DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, geo_array),
+                DowncastTypedFamilyArray::String(uom_array),
+            ) => Some((
+                GeometryFamilyArray::from_array_unchecked(Arc::clone(geo_array)),
+                uom_array.clone(),
+            )),
+            _ => None,
+        }
+    }
+
+    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+        let (geo, uom) = downcast_args;
+        geo.geometries()
+            .iter()
+            .zip(uom.value_array().iter())
+            .map(|p| match p {
+                (Some(Ok(g)), Some(u)) => Some((g, u)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn results_to_tf(
+        results: Vec<Self::Return>,
+        tf_encoding: &TypedFamilyEncodingRef,
+    ) -> AResult<TypedFamilyArray> {
+        tf_encoding
+            .create_array_from_family(NumericFamilyArray::new_doubles(results.into()))
     }
 }

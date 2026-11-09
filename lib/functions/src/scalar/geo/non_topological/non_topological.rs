@@ -5,7 +5,7 @@ use crate::scalar::geo::non_topological::geometry_to_boolean::GeometryToBoolean;
 use crate::scalar::geo::non_topological::geometry_to_geometry::GeometryToGeometry;
 use crate::scalar::geo::non_topological::geometry_to_iri::GeometryToIri;
 use crate::scalar::geo::non_topological::geometry_to_numeric::{
-    GeometryToFloat, GeometryToInt,
+    GeometryAndUnitToFloat, GeometryToFloat, GeometryToInt,
 };
 
 // TODO Implement UoM-conversions!
@@ -34,6 +34,7 @@ pub enum NonTopological {
 
     GeometryToBoolean(GeometryToBoolean),
     GeometryToFloat(GeometryToFloat),
+    GeometryAndUnitToFloat(GeometryAndUnitToFloat),
     GeometryToInt(GeometryToInt),
     GeometryToGeometry(GeometryToGeometry),
     GeometryToIri(GeometryToIri),
@@ -74,15 +75,8 @@ impl Display for NonTopological {
                 GeometryToFloat::MetricArea => {
                     "http://www.opengis.net/def/function/geosparql/metricArea"
                 }
-                GeometryToFloat::Area => {
-                    "http://www.opengis.net/def/function/geosparql/area"
-                }
-
                 GeometryToFloat::MetricLength => {
                     "http://www.opengis.net/def/function/geosparql/metricLength"
-                }
-                GeometryToFloat::Length => {
-                    "http://www.opengis.net/def/function/geosparql/length"
                 }
                 GeometryToFloat::MaxX => {
                     "http://www.opengis.net/def/function/geosparql/maxX"
@@ -103,11 +97,19 @@ impl Display for NonTopological {
                     "http://www.opengis.net/def/function/geosparql/minZ"
                 }
 
-                GeometryToFloat::Perimeter => {
-                    "http://www.opengis.net/def/function/geosparql/perimeter"
-                }
                 GeometryToFloat::MetricPerimeter => {
                     "http://www.opengis.net/def/function/geosparql/metricPerimeter"
+                }
+            },
+            Self::GeometryAndUnitToFloat(op) => match op {
+                GeometryAndUnitToFloat::Area => {
+                    "http://www.opengis.net/def/function/geosparql/area"
+                }
+                GeometryAndUnitToFloat::Length => {
+                    "http://www.opengis.net/def/function/geosparql/length"
+                }
+                GeometryAndUnitToFloat::Perimeter => {
+                    "http://www.opengis.net/def/function/geosparql/perimeter"
                 }
             },
             Self::GeometryToInt(op) => match op {
