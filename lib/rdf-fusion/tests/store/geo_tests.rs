@@ -124,7 +124,10 @@ async fn test_geo_aggregate_bounding_box() -> Result<(), Box<dyn Error>> {
         .write(&mut result_buffer, QueryResultsFormat::Csv)
         .await?;
     let result = String::from_utf8(result_buffer)?;
-    println!("{result}");
+    assert!(
+        result.contains("POLYGON((0 0,0 14,18 14,18 0,0 0))"),
+        "unexpected bounding box: {result}"
+    );
     Ok(())
 }
 
