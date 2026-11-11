@@ -71,10 +71,11 @@ impl AggregateUDFImpl for UnionUDAF {
     }
 
     fn state_fields(&self, args: StateFieldsArgs) -> DFResult<Vec<FieldRef>> {
-        let field = self
-            .typ
-            .to_field(format_state_name(args.name, "multipolygon"), false);
-        Ok(vec![Arc::new(field)])
+        Ok(vec![Arc::new(Field::new(
+            format_state_name(args.name, "union"),
+            self.encoding.data_type().clone(),
+            true,
+        ))])
     }
 }
 
