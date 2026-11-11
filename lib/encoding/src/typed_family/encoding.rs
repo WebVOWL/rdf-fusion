@@ -1,6 +1,6 @@
 use crate::plain_term::{PLAIN_TERM_ENCODING, PlainTermArray, PlainTermType};
 use crate::typed_family::families::{
-    BlankNodeFamily, BooleanFamily, DateTimeFamily, DurationFamily, IriFamily,
+    BlankNodeFamily, BooleanFamily, DateTimeFamily, DurationFamily, GeometryFamily, IriFamily,
     NullFamily, NumericFamily, StringFamily, TypedFamilyRef, UnknownFamily,
 };
 use crate::typed_family::{
@@ -66,6 +66,7 @@ impl TypedFamilyEncoding {
             TypedFamilyRef::new::<NumericFamily>(),
             TypedFamilyRef::new::<DateTimeFamily>(),
             TypedFamilyRef::new::<DurationFamily>(),
+            TypedFamilyRef::new::<GeometryFamily>(),
             TypedFamilyRef::new::<UnknownFamily>(),
         ];
         Self::new_with_families(families)

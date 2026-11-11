@@ -1,0 +1,86 @@
+use crate::scalar::extension_helpers::modular::ModularScalarUDF;
+use crate::scalar::{
+    extension_helpers::modular::ModularUDFTrait,
+    geo::non_topological::{non_topological::NonTopological, results_to_geo_family_arr},
+};
+use datafusion::logical_expr::ScalarUDF;
+use geo::{Buffer as GeoBuffer, Geometry};
+use geo_traits::to_geo::ToGeoGeometry;
+use geoarrow::array::GeoArrowArrayAccessor;
+use rdf_fusion_common::{AResult, DFResult, Numeric};
+use rdf_fusion_encoding::RdfFusionEncodings;
+use rdf_fusion_encoding::typed_family::{
+    DowncastTypedFamilyArray, FamilyArray, GeometryFamilyArray, TypedFamily,
+    TypedFamilyArray, TypedFamilyEncodingRef,
+};
+use rdf_fusion_encoding::typed_family::{GeometryFamily, NumericFamilyArray};
+use std::fmt::{Debug, Display, Formatter};
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct MetricBuffer {}
+impl Display for MetricBuffer {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&NonTopological::MetricBuffer.to_string())
+    }
+}
+
+impl ModularUDFTrait for MetricBuffer {
+    const ARITY: usize = 2;
+    type DowncastArgs = (GeometryFamilyArray, NumericFamilyArray);
+    type Args<'a> = (Geometry, f64);
+    type Return = Option<Geometry>;
+
+    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+        |(g, d)| g.buffer(d).try_to_geometry()
+    }
+
+    fn get_downcast_args(
+        downcasts: Vec<DowncastTypedFamilyArray>,
+    ) -> Option<Self::DowncastArgs> {
+        match (&downcasts[0], &downcasts[1]) {
+            (
+                DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, lhs_array),
+                DowncastTypedFamilyArray::Numeric(rhs_array),
+            ) => Some((
+                GeometryFamilyArray::from_array_unchecked(Arc::clone(lhs_array)),
+                rhs_array.clone(),
+            )),
+            _ => None,
+        }
+    }
+
+    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+        let (lhs, rhs) = downcast_args;
+        lhs.geometries()
+            .iter()
+            .zip(0..rhs.len())
+            .map(|p| match p {
+                (Some(Ok(g)), u) => g.try_to_geometry().and_then(|g| {
+                    rhs.get_numeric_opt(u).and_then(|n| {
+                        Some(match n {
+                            Numeric::Float(f) => (g, f.into()),
+                            Numeric::Double(d) => (g, d.into()),
+                            _ => None?,
+                        })
+                    })
+                }),
+                _ => None,
+            })
+            .collect::<Option<Vec<Self::Args<'_>>>>()
+    }
+
+    fn results_to_tf(
+        results: Vec<Self::Return>,
+        tf_encoding: &TypedFamilyEncodingRef,
+    ) -> AResult<TypedFamilyArray> {
+        results_to_geo_family_arr(results, tf_encoding)
+    }
+}
+
+pub fn geo_metric_buffer_udf(encodings: RdfFusionEncodings) -> DFResult<ScalarUDF> {
+    Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
+        encodings.clone(),
+        MetricBuffer {},
+    )))
+}

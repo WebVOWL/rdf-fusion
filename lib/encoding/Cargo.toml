@@ -1,32 +1,35 @@
 [package]
-name = "rdf-fusion-encoding"
-version.workspace = true
-authors.workspace = true
-license.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-description = """
+    authors.workspace=true
+    description="""
 RDF Fusion Term Encodings
 """
+    edition.workspace=true
+    license.workspace=true
+    name="rdf-fusion-encoding"
+    rust-version.workspace=true
+    version.workspace=true
 
 [dependencies]
-async-trait.workspace = true
-foldhash.workspace = true
-rdf-fusion-common.workspace = true
-datafusion.workspace = true
-thiserror.workspace = true
+    async-trait.workspace=true
+    datafusion.workspace=true
+    foldhash.workspace=true
+    geoarrow.workspace=true
+    rdf-fusion-common.workspace=true
+    thiserror.workspace=true
+    wkt.workspace=true
 
 [dev-dependencies]
-criterion.workspace = true
-insta.workspace = true
+    criterion.workspace=true
+    geo-traits.workspace=true
+    insta.workspace=true
 
 [lints]
-workspace = true
+    workspace=true
 
 [[bench]]
-name = "with_plain_term_encoding"
-harness = false
+    harness=false
+    name="with_plain_term_encoding"
 
 [[bench]]
-name = "with_string_encoding"
-harness = false
+    harness=false
+    name="with_string_encoding"
