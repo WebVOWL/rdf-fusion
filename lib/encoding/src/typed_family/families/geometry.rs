@@ -1,6 +1,6 @@
 use crate::plain_term::{PlainTermArray, PlainTermType};
-use crate::typed_family::TypedFamilyId;
 use crate::typed_family::families::{FamilyArray, TypeClaim, TypedFamily};
+use crate::typed_family::{FamilyComparator, TypedFamilyId, make_null_aware_comparator};
 use datafusion::arrow::array::{
     Array, ArrayRef, BinaryArray, BooleanArray, GenericBinaryBuilder, StringArray,
 };
@@ -11,6 +11,7 @@ use geoarrow::array::{
 };
 use geoarrow::datatypes::{CoordType, GeometryType};
 use rdf_fusion_common::{AResult, NamedNode};
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::{Debug, Formatter};
 use std::str::FromStr;
@@ -204,6 +205,31 @@ impl FamilyArray for GeometryFamilyArray {
             }
         }
         Ok(builder.finish())
+    }
+
+    fn comparator(&self, other: &Self) -> Option<FamilyComparator> {
+        let lhs_values = self.geometries().clone();
+        let lhs_nulls = self.null_buffer();
+
+        let rhs_values = other.geometries().clone();
+        let rhs_nulls = other.null_buffer();
+
+        let inner = Box::new(move |i, j| {
+            if lhs_values
+                .value(i)
+                .is_ok_and(|lhs| rhs_values.value(j).is_ok_and(|rhs| lhs == rhs))
+            {
+                Some(Ordering::Equal)
+            } else {
+                None
+            }
+        });
+
+        if lhs_nulls.null_count() > 0 || rhs_nulls.null_count() > 0 {
+            Some(make_null_aware_comparator(lhs_nulls, rhs_nulls, inner))
+        } else {
+            Some(inner)
+        }
     }
 }
 
