@@ -1,5 +1,5 @@
 use datafusion::arrow::array::ArrayRef;
-use datafusion::arrow::datatypes::FieldRef;
+use datafusion::arrow::datatypes::{Field, FieldRef};
 use datafusion::common::exec_err;
 use datafusion::logical_expr::function::StateFieldsArgs;
 use datafusion::logical_expr::utils::format_state_name;
@@ -71,10 +71,11 @@ impl AggregateUDFImpl for UnionUDAF {
     }
 
     fn state_fields(&self, args: StateFieldsArgs) -> DFResult<Vec<FieldRef>> {
-        let field = self
-            .typ
-            .to_field(format_state_name(args.name, "multipolygon"), false);
-        Ok(vec![Arc::new(field)])
+        Ok(vec![Arc::new(Field::new(
+            format_state_name(args.name, "union"),
+            self.encoding.data_type().clone(),
+            true,
+        ))])
     }
 }
 

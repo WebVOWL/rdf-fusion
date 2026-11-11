@@ -228,9 +228,9 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
         match self {
             Self::Area => {
-                |(g, u): Self::Args<'_>| Some(g.try_to_geometry()?.unsigned_area())
+                |(g, _u): Self::Args<'_>| Some(g.try_to_geometry()?.unsigned_area())
             }
-            Self::Length => |(g, u): Self::Args<'_>| {
+            Self::Length => |(g, _u): Self::Args<'_>| {
                 Some(match g.try_to_geometry()? {
                     Geometry::Line(g) => Euclidean.length(&g),
                     Geometry::LineString(g) => Euclidean.length(&g),
@@ -239,7 +239,7 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
                 })
             },
             Self::Perimeter => {
-                |(g, u): Self::Args<'_>| Some(perimeter(&g.try_to_geometry()?))
+                |(g, _u): Self::Args<'_>| Some(perimeter(&g.try_to_geometry()?))
             }
         }
     }

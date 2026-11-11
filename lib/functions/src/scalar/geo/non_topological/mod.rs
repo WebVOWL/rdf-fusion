@@ -122,13 +122,11 @@ fn dimensions(g: &Geometry) -> Option<i32> {
         G::Line(_) | G::LineString(_) | G::MultiLineString(_) => Some(1),
         G::Polygon(_) | G::MultiPolygon(_) | G::Rect(_) | G::Triangle(_) => Some(2),
         G::GeometryCollection(g) => {
-            g.iter()
-                .map(|g| dimensions(g))
-                .fold(None, |a, b| match (a, b) {
-                    (Some(x), Some(y)) => Some(x.max(y)),
-                    (Some(_), _) => a,
-                    _ => b,
-                })
+            g.iter().map(dimensions).fold(None, |a, b| match (a, b) {
+                (Some(x), Some(y)) => Some(x.max(y)),
+                (Some(_), _) => a,
+                _ => b,
+            })
         }
     }
 }
@@ -144,9 +142,7 @@ fn perimeter(g: &Geometry) -> f64 {
         G::Point(_) | G::MultiPoint(_) => 0.0,
         G::Polygon(g) => Euclidean.length(g.exterior()),
         G::MultiPolygon(g) => g.polygons().map(|g| Euclidean.length(g.exterior())).sum(),
-        G::GeometryCollection(g) => {
-            g.geometries().into_iter().map(|g| perimeter(g)).sum()
-        }
+        G::GeometryCollection(g) => g.geometries().map(perimeter).sum(),
         G::Rect(g) => g.height() * 2.0 + g.width() * 2.0,
         G::Triangle(g) => Euclidean.length(g.to_polygon().exterior()),
     }
@@ -226,7 +222,7 @@ fn self_intersects(g: &Geometry) -> bool {
         Geometry::MultiPolygon(g) => {
             Intersections::from_iter(g.lines_iter()).any(|_| true)
         }
-        Geometry::GeometryCollection(g) => g.iter().any(|g| self_intersects(g)),
+        Geometry::GeometryCollection(g) => g.iter().any(self_intersects),
     }
 }
 /// Returns true iff the input [Geometry] has interior rings (also called "holes").
@@ -236,7 +232,7 @@ fn has_interiors(g: &Geometry) -> bool {
     match g {
         Geometry::Polygon(g) => g.num_interiors() > 0,
         Geometry::MultiPolygon(g) => g.polygons().any(|g| g.num_interiors() > 0),
-        Geometry::GeometryCollection(g) => g.iter().any(|g| has_interiors(g)),
+        Geometry::GeometryCollection(g) => g.iter().any(has_interiors),
         _ => false,
     }
 }
