@@ -139,12 +139,16 @@ impl Accumulator for CentroidAccumulator {
     }
 
     fn evaluate(&mut self) -> DFResult<ScalarValue> {
-        let mut builder = PointBuilder::new(self.typ.clone());
-        builder.push_point(Some(
+        if self.count == 0 {
+            Ok(ScalarValue::Null)
+        } else {
+            let mut builder = PointBuilder::new(self.typ.clone());
+            builder.push_point(Some(
             &point! {x: (self.xs / self.count as f64), y: (self.ys / self.count as f64)},
         ));
-        let result_array: GeometryArray = builder.finish().into();
-        create_scalar_from_geometry_array(result_array, &self.encoding)
+            let result_array: GeometryArray = builder.finish().into();
+            create_scalar_from_geometry_array(result_array, &self.encoding)
+        }
     }
 
     fn size(&self) -> usize {
