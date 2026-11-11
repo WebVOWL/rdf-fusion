@@ -104,21 +104,47 @@ impl Circle {
     /// Given a non-empty vector of [Coords](Coord), returns a minimum bounding circle under the assumption that the problem is trivial,
     /// that is, the given vector only contains points known to be on the boundary of the circle.
     fn new_from_trivial(r: &[Coord<f64>]) -> Self {
-        if r.len() == 0 {
+        match r.len() {
             // An empty circle is indicated by a negative radius, making it impossible for it to contain anything
-            Self {
+            0 => Self {
                 center: Coord::<f64>::zero(),
                 radius: -1.0,
+            },
+            3 => {
+                // Circumcircle code adapted from https://web.archive.org/web/20100826075659/http://mathforum.org/library/drmath/view/54323.html
+                let (ax, ay) = r[0].x_y();
+                let (bx, by) = r[1].x_y();
+                let (cx, cy) = r[2].x_y();
+                let temp = bx * bx + by * by;
+                let ab = (ax * ax + ay * ay - temp) / 2.0;
+                let bc = (temp - cx * cx - cy * cy) / 2.0;
+                let det = (ax - bx) * (by - cy) - (bx - cx) * (ay - by);
+                if f64::abs(det) < 1.0e-6 {
+                    Self {
+                        center: Coord::<f64>::zero(),
+                        radius: -1.0,
+                    }
+                } else {
+                    let r_det = 1.0 / det;
+                    let center = coord! {
+                        x: (ab * (by - cy) - bc * (ay - by)) * r_det,
+                        y: ((ax - bx) * bc - (bx - cx) * ab) * r_det
+                    };
+                    Self {
+                        center,
+                        radius: Euclidean.distance(center, r[0]),
+                    }
+                }
             }
-        } else {
-            let p0 = r[0];
-            let center: Coord = r
-                .iter()
-                .fold(Coord::<f64>::zero(), |c1, c2| c1.add(*c2))
-                .div(r.len() as f64);
-            Self {
-                center,
-                radius: Euclidean.distance(center, p0),
+            _ => {
+                let center: Coord = r
+                    .iter()
+                    .fold(Coord::<f64>::zero(), |c1, c2| c1.add(*c2))
+                    .div(r.len() as f64);
+                Self {
+                    center,
+                    radius: Euclidean.distance(center, r[0]),
+                }
             }
         }
     }
