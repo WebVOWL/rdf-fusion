@@ -104,14 +104,22 @@ impl Circle {
     /// Given a non-empty vector of [Coords](Coord), returns a minimum bounding circle under the assumption that the problem is trivial,
     /// that is, the given vector only contains points known to be on the boundary of the circle.
     fn new_from_trivial(r: &[Coord<f64>]) -> Self {
-        let p0 = r[0];
-        let center: Coord = r
-            .iter()
-            .fold(Coord::<f64>::zero(), |c1, c2| c1.add(*c2))
-            .div(r.len() as f64);
-        Self {
-            center,
-            radius: Euclidean.distance(center, p0),
+        if r.len() == 0 {
+            // An empty circle is indicated by a negative radius, making it impossible for it to contain anything
+            Self {
+                center: Coord::<f64>::zero(),
+                radius: -1.0,
+            }
+        } else {
+            let p0 = r[0];
+            let center: Coord = r
+                .iter()
+                .fold(Coord::<f64>::zero(), |c1, c2| c1.add(*c2))
+                .div(r.len() as f64);
+            Self {
+                center,
+                radius: Euclidean.distance(center, p0),
+            }
         }
     }
 
