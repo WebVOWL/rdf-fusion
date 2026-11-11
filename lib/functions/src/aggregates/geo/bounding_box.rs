@@ -133,8 +133,8 @@ impl Accumulator for BoundingBoxAccumulator {
                         .iter()
                         .for_each(|(x, y)| {
                             self.max_x = self.max_x.max(*x);
-                            self.min_x = self.max_x.min(*x);
-                            self.max_y = self.min_y.max(*y);
+                            self.min_x = self.min_x.min(*x);
+                            self.max_y = self.max_y.max(*y);
                             self.min_y = self.min_y.min(*y);
                         });
                 }
@@ -179,8 +179,8 @@ impl Accumulator for BoundingBoxAccumulator {
             && let Some(min_y) = min_y
         {
             self.max_x = self.max_x.max(max_x);
-            self.min_x = self.max_x.min(min_x);
-            self.max_y = self.min_y.max(max_y);
+            self.min_x = self.min_x.min(min_x);
+            self.max_y = self.max_y.max(max_y);
             self.min_y = self.min_y.min(min_y);
         } else {
             exec_err!("Failed to compute extremes")?;
