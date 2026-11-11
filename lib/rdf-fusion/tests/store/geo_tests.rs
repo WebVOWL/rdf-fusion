@@ -5,9 +5,15 @@ use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::store::Store;
 use rdf_fusion_common::{RdfFormat, Term};
 use rdf_fusion_execution::results::QueryResultsFormat;
-use rdf_fusion_functions::aggregates::{
-    geo_boundin_box_udaf2, geo_boundin_circle_udaf, geo_bounding_box_udaf,
-    geo_centroid_udaf, geo_concave_hull_udaf, geo_convex_hull_udaf, geo_union_udaf,
+use rdf_fusion_functions::{
+    aggregates::{
+        geo_boundin_box_udaf2, geo_boundin_circle_udaf, geo_bounding_box_udaf,
+        geo_centroid_udaf, geo_concave_hull_udaf, geo_convex_hull_udaf, geo_union_udaf,
+    },
+    scalar::geo::{
+        coordinate::{get_x_udf, get_y_udf},
+        simple_features::sf_within_udf,
+    },
 };
 use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
 use std::{error::Error, sync::Arc};
@@ -134,6 +140,12 @@ async fn test_geo_aggregate_bounding_box() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_get_x_and_get_y_of_point() -> Result<(), Box<dyn Error>> {
     let store = store_with_data().await?;
+    let context = store.context();
+    let registry = context.functions();
+    let udf_x = get_x_udf(context.encodings().clone())?;
+    let udf_y = get_y_udf(context.encodings().clone())?;
+    registry.register_udf(Arc::new(udf_x))?;
+    registry.register_udf(Arc::new(udf_y))?;
 
     let rows = select(
         &store,
@@ -155,6 +167,10 @@ async fn test_get_x_and_get_y_of_point() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_get_x_of_unsuppored_geometry_is_unbound() -> Result<(), Box<dyn Error>> {
     let store = store_with_data().await?;
+    let context = store.context();
+    let registry = context.functions();
+    let udf = get_x_udf(context.encodings().clone())?;
+    registry.register_udf(Arc::new(udf))?;
 
     let rows = select(
         &store,
@@ -174,6 +190,10 @@ async fn test_get_x_of_unsuppored_geometry_is_unbound() -> Result<(), Box<dyn Er
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
     let store = store_with_data().await?;
+    let context = store.context();
+    let registry = context.functions();
+    let udf = get_x_udf(context.encodings().clone())?;
+    registry.register_udf(Arc::new(udf))?;
 
     let rows = select(
         &store,
@@ -196,7 +216,10 @@ async fn test_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_who_is_in_the_park() -> Result<(), Box<dyn Error>> {
     let store = store_with_data().await?;
-
+    let context = store.context();
+    let registry = context.functions();
+    let udf = sf_within_udf(context.encodings().clone())?;
+    registry.register_udf(udf)?;
     let rows = select(
         &store,
         "SELECT ?person WHERE {
@@ -219,6 +242,10 @@ async fn test_who_is_in_the_park() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_sf_within_returns_boolean() -> Result<(), Box<dyn Error>> {
     let store = store_with_data().await?;
+    let context = store.context();
+    let registry = context.functions();
+    let udf = sf_within_udf(context.encodings().clone())?;
+    registry.register_udf(udf)?;
 
     let rows = select(
         &store,
