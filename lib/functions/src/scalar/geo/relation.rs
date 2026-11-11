@@ -65,7 +65,7 @@ macro_rules! geo_relation_udf {
 
 /// Trait defining binary relational GeoSPARQL query operators that can be expressed
 /// by a disjunction of [DE-9IM](https://en.wikipedia.org/wiki/DE-9IM) spec strings.
-/// That is, the intersection matrix must satisfy at least one of the spec strings .
+/// That is, the intersection matrix must satisfy at least one of the spec strings.
 pub trait GeoRelationOp:
     Debug + Display + Clone + PartialEq + Eq + Hash + Send + Sync + 'static
 {

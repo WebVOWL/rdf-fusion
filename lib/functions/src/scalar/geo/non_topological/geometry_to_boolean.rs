@@ -51,10 +51,7 @@ impl ModularUDFTrait for GeometryToBoolean {
             },
             Self::IsEmpty => |g: ArrowGeometry| g.try_to_geometry().map(|g| g.is_empty()),
             Self::IsMeasured => |g: ArrowGeometry| {
-                Some(match g.dim() {
-                    Dimensions::Xym | Dimensions::Xyzm => true,
-                    _ => false,
-                })
+                Some(matches!(g.dim(), Dimensions::Xym | Dimensions::Xyzm))
             },
             Self::IsSimple => |g: ArrowGeometry| {
                 g.try_to_geometry()
