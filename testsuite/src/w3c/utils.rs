@@ -155,7 +155,16 @@ pub async fn are_query_results_isomorphic(
         Ok(actual) => actual,
         Err(_) => return false,
     };
+    are_static_query_results_isomorphic(expected, &actual)
+}
 
+/// Like [`are_query_results_isomorphic`], but for results that have already been collected.
+///
+/// The order of the solutions is only considered if `expected` is ordered.
+pub fn are_static_query_results_isomorphic(
+    expected: &StaticQueryResults,
+    actual: &StaticQueryResults,
+) -> bool {
     match (expected, actual) {
         (
             StaticQueryResults::Solutions {
@@ -169,12 +178,12 @@ pub async fn are_query_results_isomorphic(
                 ..
             },
         ) => {
-            expected_variables == &actual_variables
+            expected_variables == actual_variables
                 && expected_solutions.len() == actual_solutions.len()
                 && if *ordered {
                     expected_solutions.iter().zip(actual_solutions).all(
                         |(expected_solution, actual_solution)| {
-                            compare_solutions(expected_solution, &actual_solution)
+                            compare_solutions(expected_solution, actual_solution)
                         },
                     )
                 } else {
@@ -186,10 +195,10 @@ pub async fn are_query_results_isomorphic(
                 }
         }
         (StaticQueryResults::Boolean(expected), StaticQueryResults::Boolean(actual)) => {
-            *expected == actual
+            expected == actual
         }
         (StaticQueryResults::Graph(expected), StaticQueryResults::Graph(actual)) => {
-            *expected == actual
+            expected == actual
         }
         _ => false,
     }
@@ -353,7 +362,14 @@ pub async fn results_diff(expected: StaticQueryResults, actual: QueryResults) ->
         Ok(actual) => actual,
         Err(e) => return format!("Failure to parse actual results: {e}"),
     };
+    static_query_results_diff(expected, actual)
+}
 
+/// Like [`results_diff`], but for results that have already been collected.
+pub fn static_query_results_diff(
+    expected: StaticQueryResults,
+    actual: StaticQueryResults,
+) -> String {
     match expected {
         StaticQueryResults::Solutions {
             variables: mut expected_variables,

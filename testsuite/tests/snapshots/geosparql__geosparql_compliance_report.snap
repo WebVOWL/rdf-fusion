@@ -1,0 +1,47 @@
+---
+source: testsuite/tests/geosparql.rs
+expression: "ComplianceReport::new(&result).to_string()"
+---
+GeoSPARQL Compliance Benchmark
+Correct answers:      40/206
+GeoSPARQL compliance: 46.67%
+
+Extension  Fulfilled    Score  Support
+CORE       3/3        100.00%  Full
+TOP        3/3        100.00%  Full
+GEOEXT     8/14        57.14%  Partial
+GTOP       0/4          0.00%  None
+RDFSE      0/3          0.00%  None
+QRW        0/3          0.00%  None
+
+Req.  Extension  Correct    Score  Requirement
+R1    CORE       1/1      100.00%  core/sparql-protocol
+R2    CORE       1/1      100.00%  core/spatial-object-class
+R3    CORE       1/1      100.00%  core/feature-class
+R4    TOP        8/8      100.00%  topology-vocab-extension/sf-spatial-relations
+R5    TOP        8/8      100.00%  topology-vocab-extension/eh-spatial-relations
+R6    TOP        8/8      100.00%  topology-vocab-extension/rcc8-spatial-relations
+R7    GEOEXT     1/1      100.00%  geometry-extension/geometry-class
+R8    GEOEXT     2/2      100.00%  geometry-extension/feature-properties
+R9    GEOEXT     6/6      100.00%  geometry-extension/geometry-properties
+R10   GEOEXT     1/1      100.00%  geometry-extension/wkt-literal
+R11   GEOEXT     0/1        0.00%  geometry-extension/wkt-literal-default-srs
+R12   GEOEXT     0/1        0.00%  geometry-extension/wkt-axis-order
+R13   GEOEXT     0/2        0.00%  geometry-extension/wkt-literal-empty
+R14   GEOEXT     1/1      100.00%  geometry-extension/geometry-as-wkt-literal
+R15   GEOEXT     1/1      100.00%  geometry-extension/gml-literal
+R16   GEOEXT     0/2        0.00%  geometry-extension/gml-literal-empty
+R17   GEOEXT     -        100.00%  geometry-extension/gml-profile
+R18   GEOEXT     1/1      100.00%  geometry-extension/geometry-as-gml-literal
+R19   GEOEXT     0/28       0.00%  geometry-extension/query-functions
+R20   GEOEXT     0/2        0.00%  geometry-extension/srid-function
+R21   GTOP       0/4        0.00%  geometry-topology-extension/relate-query-function
+R22   GTOP       0/32       0.00%  geometry-topology-extension/sf-query-functions
+R23   GTOP       0/32       0.00%  geometry-topology-extension/eh-query-functions
+R24   GTOP       0/32       0.00%  geometry-topology-extension/rcc8-query-functions
+R25   RDFSE      0/3        0.00%  rdfs-entailment-extension/bgp-rdfs-ent
+R26   RDFSE      0/2        0.00%  rdfs-entailment-extension/wkt-geometry-types
+R27   RDFSE      0/1        0.00%  rdfs-entailment-extension/gml-geometry-types
+R28   QRW        0/8        0.00%  query-rewrite-extension/sf-query-rewrite
+R29   QRW        0/8        0.00%  query-rewrite-extension/eh-query-rewrite
+R30   QRW        0/8        0.00%  query-rewrite-extension/rcc8-query-rewrite

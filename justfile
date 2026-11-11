@@ -34,6 +34,10 @@ lint-web:
 test profile="test":
     cargo test --workspace --exclude rdf-fusion-examples --exclude rdf-fusion-wasm --profile {{ profile }}
 
+# Run GeoSPARQL 1.0 compliance benchmark
+test-geo profile="test":
+    cargo test --test geosparql
+
 # Run the Playwright webdriver tests for the playground / Wasm bindings.
 test-web:
     wasm-pack build --target web --dev lib/wasm
@@ -50,12 +54,15 @@ playground-browsers:
 
 # Runs all examples to see whether they fail
 test-examples:
-    cargo test --package rdf-fusion-examples --examples
-    cargo run --package rdf-fusion-examples --example custom_aggregate_function
+    cargo test --package rdf-fusion-examples --example custom_function
     cargo run --package rdf-fusion-examples --example custom_function
+    cargo test --package rdf-fusion-examples --example custom_storage
     cargo run --package rdf-fusion-examples --example custom_storage
+    cargo test --package rdf-fusion-examples --example plan_builder
     cargo run --package rdf-fusion-examples --example plan_builder
+    cargo test --package rdf-fusion-examples --example query_store
     cargo run --package rdf-fusion-examples --example query_store
+    cargo test --package rdf-fusion-examples --example use_store
     cargo run --package rdf-fusion-examples --example use_store
 
 # Build and check documentation
