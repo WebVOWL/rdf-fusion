@@ -104,17 +104,17 @@ impl Circle {
     /// Given a non-empty vector of [Coords](Coord), returns a minimum bounding circle under the assumption that the problem is trivial,
     /// that is, the given vector only contains points known to be on the boundary of the circle.
     fn new_from_trivial(r: &[Coord<f64>]) -> Self {
-        match r.len() {
+        match r {
             // An empty circle is indicated by a negative radius, making it impossible for it to contain anything
-            0 => Self {
+            [] => Self {
                 center: Coord::<f64>::zero(),
                 radius: -1.0,
             },
-            3 => {
+            [a, b, c] => {
                 // Circumcircle code adapted from https://web.archive.org/web/20100826075659/http://mathforum.org/library/drmath/view/54323.html
-                let (ax, ay) = r[0].x_y();
-                let (bx, by) = r[1].x_y();
-                let (cx, cy) = r[2].x_y();
+                let (ax, ay) = a.x_y();
+                let (bx, by) = b.x_y();
+                let (cx, cy) = c.x_y();
                 let temp = bx * bx + by * by;
                 let ab = (ax * ax + ay * ay - temp) / 2.0;
                 let bc = (temp - cx * cx - cy * cy) / 2.0;
