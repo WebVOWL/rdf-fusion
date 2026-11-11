@@ -49,7 +49,7 @@ impl GeoRelationOp for Egenhofer {
             Self::Covers => &["T*TFT*FF*"],
             Self::Disjoint => &["FF*FF****"],
             Self::Equals => &["TFFFTFFFT"],
-            Self::Meet => &["FT*******", "FT*******", "F**T*****"],
+            Self::Meet => &["FT*******", "F**T*****", "F***T****"],
             Self::Overlap => &["T*T***T**"],
             Self::Inside => &["TFF*FFT**"],
         }
