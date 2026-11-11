@@ -182,3 +182,66 @@ impl Accumulator for UnionAccumulator {
         self.acc_union(&states[0], true)
     }
 }
+#[cfg(test)]
+mod tests {
+    use crate::aggregates::geo_union_udaf;
+    use crate::test_utils::create_default_encodings;
+    use datafusion::arrow::array::{Array, ArrayRef, RecordBatch, StringArray};
+    use datafusion::arrow::datatypes::{Field, Schema};
+    use datafusion::datasource::MemTable;
+    use datafusion::logical_expr::col;
+    use datafusion::physical_plan::displayable;
+    use datafusion::prelude::SessionContext;
+    use rdf_fusion_encoding::EncodingArray;
+    use rdf_fusion_encoding::plain_term::PlainTermArray;
+    use rdf_fusion_encoding::typed_family::{GEO_WKT_LITERAL, TypedFamilyEncodingRef};
+    use std::sync::Arc;
+
+    fn wkt_literals(encoding: &TypedFamilyEncodingRef, values: &[&str]) -> ArrayRef {
+        let input = PlainTermArray::try_new_literals(
+            StringArray::from(values.to_vec()),
+            StringArray::from(vec![GEO_WKT_LITERAL; values.len()]),
+            StringArray::new_null(values.len()),
+            None,
+        )
+        .unwrap();
+        encoding
+            .cast_from_plain_term_array(&input)
+            .unwrap()
+            .into_array_ref()
+    }
+
+    #[tokio::test]
+    async fn test_union_with_separate_partial_and_final_phases() {
+        let encodings = create_default_encodings();
+        let encoding = Arc::clone(encodings.typed_family());
+
+        let left = wkt_literals(&encoding, &["POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))"]);
+        let right = wkt_literals(&encoding, &["POLYGON((4 0, 4 4, 8 4, 8 0, 4 0))"]);
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "g",
+            left.data_type().clone(),
+            true,
+        )]));
+        let partitions = [left, right]
+            .into_iter()
+            .map(|array| {
+                vec![RecordBatch::try_new(Arc::clone(&schema), vec![array]).unwrap()]
+            })
+            .collect();
+        let table = MemTable::try_new(schema, partitions).unwrap();
+
+        let df = SessionContext::new()
+            .read_table(Arc::new(table))
+            .unwrap()
+            .aggregate(vec![], vec![geo_union_udaf(encoding).call(vec![col("g")])])
+            .unwrap();
+
+        let plan = df.clone().create_physical_plan().await.unwrap();
+        let plan = displayable(plan.as_ref()).indent(true).to_string();
+        assert!(plan.contains("mode=Partial"), "{plan}");
+
+        let batches = df.collect().await.unwrap();
+        assert_eq!(batches.iter().map(|b| b.num_rows()).sum::<usize>(), 1);
+    }
+}
