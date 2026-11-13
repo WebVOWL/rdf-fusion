@@ -3,11 +3,12 @@ use crate::typed_family::families::{FamilyArray, TypeClaim, TypedFamily};
 use crate::typed_family::{FamilyComparator, TypedFamilyId, make_null_aware_comparator};
 use datafusion::arrow::array::{
     Array, ArrayRef, AsArray, BinaryArray, BooleanArray, GenericBinaryBuilder,
-    StringArray, StructArray, UInt8Array, UInt8Builder,
+    StringArray, StringBuilder, StructArray, UInt8Array, UInt8Builder,
 };
 use datafusion::arrow::buffer::NullBuffer;
 use datafusion::arrow::datatypes::{DataType, Field, Fields, UInt8Type};
 use datafusion::arrow::error::ArrowError;
+use geo_traits::GeometryTrait;
 use geoarrow::array::{
     GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, GeometryBuilder,
 };
@@ -15,12 +16,14 @@ use geoarrow::datatypes::{CoordType, GeometryType};
 use rdf_fusion_common::{AResult, NamedNode};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
-use std::fmt::{Debug, Formatter};
+use std::fmt::{self, Debug, Formatter};
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock};
 use wkt::Wkt;
+use wkt::types::{GeometryCollection, MultiPolygon};
 
 mod gml;
+mod wkt_writer;
 
 pub use gml::parse_gml;
 
@@ -45,12 +48,95 @@ fn is_crs84(iri: &str) -> bool {
     CRS84_NAMES.contains(&iri)
 }
 
+/// The serialization of a geometry literal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GeometryFormat {
+    /// `geo:wktLiteral`
+    Wkt,
+    /// `geo:gmlLiteral`
+    Gml,
+}
+
+impl GeometryFormat {
+    /// Returns the format of literals with the given datatype.
+    pub fn from_datatype(datatype: &str) -> Option<Self> {
+        match datatype {
+            GEO_WKT_LITERAL => Some(Self::Wkt),
+            GEO_GML_LITERAL => Some(Self::Gml),
+            _ => None,
+        }
+    }
+
+    /// Returns the datatype of literals in this format.
+    pub fn datatype(self) -> &'static str {
+        match self {
+            Self::Wkt => GEO_WKT_LITERAL,
+            Self::Gml => GEO_GML_LITERAL,
+        }
+    }
+
+    /// Parses the lexical form of a literal in this format.
+    pub fn parse(self, lexical: &str) -> Option<Wkt<f64>> {
+        match self {
+            Self::Wkt => parse_wkt(lexical),
+            Self::Gml => parse_gml(lexical),
+        }
+    }
+
+    /// Writes the geometry as the lexical form of a literal in this format. As only CRS84 is
+    /// supported, the coordinate reference system is preserved.
+    ///
+    /// Fails if the format cannot represent the geometry, e.g., GML has no M values.
+    fn write(
+        self,
+        out: &mut impl fmt::Write,
+        geometry: &impl GeometryTrait<T = f64>,
+    ) -> fmt::Result {
+        match self {
+            Self::Wkt => wkt_writer::write_wkt(out, geometry),
+            Self::Gml => gml::write_gml(out, geometry, CRS84),
+        }
+    }
+
+    /// Returns the id that is stored in the `format` field of the [`GeometryFamily`].
+    fn id(self) -> u8 {
+        match self {
+            Self::Wkt => 0,
+            Self::Gml => 1,
+        }
+    }
+
+    fn from_id(id: u8) -> Self {
+        match id {
+            1 => Self::Gml,
+            _ => Self::Wkt,
+        }
+    }
+}
+
+/// Writes a coordinate value in its shortest form that round-trips. Like JavaScript, exponent
+/// notation is used for magnitudes from 1e21 and below 1e-7, as `1e300` would otherwise be written
+/// with 301 digits.
+///
+/// Fails for non-finite values, which neither WKT nor GML coordinates may hold.
+fn write_number(out: &mut impl fmt::Write, value: f64) -> fmt::Result {
+    if !value.is_finite() {
+        return Err(fmt::Error);
+    }
+    let magnitude = value.abs();
+    if magnitude != 0.0 && !(1e-7..1e21).contains(&magnitude) {
+        write!(out, "{value:e}")
+    } else {
+        write!(out, "{value}")
+    }
+}
+
 /// Family for GeoSPARQL geometries of any type.
 ///
 /// # Layout
 ///
 /// The layout of the geometry family is stored as a struct array with three fields:
-/// - `format`: the format id of the literal datatype (e.g., [`GeometryFamily::WKT_FORMAT_ID`])
+/// - `format`: the id of the [`GeometryFormat`] of the literal
 /// - `lexical`: the lexical form of the literal. Writing the geometry would not reproduce it, as
 ///   it may contain whitespace, namespaces, or GML properties that the geometry does not keep.
 /// - `geometry`: the parsed geometry. Rows whose literal cannot be parsed are null.
@@ -81,12 +167,6 @@ static CLAIM: LazyLock<TypeClaim> = LazyLock::new(|| {
 });
 
 impl GeometryFamily {
-    /// The format id for `geo:wktLiteral`.
-    pub const WKT_FORMAT_ID: u8 = 0;
-
-    /// The format id for `geo:gmlLiteral`.
-    pub const GML_FORMAT_ID: u8 = 1;
-
     /// The GeoArrow type used for this family.
     pub fn geometry_type() -> &'static GeometryType {
         &GEOMETRY_TYPE
@@ -94,23 +174,6 @@ impl GeometryFamily {
 
     pub fn fields() -> &'static Fields {
         &FIELDS_GEOMETRY
-    }
-
-    /// Returns the format id for the given literal datatype.
-    fn format_id(datatype: &str) -> Option<u8> {
-        match datatype {
-            GEO_WKT_LITERAL => Some(Self::WKT_FORMAT_ID),
-            GEO_GML_LITERAL => Some(Self::GML_FORMAT_ID),
-            _ => None,
-        }
-    }
-
-    /// Returns the literal datatype for the given format id.
-    fn format_datatype(format: u8) -> &'static str {
-        match format {
-            Self::GML_FORMAT_ID => GEO_GML_LITERAL,
-            _ => GEO_WKT_LITERAL,
-        }
     }
 }
 
@@ -136,21 +199,17 @@ impl TypedFamily for GeometryFamily {
         let mut builder = GeometryBuilder::new(GEOMETRY_TYPE.clone());
 
         for i in 0..len {
-            let format = GeometryFamily::format_id(parts.data_type.value(i))
+            let format = GeometryFormat::from_datatype(parts.data_type.value(i))
                 .expect("Datatype is validated");
-            let lexical = parts.value.value(i);
-            let geometry = match format {
-                GeometryFamily::GML_FORMAT_ID => parse_gml(lexical),
-                _ => parse_wkt(lexical),
-            };
+            formats.append_value(format.id());
 
-            formats.append_value(format);
+            let geometry = format
+                .parse(parts.value.value(i))
+                .and_then(prepare_for_geoarrow);
             match geometry {
-                Some(geometry) => {
-                    if builder.push_geometry(Some(&geometry)).is_err() {
-                        builder.push_null();
-                    }
-                }
+                // A failed push may leave a partial row behind, so it cannot be replaced by a
+                // null. Prepared geometries only fail if the array becomes too large.
+                Some(geometry) => builder.push_geometry(Some(&geometry))?,
                 None => builder.push_null(),
             }
         }
@@ -204,8 +263,43 @@ pub fn parse_wkt(lexical: &str) -> Option<Wkt<f64>> {
     Wkt::from_str(s).ok()
 }
 
+/// Prepares a parsed geometry for GeoArrow, which panics on or cannot represent some valid
+/// geometries. The changes keep the point set of the geometry, and the literal is stored as it is:
+/// - Empty polygons are removed from multi polygons.
+/// - Nested geometry collections are flattened.
+///
+/// Returns `None` for collections whose members have different dimensions.
+fn prepare_for_geoarrow(geometry: Wkt<f64>) -> Option<Wkt<f64>> {
+    let geometry = match geometry {
+        Wkt::MultiPolygon(multi_polygon) => {
+            let (polygons, dim) = multi_polygon.into_inner();
+            let polygons = polygons.into_iter().filter(|p| !p.rings().is_empty());
+            Wkt::MultiPolygon(MultiPolygon::new(polygons.collect(), dim))
+        }
+        Wkt::GeometryCollection(collection) => {
+            let (geometries, dim) = collection.into_inner();
+            let mut members = Vec::with_capacity(geometries.len());
+            for geometry in geometries {
+                match prepare_for_geoarrow(geometry)? {
+                    // Already prepared, i.e., without nested collections.
+                    Wkt::GeometryCollection(nested) => {
+                        members.extend(nested.into_inner().0);
+                    }
+                    member => members.push(member),
+                }
+            }
+            if members.iter().any(|member| member.dimension() != dim) {
+                return None;
+            }
+            Wkt::GeometryCollection(GeometryCollection::new(members, dim))
+        }
+        geometry => geometry,
+    };
+    Some(geometry)
+}
+
 impl Debug for GeometryFamily {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(Self::FAMILY_ID.as_str())
     }
 }
@@ -220,14 +314,14 @@ pub struct GeometryFamilyArray {
 
 impl GeometryFamilyArray {
     /// Creates a new [`GeometryFamilyArray`] from the format ids, the lexical forms, and the parsed
-    /// geometries of the literals. Rows with a null geometry are null.
-    pub fn try_new(
+    /// geometries of the literals. Rows whose lexical form or geometry is null are null.
+    fn try_new(
         formats: UInt8Array,
         lexicals: StringArray,
         geometries: GeometryArray,
     ) -> AResult<Self> {
         let nulls = (0..geometries.len())
-            .map(|i| !geometries.is_null(i))
+            .map(|i| lexicals.is_valid(i) && !geometries.is_null(i))
             .collect::<NullBuffer>();
         let nulls = (nulls.null_count() > 0).then_some(nulls);
         let array = StructArray::try_new(
@@ -247,26 +341,14 @@ impl GeometryFamilyArray {
         })
     }
 
+    /// Returns the geometries. A row that is null may still have a geometry.
     pub fn geometries(&self) -> &GeometryArray {
         &self.geometries
     }
 
-    /// The format ids (e.g., [`GeometryFamily::WKT_FORMAT_ID`]) of the geometries.
-    pub fn formats(&self) -> &UInt8Array {
-        &self.formats
-    }
-
-    /// Writes the geometry as WKT, regardless of the format of the literal.
-    pub fn wkt(&self, index: usize) -> Option<String> {
-        write_wkt(&self.geometries, index)
-    }
-
-    /// Writes the geometry as GML, regardless of the format of the literal.
-    pub fn gml(&self, index: usize) -> Option<String> {
-        let geometry = self.geometries.get(index).ok()??;
-        let mut out = String::new();
-        gml::write_gml(&mut out, &geometry, CRS84).ok()?;
-        Some(out)
+    /// Returns the format of the literal at `index`.
+    pub fn format(&self, index: usize) -> GeometryFormat {
+        GeometryFormat::from_id(self.formats.value(index))
     }
 
     /// Returns the lexical form of the literal, or `None` if the row is null.
@@ -275,6 +357,57 @@ impl GeometryFamilyArray {
             .is_valid(index)
             .then(|| self.lexicals.value(index))
     }
+
+    /// Converts the literals to the given format, preserving the coordinate reference system.
+    ///
+    /// Literals that already have the format are kept as they are. Null rows stay null, and rows
+    /// whose geometry the format cannot represent (e.g., GML has no M values) become null.
+    pub fn to_format(&self, format: GeometryFormat) -> AResult<Self> {
+        let len = self.geometries.len();
+        let lexicals = write_lexicals(len, |index, out| self.write(index, format, out));
+        Self::try_new(
+            UInt8Array::from(vec![format.id(); len]),
+            lexicals,
+            self.geometries.clone(),
+        )
+    }
+
+    /// Writes the literal at `index` in the given format. Literals in another format are parsed
+    /// again, as the GeoArrow geometry loses details (e.g., a collection with a single member
+    /// becomes the member).
+    fn write(
+        &self,
+        index: usize,
+        format: GeometryFormat,
+        out: &mut impl fmt::Write,
+    ) -> fmt::Result {
+        let lexical = self.lexical(index).ok_or(fmt::Error)?;
+        let source_format = self.format(index);
+        if source_format == format {
+            return out.write_str(lexical);
+        }
+        // Valid rows have been parsed before.
+        let geometry = source_format.parse(lexical).ok_or(fmt::Error)?;
+        format.write(out, &geometry)
+    }
+}
+
+/// Writes the lexical forms of `len` rows directly into a [`StringBuilder`]. Rows for which
+/// `write` fails, e.g., because they are null or cannot be represented, are null.
+fn write_lexicals(
+    len: usize,
+    mut write: impl FnMut(usize, &mut StringBuilder) -> fmt::Result,
+) -> StringArray {
+    let mut lexicals = StringBuilder::with_capacity(len, len * 32);
+    for index in 0..len {
+        match write(index, &mut lexicals) {
+            // Completes the value that has been written.
+            Ok(()) => lexicals.append_value(""),
+            // A partially written value becomes the content of the null slot.
+            Err(fmt::Error) => lexicals.append_null(),
+        }
+    }
+    lexicals.finish()
 }
 
 impl FamilyArray for GeometryFamilyArray {
@@ -315,11 +448,7 @@ impl FamilyArray for GeometryFamilyArray {
 
     fn literal_data_types(&self) -> Result<StringArray, ArrowError> {
         Ok((0..self.array.len())
-            .map(|i| {
-                self.array
-                    .is_valid(i)
-                    .then(|| GeometryFamily::format_datatype(self.formats.value(i)))
-            })
+            .map(|i| self.array.is_valid(i).then(|| self.format(i).datatype()))
             .collect())
     }
 
@@ -377,30 +506,31 @@ impl FamilyArray for GeometryFamilyArray {
 }
 
 impl From<GeometryArray> for GeometryFamilyArray {
-    /// Creates `geo:wktLiteral`s for computed geometries, whose lexical forms are their WKT.
+    /// Creates `geo:wktLiteral`s for computed geometries. Rows whose geometry cannot be written as
+    /// WKT (e.g., with non-finite coordinates) are null.
     fn from(geometries: GeometryArray) -> Self {
         let len = geometries.len();
-        let formats = UInt8Array::from(vec![GeometryFamily::WKT_FORMAT_ID; len]);
-        let lexicals = StringArray::from_iter_values(
-            (0..len).map(|i| write_wkt(&geometries, i).unwrap_or_default()),
-        );
-        Self::try_new(formats, lexicals, geometries)
-            .expect("The fields have the same length")
+        let lexicals = write_lexicals(len, |index, out| match geometries.get(index) {
+            Ok(Some(geometry)) => GeometryFormat::Wkt.write(out, &geometry),
+            _ => Err(fmt::Error),
+        });
+        Self::try_new(
+            UInt8Array::from(vec![GeometryFormat::Wkt.id(); len]),
+            lexicals,
+            geometries,
+        )
+        .expect("The fields have the same length")
     }
-}
-
-/// Writes the geometry at `index` as WKT, or returns `None` if it is null.
-fn write_wkt(geometries: &GeometryArray, index: usize) -> Option<String> {
-    let geometry = geometries.get(index).ok()??;
-    let mut out = String::new();
-    wkt::to_wkt::write_geometry(&mut out, &geometry).ok()?;
-    Some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geo_traits::{CoordTrait, GeometryTrait, GeometryType as Kind, PointTrait};
+    use datafusion::arrow::compute::nullif;
+    use geo_traits::{
+        CoordTrait, GeometryTrait, GeometryType as Kind, MultiPointTrait, PointTrait,
+    };
+    use wkt::types::{Coord, Point};
 
     const GML_POINT: &str = r#"<gml:Point xmlns:gml="http://www.opengis.net/ont/gml" srsName="http://www.opengis.net/def/crs/OGC/1.3/CRS84"><gml:pos>-83.4 34.3</gml:pos></gml:Point>"#;
 
@@ -415,12 +545,12 @@ mod tests {
     }
 
     fn wkt_terms(values: &[&str]) -> PlainTermArray {
-        literals(&values.iter().map(|v| (*v, GEO_WKT_LITERAL)).collect::<Vec<_>>())
-    }
-
-    fn same_wkt(actual: &str, expected: &str) -> bool {
-        let strip = |s: &str| s.split_whitespace().collect::<String>();
-        strip(actual) == strip(expected)
+        literals(
+            &values
+                .iter()
+                .map(|v| (*v, GEO_WKT_LITERAL))
+                .collect::<Vec<_>>(),
+        )
     }
 
     #[test]
@@ -482,7 +612,7 @@ mod tests {
                 .unwrap();
 
         let rebuilt = GeometryFamilyArray::from_array_unchecked(array.into_array_ref());
-        assert!(same_wkt(&rebuilt.wkt(0).unwrap(), "POINT (1 2)"));
+        assert_eq!(rebuilt.lexical(0), Some("POINT (1 2)"));
     }
 
     #[test]
@@ -576,7 +706,205 @@ mod tests {
 
         assert_ne!(bytes.value(0), bytes.value(1));
         assert_eq!(bytes.value(0), bytes.value(2));
-        assert_eq!(bytes.value(3), [GeometryFamily::GML_FORMAT_ID]);
+        assert_eq!(bytes.value(3), [GeometryFormat::Gml.id()]);
         assert!(bytes.is_null(4));
+    }
+
+    fn create(values: &[(&str, &str)]) -> GeometryFamilyArray {
+        GeometryFamily::create_array_from_plain_term(&literals(values)).unwrap()
+    }
+
+    /// Converts the literals to `format` and returns the lexical forms (`None` for null rows).
+    fn convert(values: &[(&str, &str)], format: GeometryFormat) -> Vec<Option<String>> {
+        let converted = create(values).to_format(format).unwrap();
+        (0..values.len())
+            .map(|i| converted.lexical(i).map(str::to_owned))
+            .collect()
+    }
+
+    #[test]
+    fn converts_to_other_formats() {
+        let array = create(&[
+            ("POINT (1 2)", GEO_WKT_LITERAL),
+            (GML_POINT, GEO_GML_LITERAL),
+            ("garbage", GEO_WKT_LITERAL),
+        ]);
+
+        let gml = array.to_format(GeometryFormat::Gml).unwrap();
+        let datatypes = gml.literal_data_types().unwrap();
+        assert_eq!(datatypes.value(0), GEO_GML_LITERAL);
+        assert_eq!(datatypes.value(1), GEO_GML_LITERAL);
+        assert!(datatypes.is_null(2));
+        assert_eq!(parse_gml(gml.lexical(0).unwrap()), parse_wkt("POINT (1 2)"));
+
+        let wkt = gml.to_format(GeometryFormat::Wkt).unwrap();
+        assert_eq!(wkt.literal_data_types().unwrap().value(1), GEO_WKT_LITERAL);
+        assert_eq!(wkt.lexical(0), Some("POINT(1 2)"));
+        assert_eq!(wkt.lexical(1), Some("POINT(-83.4 34.3)"));
+        assert_eq!(wkt.lexical(2), None);
+    }
+
+    #[test]
+    fn keeps_literals_that_have_the_format() {
+        // The arc would be linearized if the literal was written anew.
+        let arc = "<Curve><segments><Arc><posList>1 0 0 1 -1 0</posList></Arc></segments></Curve>";
+        assert_eq!(
+            convert(&[(arc, GEO_GML_LITERAL)], GeometryFormat::Gml),
+            [Some(arc.to_owned())]
+        );
+        assert_eq!(
+            convert(&[("Point(10.0 20)", GEO_WKT_LITERAL)], GeometryFormat::Wkt),
+            [Some("Point(10.0 20)".to_owned())]
+        );
+    }
+
+    #[test]
+    fn keeps_collections_with_a_single_member() {
+        let collection = "GEOMETRYCOLLECTION (POINT (1 2))";
+        let gml = convert(&[(collection, GEO_WKT_LITERAL)], GeometryFormat::Gml);
+        let gml = gml[0].as_deref().unwrap();
+        assert!(gml.starts_with("<gml:MultiGeometry"), "{gml}");
+        assert_eq!(parse_gml(gml), parse_wkt(collection));
+
+        let multi_geometry = "<MultiGeometry><geometryMember><Point><pos>1 2</pos></Point></geometryMember></MultiGeometry>";
+        assert_eq!(
+            convert(&[(multi_geometry, GEO_GML_LITERAL)], GeometryFormat::Wkt),
+            [Some("GEOMETRYCOLLECTION(POINT(1 2))".to_owned())]
+        );
+    }
+
+    #[test]
+    fn stores_geometries_that_geoarrow_cannot_represent() {
+        // GeoArrow panics on these or cannot nest collections. The literals keep all details.
+        for value in [
+            "MULTIPOLYGON(((0 0,1 0,1 1,0 0)),EMPTY)",
+            "MULTIPOLYGON(EMPTY)",
+            "GEOMETRYCOLLECTION(POINT(0 0),GEOMETRYCOLLECTION(POINT(1 2),POINT(3 4)))",
+        ] {
+            // The second row reveals misaligned rows.
+            let array =
+                create(&[(value, GEO_WKT_LITERAL), ("POINT (9 9)", GEO_WKT_LITERAL)]);
+            assert_eq!(array.lexical(0), Some(value));
+            assert_eq!(array.lexical(1), Some("POINT (9 9)"));
+            assert!(!array.geometries().is_null(1));
+
+            let gml = array.to_format(GeometryFormat::Gml).unwrap();
+            let wkt = gml.to_format(GeometryFormat::Wkt).unwrap();
+            assert_eq!(wkt.lexical(0), Some(value));
+        }
+
+        let multi_surface = "<MultiSurface><surfaceMember><Polygon><exterior><LinearRing><posList>0 0 1 0 1 1 0 0</posList></LinearRing></exterior></Polygon></surfaceMember><surfaceMember><Polygon/></surfaceMember></MultiSurface>";
+        assert_eq!(
+            convert(&[(multi_surface, GEO_GML_LITERAL)], GeometryFormat::Wkt),
+            [Some("MULTIPOLYGON(((0 0,1 0,1 1,0 0)),EMPTY)".to_owned())]
+        );
+
+        // The WKT parser does not support empty points in multi points, but the GML parser does.
+        let multi_point = "<MultiPoint><pointMember><Point><pos>1 2</pos></Point></pointMember><pointMember><Point/></pointMember></MultiPoint>";
+        assert_eq!(
+            convert(&[(multi_point, GEO_GML_LITERAL)], GeometryFormat::Wkt),
+            [Some("MULTIPOINT((1 2),EMPTY)".to_owned())]
+        );
+        // GeoArrow keeps the empty point.
+        let array = create(&[(multi_point, GEO_GML_LITERAL)]);
+        let geometry = array.geometries().value(0).unwrap();
+        let Kind::MultiPoint(stored) = geometry.as_type() else {
+            panic!("Expected a multi point");
+        };
+        let points = stored
+            .points()
+            .map(|p| p.coord().is_some())
+            .collect::<Vec<_>>();
+        assert_eq!(points, [true, false]);
+
+        // The members of a collection must have the same dimension.
+        let mixed = create(&[(
+            "GEOMETRYCOLLECTION(POINT Z(1 2 3),POINT(1 2))",
+            GEO_WKT_LITERAL,
+        )]);
+        assert_eq!(mixed.lexical(0), None);
+    }
+
+    #[test]
+    fn nulls_only_the_rows_that_cannot_be_written() {
+        // GML has no M values, which must not be dropped silently.
+        let converted = convert(
+            &[
+                ("POINT M (1 2 3)", GEO_WKT_LITERAL),
+                ("POINT ZM (1 2 3 4)", GEO_WKT_LITERAL),
+                ("POINT Z (1 2 3)", GEO_WKT_LITERAL),
+            ],
+            GeometryFormat::Gml,
+        );
+        assert_eq!(converted[0], None);
+        assert_eq!(converted[1], None);
+        assert_eq!(
+            parse_gml(converted[2].as_deref().unwrap()),
+            parse_wkt("POINT Z (1 2 3)")
+        );
+    }
+
+    #[test]
+    fn keeps_null_rows_null() {
+        let array = create(&[
+            ("POINT (1 2)", GEO_WKT_LITERAL),
+            ("POINT (3 4)", GEO_WKT_LITERAL),
+        ]);
+        // The struct is null, while the geometry is not.
+        let mask = BooleanArray::from(vec![true, false]);
+        let nulled = GeometryFamilyArray::from_array_unchecked(
+            nullif(array.inner_ref().as_ref(), &mask).unwrap(),
+        );
+
+        let converted = nulled.to_format(GeometryFormat::Gml).unwrap();
+        assert_eq!(converted.lexical(0), None);
+        assert!(converted.lexical(1).is_some());
+        assert_eq!(converted.null_buffer().null_count(), 1);
+    }
+
+    #[test]
+    fn writes_computed_geometries_as_wkt() {
+        let infinite = Point::from_coord(Coord {
+            x: f64::INFINITY,
+            y: 1.0,
+            z: None,
+            m: None,
+        });
+        let mut builder = GeometryBuilder::new(GEOMETRY_TYPE.clone());
+        builder
+            .push_geometry(Some(&parse_wkt("POINT (1e300 2)").unwrap()))
+            .unwrap();
+        builder.push_geometry(Some(&Wkt::Point(infinite))).unwrap();
+        let array = GeometryFamilyArray::from(builder.finish());
+
+        assert_eq!(array.lexical(0), Some("POINT(1e300 2)"));
+        assert_eq!(
+            array.literal_data_types().unwrap().value(0),
+            GEO_WKT_LITERAL
+        );
+        // Non-finite coordinates cannot be written.
+        assert_eq!(array.lexical(1), None);
+    }
+
+    #[test]
+    fn writes_short_numbers() {
+        for (value, expected) in [
+            (0.0, "0"),
+            (-1.5, "-1.5"),
+            (123456.789, "123456.789"),
+            (1e20, "100000000000000000000"),
+            (1e21, "1e21"),
+            (1e300, "1e300"),
+            (1e-7, "0.0000001"),
+            (-1.5e-8, "-1.5e-8"),
+        ] {
+            let mut out = String::new();
+            write_number(&mut out, value).unwrap();
+            assert_eq!(out, expected);
+            assert_eq!(out.parse::<f64>().unwrap(), value);
+        }
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(write_number(&mut String::new(), value).is_err());
+        }
     }
 }

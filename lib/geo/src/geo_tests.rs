@@ -54,7 +54,7 @@ async fn store_with_data() -> Result<Store, Box<dyn Error>> {
         .build()?;
     store
         .load_from_reader(
-            DATA.as_bytes(),
+            std::io::Cursor::new(data.to_owned().into_bytes()),
             RdfFileScanOptions::with_format(RdfFormat::Turtle),
         )
         .await?;
@@ -825,5 +825,105 @@ async fn test_distinct_keeps_different_lexical_forms() -> Result<(), Box<dyn Err
     .await?;
 
     assert_eq!(rows.len(), 2);
+    Ok(())
+}
+
+/// Registers `geof:asWKT` and `geof:asGML`.
+fn register_serialization_functions(store: &Store) -> Result<(), Box<dyn Error>> {
+    let context = store.context();
+    let registry = context.functions();
+    registry.register_udf(Arc::new(geo_as_wkt_udf(context.encodings().clone())))?;
+    registry.register_udf(Arc::new(geo_as_gml_udf(context.encodings().clone())))?;
+    Ok(())
+}
+
+/// Returns the value of the literal and checks its datatype.
+fn literal_value<'a>(term: &'a Option<Term>, datatype: &str) -> &'a str {
+    let Some(Term::Literal(literal)) = term else {
+        panic!("Expected a literal, got {term:?}");
+    };
+    assert_eq!(literal.datatype().as_str(), datatype);
+    literal.value()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_converts_the_values_of_as_gml() -> Result<(), Box<dyn Error>> {
+    // The arc would be linearized if the literal was written anew.
+    let arc = "<gml:Curve xmlns:gml='http://www.opengis.net/gml/3.2'><gml:segments><gml:Arc><gml:posList>1 0 0 1 -1 0</gml:posList></gml:Arc></gml:segments></gml:Curve>";
+    let store = store_with(&format!(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:arc geo:asGML "{arc}"^^geo:gmlLiteral ."#
+    ))
+    .await?;
+    register_serialization_functions(&store)?;
+
+    let rows = select(
+        &store,
+        "SELECT ?gml ?wkt WHERE {
+            ?geometry geo:asGML ?value .
+            BIND(geof:asGML(?value) AS ?gml)
+            BIND(geof:asWKT(?value) AS ?wkt)
+        }",
+        &["gml", "wkt"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    // GML literals are returned as they are.
+    assert_eq!(literal_value(&rows[0][0], GEO_GML_LITERAL), arc);
+    // As WKT, the half circle becomes a line string of 65 points.
+    let wkt = literal_value(&rows[0][1], GEO_WKT_LITERAL);
+    assert!(wkt.starts_with("LINESTRING(1 0,"), "{wkt}");
+    assert!(wkt.ends_with(",-1 0)"), "{wkt}");
+    assert_eq!(wkt.matches(',').count(), 64, "{wkt}");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_as_gml_function() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+    register_serialization_functions(&store)?;
+
+    let rows = select(
+        &store,
+        r#"SELECT ?gml ?profiled ?unsupported WHERE {
+            ex:alice ex:location ?loc .
+            BIND(geof:asGML(?loc) AS ?gml)
+            BIND(geof:asGML(?loc, "3.2.1") AS ?profiled)
+            BIND(geof:asGML(?loc, "2.1.2") AS ?unsupported)
+        }"#,
+        &["gml", "profiled", "unsupported"],
+    )
+    .await?;
+
+    let expected = r#"<gml:Point gml:id="g0" xmlns:gml="http://www.opengis.net/gml/3.2" srsName="http://www.opengis.net/def/crs/OGC/1.3/CRS84"><gml:pos>10 20</gml:pos></gml:Point>"#;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(literal_value(&rows[0][0], GEO_GML_LITERAL), expected);
+    assert_eq!(literal_value(&rows[0][1], GEO_GML_LITERAL), expected);
+    assert_eq!(rows[0][2], None);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_as_wkt_function() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+    register_serialization_functions(&store)?;
+
+    let rows = select(
+        &store,
+        "SELECT ?wkt ?roundtrip WHERE {
+            ex:carol ex:gmlLocation ?carol .
+            ex:alice ex:location ?alice .
+            BIND(geof:asWKT(?carol) AS ?wkt)
+            BIND(geof:asWKT(geof:asGML(?alice)) AS ?roundtrip)
+        }",
+        &["wkt", "roundtrip"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(literal_value(&rows[0][0], GEO_WKT_LITERAL), "POINT(3 1)");
+    assert_eq!(literal_value(&rows[0][1], GEO_WKT_LITERAL), "POINT(10 20)");
     Ok(())
 }

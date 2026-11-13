@@ -12,7 +12,7 @@
 //! It also accepts the GML 2 counterparts (`coordinates`, `outerBoundaryIs`, `MultiLineString`,
 //! and `MultiPolygon`). Elements are matched by their local name, so any namespace is accepted.
 
-use super::is_crs84;
+use super::{is_crs84, write_number};
 use geo_traits::{
     CoordTrait, Dimensions, GeometryCollectionTrait, GeometryTrait, GeometryType,
     LineStringTrait, MultiLineStringTrait, MultiPointTrait, MultiPolygonTrait,
@@ -81,24 +81,26 @@ pub fn parse_gml(lexical: &str) -> Option<Wkt<f64>> {
 
 /// Writes the geometry as a GML 3.2 element in the given coordinate reference system.
 ///
-/// Z values are written, M values have no GML representation and are dropped.
+/// As GML 3.2 requires them, the geometry elements get the `gml:id`s `g0`, `g1`, ... in document
+/// order. Fails for geometries with M values, which GML cannot represent, and for non-finite
+/// coordinates.
 pub(super) fn write_gml(
-    out: &mut String,
+    out: &mut impl Write,
     geometry: &impl GeometryTrait<T = f64>,
     srs_name: &str,
 ) -> fmt::Result {
     let dimension = match geometry.dim() {
-        Dimensions::Xyz | Dimensions::Xyzm => 3,
-        _ => 2,
+        Dimensions::Xy => 2,
+        Dimensions::Xyz => 3,
+        _ => return Err(fmt::Error),
     };
-    let mut attributes = format!(
-        r#" xmlns:gml="{GML_NAMESPACE}" srsName="{}""#,
-        escape(srs_name)
-    );
-    if dimension == 3 {
-        attributes.push_str(r#" srsDimension="3""#);
+    GmlWriter {
+        out,
+        srs_name: Some(srs_name),
+        dimension,
+        next_id: 0,
     }
-    write_geometry(out, geometry, dimension, &attributes)
+    .geometry(geometry)
 }
 
 /// A minimal XML element tree.
@@ -510,10 +512,10 @@ fn parse_control_points(
 /// Appends the positions of the next part of a curve, which must start where the curve ends.
 fn append_connected(coords: &mut Vec<Coord<f64>>, next: Vec<Coord<f64>>) -> Option<()> {
     let mut next = next.into_iter();
-    if let Some(last) = coords.last() {
-        if next.next()? != *last {
-            return None;
-        }
+    if let Some(last) = coords.last()
+        && next.next()? != *last
+    {
+        return None;
     }
     coords.extend(next);
     Some(())
@@ -974,140 +976,148 @@ fn wkt_dimension(dimension: Option<usize>) -> Dimension {
     }
 }
 
-fn write_geometry(
-    out: &mut String,
-    geometry: &impl GeometryTrait<T = f64>,
+/// Writes geometries as GML elements.
+struct GmlWriter<'a, W> {
+    out: &'a mut W,
+    /// The `srsName` of the root element, which is taken when the root element is written.
+    srs_name: Option<&'a str>,
+    /// The number of values per position (2 or 3).
     dimension: usize,
-    attributes: &str,
-) -> fmt::Result {
-    match geometry.as_type() {
-        GeometryType::Point(point) => write_point(out, point, dimension, attributes),
-        GeometryType::LineString(line_string) => {
-            write_line_string(out, line_string, dimension, attributes)
-        }
-        GeometryType::Polygon(polygon) => {
-            write_polygon(out, polygon, dimension, attributes)
-        }
-        GeometryType::MultiPoint(multi_point) => {
-            write!(out, "<gml:MultiPoint{attributes}>")?;
-            for point in multi_point.points() {
-                out.push_str("<gml:pointMember>");
-                write_point(out, &point, dimension, "")?;
-                out.push_str("</gml:pointMember>");
+    /// The number of the next `gml:id`.
+    next_id: usize,
+}
+
+impl<W: Write> GmlWriter<'_, W> {
+    fn geometry(&mut self, geometry: &impl GeometryTrait<T = f64>) -> fmt::Result {
+        match geometry.as_type() {
+            GeometryType::Point(point) => self.point(point),
+            GeometryType::LineString(line_string) => self.line_string(line_string),
+            GeometryType::Polygon(polygon) => self.polygon(polygon),
+            GeometryType::MultiPoint(multi_point) => {
+                self.start("MultiPoint")?;
+                for point in multi_point.points() {
+                    self.member("pointMember", |writer| writer.point(&point))?;
+                }
+                self.end("MultiPoint")
             }
-            out.push_str("</gml:MultiPoint>");
-            Ok(())
-        }
-        GeometryType::MultiLineString(multi_line_string) => {
-            write!(out, "<gml:MultiCurve{attributes}>")?;
-            for line_string in multi_line_string.line_strings() {
-                out.push_str("<gml:curveMember>");
-                write_line_string(out, &line_string, dimension, "")?;
-                out.push_str("</gml:curveMember>");
+            GeometryType::MultiLineString(multi_line_string) => {
+                self.start("MultiCurve")?;
+                for line_string in multi_line_string.line_strings() {
+                    self.member("curveMember", |writer| {
+                        writer.line_string(&line_string)
+                    })?;
+                }
+                self.end("MultiCurve")
             }
-            out.push_str("</gml:MultiCurve>");
-            Ok(())
-        }
-        GeometryType::MultiPolygon(multi_polygon) => {
-            write!(out, "<gml:MultiSurface{attributes}>")?;
-            for polygon in multi_polygon.polygons() {
-                out.push_str("<gml:surfaceMember>");
-                write_polygon(out, &polygon, dimension, "")?;
-                out.push_str("</gml:surfaceMember>");
+            GeometryType::MultiPolygon(multi_polygon) => {
+                self.start("MultiSurface")?;
+                for polygon in multi_polygon.polygons() {
+                    self.member("surfaceMember", |writer| writer.polygon(&polygon))?;
+                }
+                self.end("MultiSurface")
             }
-            out.push_str("</gml:MultiSurface>");
-            Ok(())
-        }
-        GeometryType::GeometryCollection(collection) => {
-            write!(out, "<gml:MultiGeometry{attributes}>")?;
-            for geometry in collection.geometries() {
-                out.push_str("<gml:geometryMember>");
-                write_geometry(out, &geometry, dimension, "")?;
-                out.push_str("</gml:geometryMember>");
+            GeometryType::GeometryCollection(collection) => {
+                self.start("MultiGeometry")?;
+                for geometry in collection.geometries() {
+                    self.member("geometryMember", |writer| writer.geometry(&geometry))?;
+                }
+                self.end("MultiGeometry")
             }
-            out.push_str("</gml:MultiGeometry>");
-            Ok(())
-        }
-        // Not produced by GeoArrow geometry arrays.
-        GeometryType::Rect(_) | GeometryType::Triangle(_) | GeometryType::Line(_) => {
-            Err(fmt::Error)
+            // Not produced by the parsers or GeoArrow geometry arrays.
+            GeometryType::Rect(_) | GeometryType::Triangle(_) | GeometryType::Line(_) => {
+                Err(fmt::Error)
+            }
         }
     }
-}
 
-fn write_point(
-    out: &mut String,
-    point: &impl PointTrait<T = f64>,
-    dimension: usize,
-    attributes: &str,
-) -> fmt::Result {
-    write!(out, "<gml:Point{attributes}><gml:pos>")?;
-    if let Some(coord) = point.coord() {
-        write_coord(out, &coord, dimension)?;
-    }
-    out.push_str("</gml:pos></gml:Point>");
-    Ok(())
-}
-
-fn write_line_string(
-    out: &mut String,
-    line_string: &impl LineStringTrait<T = f64>,
-    dimension: usize,
-    attributes: &str,
-) -> fmt::Result {
-    write!(out, "<gml:LineString{attributes}>")?;
-    write_pos_list(out, line_string, dimension)?;
-    out.push_str("</gml:LineString>");
-    Ok(())
-}
-
-fn write_polygon(
-    out: &mut String,
-    polygon: &impl PolygonTrait<T = f64>,
-    dimension: usize,
-    attributes: &str,
-) -> fmt::Result {
-    write!(out, "<gml:Polygon{attributes}>")?;
-    if let Some(exterior) = polygon.exterior() {
-        out.push_str("<gml:exterior><gml:LinearRing>");
-        write_pos_list(out, &exterior, dimension)?;
-        out.push_str("</gml:LinearRing></gml:exterior>");
-    }
-    for interior in polygon.interiors() {
-        out.push_str("<gml:interior><gml:LinearRing>");
-        write_pos_list(out, &interior, dimension)?;
-        out.push_str("</gml:LinearRing></gml:interior>");
-    }
-    out.push_str("</gml:Polygon>");
-    Ok(())
-}
-
-fn write_pos_list(
-    out: &mut String,
-    line_string: &impl LineStringTrait<T = f64>,
-    dimension: usize,
-) -> fmt::Result {
-    out.push_str("<gml:posList>");
-    for (i, coord) in line_string.coords().enumerate() {
-        if i > 0 {
-            out.push(' ');
+    fn point(&mut self, point: &impl PointTrait<T = f64>) -> fmt::Result {
+        self.start("Point")?;
+        self.out.write_str("<gml:pos>")?;
+        if let Some(coord) = point.coord() {
+            self.coord(&coord)?;
         }
-        write_coord(out, &coord, dimension)?;
+        self.out.write_str("</gml:pos>")?;
+        self.end("Point")
     }
-    out.push_str("</gml:posList>");
-    Ok(())
-}
 
-fn write_coord(
-    out: &mut String,
-    coord: &impl CoordTrait<T = f64>,
-    dimension: usize,
-) -> fmt::Result {
-    write!(out, "{} {}", coord.x(), coord.y())?;
-    if dimension == 3 {
-        write!(out, " {}", coord.nth(2).unwrap_or(f64::NAN))?;
+    fn line_string(
+        &mut self,
+        line_string: &impl LineStringTrait<T = f64>,
+    ) -> fmt::Result {
+        self.start("LineString")?;
+        self.pos_list(line_string)?;
+        self.end("LineString")
     }
-    Ok(())
+
+    fn polygon(&mut self, polygon: &impl PolygonTrait<T = f64>) -> fmt::Result {
+        self.start("Polygon")?;
+        if let Some(exterior) = polygon.exterior() {
+            self.out.write_str("<gml:exterior><gml:LinearRing>")?;
+            self.pos_list(&exterior)?;
+            self.out.write_str("</gml:LinearRing></gml:exterior>")?;
+        }
+        for interior in polygon.interiors() {
+            self.out.write_str("<gml:interior><gml:LinearRing>")?;
+            self.pos_list(&interior)?;
+            self.out.write_str("</gml:LinearRing></gml:interior>")?;
+        }
+        self.end("Polygon")
+    }
+
+    /// Writes the start tag of a geometry element with a new `gml:id`. The root element also
+    /// declares the namespace and the coordinate reference system.
+    fn start(&mut self, name: &str) -> fmt::Result {
+        write!(self.out, r#"<gml:{name} gml:id="g{}""#, self.next_id)?;
+        self.next_id += 1;
+        if let Some(srs_name) = self.srs_name.take() {
+            write!(
+                self.out,
+                r#" xmlns:gml="{GML_NAMESPACE}" srsName="{}""#,
+                escape(srs_name)
+            )?;
+            if self.dimension == 3 {
+                self.out.write_str(r#" srsDimension="3""#)?;
+            }
+        }
+        self.out.write_char('>')
+    }
+
+    fn end(&mut self, name: &str) -> fmt::Result {
+        write!(self.out, "</gml:{name}>")
+    }
+
+    /// Writes a member property, e.g., `gml:pointMember`, around the member that `write` writes.
+    fn member(
+        &mut self,
+        name: &str,
+        write: impl FnOnce(&mut Self) -> fmt::Result,
+    ) -> fmt::Result {
+        write!(self.out, "<gml:{name}>")?;
+        write(self)?;
+        write!(self.out, "</gml:{name}>")
+    }
+
+    fn pos_list(&mut self, line_string: &impl LineStringTrait<T = f64>) -> fmt::Result {
+        self.out.write_str("<gml:posList>")?;
+        for (i, coord) in line_string.coords().enumerate() {
+            if i > 0 {
+                self.out.write_char(' ')?;
+            }
+            self.coord(&coord)?;
+        }
+        self.out.write_str("</gml:posList>")
+    }
+
+    fn coord(&mut self, coord: &impl CoordTrait<T = f64>) -> fmt::Result {
+        write_number(self.out, coord.x())?;
+        self.out.write_char(' ')?;
+        write_number(self.out, coord.y())?;
+        if self.dimension == 3 {
+            self.out.write_char(' ')?;
+            write_number(self.out, coord.nth(2).ok_or(fmt::Error)?)?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -1139,14 +1149,6 @@ mod tests {
             let distance = (coord.x - center.0).hypot(coord.y - center.1);
             assert!((distance - radius).abs() < 1e-12, "{coord:?}");
         }
-    }
-
-    /// Returns the great circle distance in metres between two longitude, latitude pairs.
-    fn haversine(a: (f64, f64), b: (f64, f64)) -> f64 {
-        let (lat_a, lat_b) = (a.1.to_radians(), b.1.to_radians());
-        let h = ((lat_b - lat_a) / 2.0).sin().powi(2)
-            + lat_a.cos() * lat_b.cos() * ((b.0 - a.0).to_radians() / 2.0).sin().powi(2);
-        2.0 * EARTH_RADIUS * h.sqrt().asin()
     }
 
     #[test]
@@ -1419,14 +1421,66 @@ mod tests {
         assert_eq!(
             gml("POINT (1 2)"),
             format!(
-                r#"<gml:Point xmlns:gml="{GML_NAMESPACE}" srsName="{CRS84}"><gml:pos>1 2</gml:pos></gml:Point>"#
+                r#"<gml:Point gml:id="g0" xmlns:gml="{GML_NAMESPACE}" srsName="{CRS84}"><gml:pos>1 2</gml:pos></gml:Point>"#
             )
         );
         assert_eq!(
             gml("LINESTRING Z (0 0 1, 2 2 3)"),
             format!(
-                r#"<gml:LineString xmlns:gml="{GML_NAMESPACE}" srsName="{CRS84}" srsDimension="3"><gml:posList>0 0 1 2 2 3</gml:posList></gml:LineString>"#
+                r#"<gml:LineString gml:id="g0" xmlns:gml="{GML_NAMESPACE}" srsName="{CRS84}" srsDimension="3"><gml:posList>0 0 1 2 2 3</gml:posList></gml:LineString>"#
             )
+        );
+    }
+
+    #[test]
+    fn writes_a_gml_id_for_each_geometry() {
+        assert_eq!(
+            gml("GEOMETRYCOLLECTION (POINT (1 2), MULTIPOINT ((3 4), (5 6)))"),
+            format!(
+                concat!(
+                    r#"<gml:MultiGeometry gml:id="g0" xmlns:gml="{}" srsName="{}">"#,
+                    r#"<gml:geometryMember><gml:Point gml:id="g1"><gml:pos>1 2</gml:pos></gml:Point></gml:geometryMember>"#,
+                    r#"<gml:geometryMember><gml:MultiPoint gml:id="g2">"#,
+                    r#"<gml:pointMember><gml:Point gml:id="g3"><gml:pos>3 4</gml:pos></gml:Point></gml:pointMember>"#,
+                    r#"<gml:pointMember><gml:Point gml:id="g4"><gml:pos>5 6</gml:pos></gml:Point></gml:pointMember>"#,
+                    r#"</gml:MultiPoint></gml:geometryMember></gml:MultiGeometry>"#,
+                ),
+                GML_NAMESPACE, CRS84
+            )
+        );
+    }
+
+    #[test]
+    fn rejects_unrepresentable_geometries() {
+        // GML has no M values, which must not be dropped silently.
+        for value in [
+            "POINT M (1 2 3)",
+            "POINT ZM (1 2 3 4)",
+            "LINESTRING M (0 0 1, 1 1 2)",
+        ] {
+            assert!(
+                write_gml(&mut String::new(), &wkt(value), CRS84).is_err(),
+                "{value}"
+            );
+        }
+        let infinite = Point::from_coord(Coord {
+            x: f64::NAN,
+            y: 1.0,
+            z: None,
+            m: None,
+        });
+        assert!(write_gml(&mut String::new(), &Wkt::Point(infinite), CRS84).is_err());
+    }
+
+    #[test]
+    fn writes_short_numbers() {
+        assert!(
+            gml("POINT (1e300 -0.000000015)")
+                .contains("<gml:pos>1e300 -1.5e-8</gml:pos>")
+        );
+        assert_eq!(
+            parse_gml(&gml("POINT (1e300 -0.000000015)")),
+            Some(wkt("POINT (1e300 -0.000000015)"))
         );
     }
 
@@ -1445,8 +1499,26 @@ mod tests {
             "MULTIPOLYGON (((0 0, 1 0, 1 1, 0 0)))",
             "GEOMETRYCOLLECTION (POINT (1 2), LINESTRING (0 0, 1 1))",
             "GEOMETRYCOLLECTION EMPTY",
+            // Empty members and nested collections
+            "MULTIPOLYGON (((0 0, 1 0, 1 1, 0 0)), EMPTY)",
+            "GEOMETRYCOLLECTION (POINT (0 0), GEOMETRYCOLLECTION (POINT (1 2), POINT (3 4)))",
         ] {
             assert_eq!(parse_gml(&gml(value)), Some(wkt(value)), "{value}");
         }
+
+        // The WKT parser does not support empty points in multi points.
+        let points = vec![
+            Point::from_coord(Coord {
+                x: 1.0,
+                y: 2.0,
+                z: None,
+                m: None,
+            }),
+            Point::empty(Dimension::XY),
+        ];
+        let multi_point = Wkt::MultiPoint(MultiPoint::new(points, Dimension::XY));
+        let mut out = String::new();
+        write_gml(&mut out, &multi_point, CRS84).unwrap();
+        assert_eq!(parse_gml(&out), Some(multi_point));
     }
 }
