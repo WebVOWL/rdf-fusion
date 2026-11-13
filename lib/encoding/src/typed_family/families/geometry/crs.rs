@@ -1,14 +1,13 @@
 use super::CRS84;
 use geo::{Coord, Geometry, MapCoords};
-use proj4rs::proj::Proj;
-use proj4rs::transform::transform;
+use proj::Proj;
 use std::collections::HashMap;
 
 const EPSG_PREFIX: &str = "http://www.opengis.net/def/crs/EPSG/0/";
 
 #[derive(Debug, Clone)]
 pub struct Crs {
-    proj: Proj,
+    proj: String,
     axis: AxisOrder,
 }
 
@@ -31,35 +30,24 @@ impl Crs {
                 .join(" ");
             (proj_string, axis)
         };
-        let proj = Proj::from_proj_string(&proj_string).ok()?;
-        Some(Self { proj, axis })
+        Some(Self {
+            proj: proj_string,
+            axis,
+        })
     }
 
     pub fn reproject_coord(&self, target: &Crs, coord: Coord<f64>) -> Option<Coord<f64>> {
-        let (x,y) = self.axis.to_east_north(coord.x, coord.y);
-        let to_internal = |v: f64| {
-            if self.proj.is_latlong() {
-                v.to_radians()
-            } else {
-                v
-            }
-        };
-        let from_internal = |v: f64| {
-            if target.proj.is_latlong() {
-                v.to_degrees()
-            } else {
-                v
-            }
-        };
+        let (x, y) = self.axis.to_east_north(coord.x, coord.y);
 
-        let mut point = (to_internal(x), to_internal(y), 0.0);
-        transform(&self.proj, &target.proj, &mut point).ok()?;
-        let (x, y) = (from_internal(point.0), from_internal(point.1));
-        if !(x.is_finite() && y.is_finite()){
+        let mut point = (x, y);
+        let transform = Proj::new_known_crs(&self.proj, &target.proj, None).ok()?;
+        point = transform.convert(point).ok()?;
+        let (x, y) = (point.0, point.1);
+        if !(x.is_finite() && y.is_finite()) {
             return None;
         }
-        let (x,y) = target.axis.east_north_to_own_order(x,y);
-        Some(Coord {x,y})
+        let (x, y) = target.axis.east_north_to_own_order(x, y);
+        Some(Coord { x, y })
     }
 
     pub fn reproject(
@@ -108,14 +96,14 @@ enum AxisOrder {
 }
 
 impl AxisOrder {
-    fn to_east_north(self, x:f64, y:f64) -> (f64, f64) {
+    fn to_east_north(self, x: f64, y: f64) -> (f64, f64) {
         match self {
-            AxisOrder::EastNorth => (x,y),
-            AxisOrder::NorthEast => (y,x),
+            AxisOrder::EastNorth => (x, y),
+            AxisOrder::NorthEast => (y, x),
         }
     }
 
-    fn east_north_to_own_order(self, east:f64, north:f64) -> (f64, f64) {
+    fn east_north_to_own_order(self, east: f64, north: f64) -> (f64, f64) {
         match self {
             AxisOrder::EastNorth => (east, north),
             AxisOrder::NorthEast => (north, east),
@@ -169,7 +157,8 @@ mod test {
 
     fn assert_close(actual: Coord<f64>, expected: Coord<f64>, tolerance: f64) {
         assert!(
-            (actual.x - expected.x).abs() < tolerance && (actual.y - expected.y).abs() < tolerance,
+            (actual.x - expected.x).abs() < tolerance
+                && (actual.y - expected.y).abs() < tolerance,
             "{actual:?} is not within {tolerance} of {expected:?}"
         );
     }
@@ -207,9 +196,7 @@ mod test {
             Some(AxisOrder::EastNorth)
         );
         assert_eq!(
-            axis_order_from_wkt(
-                r#"GEOGCS["WGS 84",AUTHORITY["EPSG","4326"]]"#
-            ),
+            axis_order_from_wkt(r#"GEOGCS["WGS 84",AUTHORITY["EPSG","4326"]]"#),
             Some(AxisOrder::NorthEast)
         );
         assert_eq!(
@@ -230,7 +217,10 @@ mod test {
     fn real_definitions_have_the_epsg_axis_order() {
         assert_eq!(Crs::from_iri(CRS84).unwrap().axis, AxisOrder::EastNorth);
         assert_eq!(Crs::from_iri(EPSG_4326).unwrap().axis, AxisOrder::NorthEast);
-        assert_eq!(Crs::from_iri(EPSG_25832).unwrap().axis, AxisOrder::EastNorth);
+        assert_eq!(
+            Crs::from_iri(EPSG_25832).unwrap().axis,
+            AxisOrder::EastNorth
+        );
     }
 
     #[test]
@@ -239,7 +229,9 @@ mod test {
         assert!(Crs::from_iri(EPSG_4326).is_some());
         assert!(Crs::from_iri(EPSG_25832).is_some());
         assert!(Crs::from_iri("http://example.com/my-crs").is_none());
-        assert!(Crs::from_iri("http://www.opengis.net/def/crs/EPSG/0/not-a-code").is_none());
+        assert!(
+            Crs::from_iri("http://www.opengis.net/def/crs/EPSG/0/not-a-code").is_none()
+        );
     }
 
     #[test]
@@ -250,7 +242,7 @@ mod test {
         let result = crs84
             .reproject_coord(&epsg_4326, Coord { x: 12.57, y: 55.68 })
             .unwrap();
-        assert_close(result, Coord { x: 55.68, y: 12.57}, 1e-9);
+        assert_close(result, Coord { x: 55.68, y: 12.57 }, 1e-9);
     }
 
     #[test]
@@ -307,7 +299,7 @@ mod test {
                 x: 500_000.0,
                 y: 0.0,
             },
-            1e-3
+            1e-3,
         );
     }
 }

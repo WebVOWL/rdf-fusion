@@ -19,7 +19,7 @@ RDF Fusion Term Encodings
     wkt.workspace=true
     geo-traits.workspace=true
     geo.workspace=true
-    proj4rs.workspace=true
+    proj.workspace=true
     crs-definitions.workspace=true
     serde_json.workspace=true
 
