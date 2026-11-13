@@ -14,4 +14,3 @@ pub mod __private {
 pub mod non_topological;
 
 pub mod srid;
-pub mod transform;

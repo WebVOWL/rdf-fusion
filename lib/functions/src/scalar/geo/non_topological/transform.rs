@@ -10,14 +10,17 @@ use datafusion::logical_expr::{
 };
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
-    CRS84, CrsCache, DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray, TypedFamily, TypedFamilyChild,
+    CRS84, CrsCache, DowncastTypedFamilyArray, FamilyArray, GeometryFamily,
+    GeometryFamilyArray, TypedFamily, TypedFamilyChild,
 };
 use rdf_fusion_encoding::{
-    DowncastEncodingArgs, EncodingArray, EncodingName, RdfFusionEncodings, TermEncoding, detect_encoding_from_types,
+    DowncastEncodingArgs, EncodingArray, EncodingName, RdfFusionEncodings, TermEncoding,
+    detect_encoding_from_types,
 };
 use std::fmt::{Debug, Formatter};
 
-pub const GEOF_TRANSFORM: &str = "http://www.opengis.net/def/function/geosparql/transform";
+pub const GEOF_TRANSFORM: &str =
+    "http://www.opengis.net/def/function/geosparql/transform";
 const XSD_ANY_URI: &str = "http://www.w3.org/2001/XMLSchema#anyURI";
 
 pub fn transform_udf(
@@ -101,42 +104,46 @@ impl ScalarUDFImpl for TransformSparqlUDF {
         let result = match args.downcast_arrays() {
             Some(DowncastEncodingArgs::TypedFamily(tf_args)) => {
                 let tf_encoding = self.encodings.typed_family();
-                tf_args.map_children_tf_binary(
-                    |geometry: TypedFamilyChild, target: TypedFamilyChild| {
-                        let geometries = match geometry.as_downcast_array() {
-                            DowncastTypedFamilyArray::Extension(id, array)
-                                if id == GeometryFamily::FAMILY_ID =>
-                            {
-                                GeometryFamilyArray::from_array_unchecked(array)
-                            }
-                            _ => {
-                                return tf_encoding.create_null_array(geometry.to_array().len());
-                            }
-                        };
+                tf_args
+                    .map_children_tf_binary(
+                        |geometry: TypedFamilyChild, target: TypedFamilyChild| {
+                            let geometries = match geometry.as_downcast_array() {
+                                DowncastTypedFamilyArray::Extension(id, array)
+                                    if id == GeometryFamily::FAMILY_ID =>
+                                {
+                                    GeometryFamilyArray::from_array_unchecked(array)
+                                }
+                                _ => {
+                                    return tf_encoding
+                                        .create_null_array(geometry.to_array().len());
+                                }
+                            };
 
-                        let transformed = match target.as_downcast_array() {
-                            DowncastTypedFamilyArray::Iri(iris) => {
-                                let iris = iris.inner();
-                                transform_rows(&geometries, |i| {
-                                    iris.is_valid(i).then(|| iris.value(i))
-                                })?
-                            }
-                            DowncastTypedFamilyArray::Unknown(literals) => {
-                                let (values, datatypes) = 
-                                    (literals.values(), literals.data_types());
-                                transform_rows(&geometries, |i| {
-                                    (values.is_valid(i) && datatypes.value(i) == XSD_ANY_URI)
-                                    .then(|| values.value(i))
-                                })?
-                            }
-                            _ => {
-                                return tf_encoding.create_null_array(geometry.to_array().len());
-                            }
-                        };
-                        tf_encoding.create_array_from_family(transformed)
-                    },
-                )?
-                .into_array_ref()
+                            let transformed = match target.as_downcast_array() {
+                                DowncastTypedFamilyArray::Iri(iris) => {
+                                    let iris = iris.inner();
+                                    transform_rows(&geometries, |i| {
+                                        iris.is_valid(i).then(|| iris.value(i))
+                                    })?
+                                }
+                                DowncastTypedFamilyArray::Unknown(literals) => {
+                                    let (values, datatypes) =
+                                        (literals.values(), literals.data_types());
+                                    transform_rows(&geometries, |i| {
+                                        (values.is_valid(i)
+                                            && datatypes.value(i) == XSD_ANY_URI)
+                                            .then(|| values.value(i))
+                                    })?
+                                }
+                                _ => {
+                                    return tf_encoding
+                                        .create_null_array(geometry.to_array().len());
+                                }
+                            };
+                            tf_encoding.create_array_from_family(transformed)
+                        },
+                    )?
+                    .into_array_ref()
             }
             _ => exec_err!("geof:transform is only supported for TypedFamily encoding")?,
         };
@@ -156,7 +163,6 @@ mod tests {
         GEO_WKT_LITERAL, TypedFamilyArray, TypedFamilyEncodingRef,
     };
     use std::sync::Arc;
-
 
     const EPSG_4326: &str = "http://www.opengis.net/def/crs/EPSG/0/4326";
     const EPSG_25832: &str = "http://www.opengis.net/def/crs/EPSG/0/25832";
@@ -215,7 +221,7 @@ mod tests {
                 (EPSG_25832, XSD_ANY_URI),
                 (CRS84, XSD_ANY_URI),
                 ("http://example.com/unknown-crs", XSD_ANY_URI),
-                ("5","http://www.w3.org/2001/XMLSchema#integer"),
+                ("5", "http://www.w3.org/2001/XMLSchema#integer"),
             ],
         );
 
