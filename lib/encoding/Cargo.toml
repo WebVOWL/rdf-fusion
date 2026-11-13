@@ -17,6 +17,11 @@ RDF Fusion Term Encodings
     rdf-fusion-common.workspace=true
     thiserror.workspace=true
     wkt.workspace=true
+    geo-traits.workspace=true
+    geo.workspace=true
+    proj4rs.workspace=true
+    crs-definitions.workspace=true
+    serde_json.workspace=true
 
 [dev-dependencies]
     criterion.workspace=true

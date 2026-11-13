@@ -78,6 +78,8 @@
     geo-traits="0.3"
     geoarrow="0.9"
     wkt="0.14"
+    proj4rs="0.2"
+    crs-definitions="0.6"
 
     # Logging / Tracing
 

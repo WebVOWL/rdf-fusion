@@ -12,14 +12,18 @@ use datafusion::arrow::array::{
 use datafusion::arrow::buffer::{BooleanBuffer, NullBuffer};
 use datafusion::arrow::datatypes::{DataType, Field, Fields};
 use datafusion::arrow::error::ArrowError;
+use geo::Geometry;
+use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::{
     GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, GeometryBuilder,
 };
 use geoarrow::datatypes::{CoordType, GeometryType};
 use rdf_fusion_common::{AResult, NamedNode};
+use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::{Debug, Formatter};
+use std::iter::repeat_n;
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock};
 use wkt::Wkt;
@@ -345,8 +349,25 @@ impl FamilyArray for GeometryFamilyArray {
 
 impl From<GeometryArray> for GeometryFamilyArray {
     fn from(value: GeometryArray) -> Self {
-        GeometryFamilyArray {
-            array: value.to_array_ref(),
+        let crss = StringArray::from_iter_values(repeat_n(
+            value
+                .data_type()
+                .metadata()
+                .crs()
+                .crs_value()
+                .and_then(|v| match v {
+                    Value::String(s) => Some(s.as_str()),
+                    _ => None,
+                })
+                .unwrap_or(CRS84),
+            value.len(),
+        ));
+        Self {
+            array: Arc::new(StructArray::new(
+                FIELDS.clone(),
+                vec![value.to_array_ref(), Arc::new(crss) as ArrayRef],
+                Some(NullBuffer::new_valid(value.len())),
+            )),
             geometries: value,
         }
     }

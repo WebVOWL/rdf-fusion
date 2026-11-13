@@ -4,6 +4,7 @@ use futures::StreamExt;
 use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::store::Store;
 use rdf_fusion_common::{RdfFormat, Term};
+use rdf_fusion_encoding::typed_family::CRS84;
 use rdf_fusion_execution::results::QueryResultsFormat;
 use rdf_fusion_functions::{
     aggregates::{
@@ -101,8 +102,8 @@ async fn test_geo_aggregate_union() -> Result<(), Box<dyn Error>> {
     let result = String::from_utf8(result_buffer)?;
     assert_eq!(
         result,
-        "union\r\n\"MULTIPOLYGON(((0 4,0 0,10 0,10 10,4 4,0 4)),((14 14,14 10,18 10,18 14,14 14)))\"\r\n"
-            .to_string()
+        format!("union\r\n\"<{CRS84}> MULTIPOLYGON(((0 4,0 0,10 0,10 10,4 4,0 4)),((14 14,14 10,18 10,18 14,14 14)))\"\r\n"
+     ) .to_string()
     );
 
     Ok(())
