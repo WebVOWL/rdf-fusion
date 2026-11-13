@@ -114,7 +114,6 @@ ex:wkt_park ex:shape
   ^^geo:wktLiteral .
 "#;
 
-
 const MIXED_POINT_DATA: &str = r#"
 @prefix ex: <http://example.com/> .
 @prefix geo: <http://www.opengis.net/ont/geosparql#> .
@@ -137,7 +136,6 @@ PREFIX ex:   <http://example.com/>
 PREFIX geo:  <http://www.opengis.net/ont/geosparql#>
 PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 "#;
-
 
 async fn store_with_data(input: &'static str) -> Result<Store, Box<dyn Error>> {
     let store = Store::new_in_memory().await;
@@ -437,7 +435,6 @@ async fn test_get_x_from_kml_point() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_kml_point_within_kml_polygon() -> Result<(), Box<dyn Error>> {
     let store = store_with_data(KML_WITHIN_DATA).await?;
@@ -463,7 +460,6 @@ async fn test_kml_point_within_kml_polygon() -> Result<(), Box<dyn Error>> {
 
     Ok(())
 }
-
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_kml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
