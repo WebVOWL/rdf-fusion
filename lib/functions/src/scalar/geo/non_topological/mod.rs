@@ -60,7 +60,7 @@ fn get_downcast_to_binary_geo_family_arr(
         _ => None,
     }
 }
-/// Collect the geometries from the given [GeometryFamilyArray] into a [Vec] of [geoarrow::array::Geometry], returning [None] if any geometries are invalid.
+/// Collect the geometries from the given [GeometryFamilyArray] into an [Iterator] of [geoarrow::array::Geometry], returning [None] if any geometries are invalid.
 fn make_unary_arrow_geometry_args(
     downcast_arg: &GeometryFamilyArray,
 ) -> impl Iterator<Item = Option<ArrowGeometry<'_>>> {
@@ -69,7 +69,7 @@ fn make_unary_arrow_geometry_args(
         _ => None,
     })
 }
-/// Collect the geometries from the given [GeometryFamilyArray] into a [Vec] of [geo::Geometry], returning [None] if any geometries are empty or invalid.
+/// Collect the geometries from the given [GeometryFamilyArray] into an [Iterator] of [geo::Geometry], returning [None] if any geometries are empty or invalid.
 fn make_unary_geometry_args(
     downcast_arg: &GeometryFamilyArray,
 ) -> impl Iterator<Item = Option<Geometry>> {
@@ -78,7 +78,7 @@ fn make_unary_geometry_args(
         _ => None,
     })
 }
-/// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray) into a [Vec] of [geo::Geometry]-pairs, returning [None] if any geometries are empty or invalid.
+/// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray) into an [Iterator] of [geo::Geometry]-pairs, returning [None] if any geometries are empty or invalid.
 fn make_binary_geometry_args(
     downcast_args: &(GeometryFamilyArray, GeometryFamilyArray),
 ) -> impl Iterator<Item = Option<(Geometry, Geometry)>> {
