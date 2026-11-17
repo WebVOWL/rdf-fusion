@@ -9,7 +9,7 @@ use datafusion::logical_expr::ScalarUDF;
 use geo::Geometry;
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::GeoArrowArrayAccessor;
-use rdf_fusion_common::AResult;
+use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
@@ -161,19 +161,24 @@ impl ModularUDFTrait for Transform {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, StringArray);
     type Args<'a> = Option<(Geometry, &'a str, &'a str)>;
-    type Return = Option<Geometry>;
+    type Return = Option<DFResult<Geometry>>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        |args| {
-            args.and_then(|(g, crs_from, crs_to)| transform_crs(g, crs_from, crs_to).ok())
-        }
+        |args| args.map(|(g, crs_from, crs_to)| transform_crs(g, crs_from, crs_to))
     }
 
     fn results_to_tf(
         results: Vec<Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        results_to_geo_family_arr(results, tf_encoding)
+        // According to the specification, geof:transform must raise an error if a transformation is not (mathematically) possible
+        results_to_geo_family_arr(
+            results
+                .into_iter()
+                .map(|opt_res| opt_res.transpose())
+                .collect::<DFResult<_>>()?,
+            tf_encoding,
+        )
     }
 
     fn get_downcast_args(
