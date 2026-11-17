@@ -142,10 +142,9 @@ pub trait ModularUDFTrait:
                 // Execute the function on all sets of inputs
                 families
                     .as_ref()
-                    .map(Self::make_args)
-                    .map(|args| {
+                    .map(|fs| {
                         Self::results_to_tf(
-                            args.into_iter().map(&closure).collect(),
+                            Self::make_args(fs).map(&closure).collect(),
                             tf_encoding,
                         )
                     })
