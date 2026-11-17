@@ -1,28 +1,25 @@
-use crate::scalar::args::ScalarSparqlFunctionArgs;
 use crate::scalar::error::SparqlUDFCreationError;
-use crate::scalar::signature::SparqlUDFTypeSignatureBuilder;
-use datafusion::arrow::array::{Array, StringBuilder};
-use datafusion::arrow::buffer::{BooleanBuffer, NullBuffer};
-use datafusion::arrow::datatypes::DataType;
-use datafusion::common::exec_err;
-use datafusion::logical_expr::{
-    ColumnarValue, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature, Volatility,
-};
-use rdf_fusion_common::{AResult, DFResult};
+use crate::scalar::extension_helpers::modular::{ModularScalarUDF, ModularUDFTrait};
+use crate::scalar::geo::non_topological::non_topological::NonTopological;
+use crate::scalar::geo::non_topological::results_to_geo_family_arr;
+use crate::scalar::geo::projections::transform_crs;
+use datafusion::arrow::array::{Array, StringArray};
+
+use datafusion::logical_expr::ScalarUDF;
+use geo::Geometry;
+use geo_traits::to_geo::ToGeoGeometry;
+use geoarrow::array::GeoArrowArrayAccessor;
+use rdf_fusion_common::AResult;
+use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::typed_family::{
-    CRS84, CrsCache, DowncastTypedFamilyArray, FamilyArray, GeometryFamily,
-    GeometryFamilyArray, TypedFamily, TypedFamilyChild,
+    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    TypedFamily, TypedFamilyArray, TypedFamilyEncodingRef,
 };
-use rdf_fusion_encoding::{
-    DowncastEncodingArgs, EncodingArray, EncodingName, RdfFusionEncodings, TermEncoding,
-    detect_encoding_from_types,
-};
-use std::fmt::{Debug, Formatter};
+use std::fmt::{Debug, Display, Formatter};
 
-pub const GEOF_TRANSFORM: &str =
-    "http://www.opengis.net/def/function/geosparql/transform";
-const XSD_ANY_URI: &str = "http://www.w3.org/2001/XMLSchema#anyURI";
+use std::sync::Arc;
 
+/*
 pub fn transform_udf(
     encodings: RdfFusionEncodings,
 ) -> Result<ScalarUDF, SparqlUDFCreationError> {
@@ -150,6 +147,74 @@ impl ScalarUDFImpl for TransformSparqlUDF {
         Ok(ColumnarValue::Array(result))
     }
 }
+*/
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Transform {}
+
+impl Display for Transform {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&NonTopological::Transform.to_string())
+    }
+}
+
+impl ModularUDFTrait for Transform {
+    const ARITY: usize = 2;
+    type DowncastArgs = (GeometryFamilyArray, StringArray);
+    type Args<'a> = (Geometry, &'a str, &'a str);
+    type Return = Option<Geometry>;
+
+    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+        |(g, crs_from, crs_to)| transform_crs(g, crs_from, crs_to).ok()
+    }
+
+    fn results_to_tf(
+        results: Vec<Self::Return>,
+        tf_encoding: &TypedFamilyEncodingRef,
+    ) -> AResult<TypedFamilyArray> {
+        results_to_geo_family_arr(results, tf_encoding)
+    }
+
+    fn get_downcast_args(
+        downcasts: Vec<DowncastTypedFamilyArray>,
+    ) -> Option<Self::DowncastArgs> {
+        match (&downcasts[0], &downcasts[1]) {
+            (
+                DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, lhs_array),
+                DowncastTypedFamilyArray::Iri(iris),
+            ) => Some((
+                GeometryFamilyArray::from_array_unchecked(Arc::clone(lhs_array)),
+                iris.inner().clone(),
+            )),
+            _ => None,
+        }
+    }
+
+    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+        let (geo_family, iris) = downcast_args;
+        let geos = geo_family.geometries();
+        (0..iris.len())
+            .map(|i| {
+                if geo_family.is_valid(i) && iris.is_valid(i) {
+                    geos.value(i)
+                        .ok()
+                        .and_then(|g| g.try_to_geometry())
+                        .map(|g| (g, geo_family.crs(i), iris.value(i)))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+}
+
+pub fn transform_udf(
+    encodings: RdfFusionEncodings,
+) -> Result<ScalarUDF, SparqlUDFCreationError> {
+    Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
+        encodings,
+        Transform {},
+    )))
+}
 
 #[cfg(test)]
 mod tests {
@@ -158,12 +223,16 @@ mod tests {
         create_default_encodings, evaluate_binary_function_for_test,
     };
     use datafusion::arrow::array::{ArrayRef, StringArray};
+    use rdf_fusion_encoding::EncodingArray;
     use rdf_fusion_encoding::plain_term::PlainTermArray;
     use rdf_fusion_encoding::typed_family::{
-        GEO_WKT_LITERAL, TypedFamilyArray, TypedFamilyEncodingRef,
+        CRS84, GEO_WKT_LITERAL, TypedFamilyArray, TypedFamilyEncodingRef,
     };
     use std::sync::Arc;
 
+    pub const GEOF_TRANSFORM: &str =
+        "http://www.opengis.net/def/function/geosparql/transform";
+    const XSD_ANY_URI: &str = "http://www.w3.org/2001/XMLSchema#anyURI";
     const EPSG_4326: &str = "http://www.opengis.net/def/crs/EPSG/0/4326";
     const EPSG_25832: &str = "http://www.opengis.net/def/crs/EPSG/0/25832";
 
