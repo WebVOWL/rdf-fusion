@@ -29,13 +29,15 @@ impl Display for GeometryN {
 impl ModularUDFTrait for GeometryN {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, NumericFamilyArray);
-    type Args<'a> = (Geometry, usize);
+    type Args<'a> = Option<(Geometry, usize)>;
     type Return = Option<Geometry>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        |(g, n)| match g {
-            Geometry::GeometryCollection(g) => g.into_iter().nth(n),
-            _ => None,
+        |args| {
+            args.and_then(|(g, n)| match g {
+                Geometry::GeometryCollection(g) => g.into_iter().nth(n),
+                _ => None,
+            })
         }
     }
 
@@ -54,25 +56,23 @@ impl ModularUDFTrait for GeometryN {
         }
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs) = downcast_args;
-        lhs.geometries()
-            .iter()
-            .zip(0..rhs.len())
-            .map(|p| match p {
-                (Some(Ok(g)), u) => g.try_to_geometry().and_then(|g| {
-                    rhs.get_numeric_opt(u).and_then(|n| {
-                        Some(match n {
-                            // Indices may be given as i32 or i64
-                            Numeric::Int(i) => (g, Integer::from(i).as_i64().as_usize()),
-                            Numeric::Integer(i) => (g, i.as_i64().as_usize()),
-                            _ => None?,
-                        })
+        lhs.geometries().iter().zip(0..rhs.len()).map(|p| match p {
+            (Some(Ok(g)), u) => g.try_to_geometry().and_then(|g| {
+                rhs.get_numeric_opt(u).and_then(|n| {
+                    Some(match n {
+                        // Indices may be given as i32 or i64
+                        Numeric::Int(i) => (g, Integer::from(i).as_i64().as_usize()),
+                        Numeric::Integer(i) => (g, i.as_i64().as_usize()),
+                        _ => None?,
                     })
-                }),
-                _ => None,
-            })
-            .collect::<Option<Vec<Self::Args<'_>>>>()
+                })
+            }),
+            _ => None,
+        })
     }
 
     fn results_to_tf(

@@ -45,18 +45,16 @@ impl ModularUDFTrait for GetSrid {
         get_downcast_to_geo_family_arr(downcasts)
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
-        Some(
-            (0..downcast_args.geometries().len())
-                .map(|i| {
-                    if downcast_args.is_valid(i) {
-                        Some(downcast_args.crs(i))
-                    } else {
-                        None
-                    }
-                })
-                .collect(),
-        )
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
+        (0..downcast_args.geometries().len()).map(|i| {
+            if downcast_args.is_valid(i) {
+                Some(downcast_args.crs(i))
+            } else {
+                None
+            }
+        })
     }
 }
 

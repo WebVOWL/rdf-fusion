@@ -29,11 +29,11 @@ impl Display for MetricDistance {
 impl ModularUDFTrait for MetricDistance {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray);
-    type Args<'a> = (Geometry, Geometry);
-    type Return = f64;
+    type Args<'a> = Option<(Geometry, Geometry)>;
+    type Return = Option<f64>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        |(a, b)| Euclidean.distance(&a, &b)
+        |args| args.map(|(a, b)| Euclidean.distance(&a, &b))
     }
 
     fn get_downcast_args(
@@ -42,7 +42,9 @@ impl ModularUDFTrait for MetricDistance {
         get_downcast_to_binary_geo_family_arr(downcasts)
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
         make_binary_geometry_args(downcast_args)
     }
 

@@ -28,11 +28,11 @@ impl Display for MetricBuffer {
 impl ModularUDFTrait for MetricBuffer {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, NumericFamilyArray);
-    type Args<'a> = (Geometry, f64);
+    type Args<'a> = Option<(Geometry, f64)>;
     type Return = Option<Geometry>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        |(g, d)| g.buffer(d).try_to_geometry()
+        |args| args.and_then(|(g, d)| g.buffer(d).try_to_geometry())
     }
 
     fn get_downcast_args(
@@ -50,24 +50,22 @@ impl ModularUDFTrait for MetricBuffer {
         }
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs) = downcast_args;
-        lhs.geometries()
-            .iter()
-            .zip(0..rhs.len())
-            .map(|p| match p {
-                (Some(Ok(g)), u) => g.try_to_geometry().and_then(|g| {
-                    rhs.get_numeric_opt(u).and_then(|n| {
-                        Some(match n {
-                            Numeric::Float(f) => (g, f.into()),
-                            Numeric::Double(d) => (g, d.into()),
-                            _ => None?,
-                        })
+        lhs.geometries().iter().zip(0..rhs.len()).map(|p| match p {
+            (Some(Ok(g)), u) => g.try_to_geometry().and_then(|g| {
+                rhs.get_numeric_opt(u).and_then(|n| {
+                    Some(match n {
+                        Numeric::Float(f) => (g, f.into()),
+                        Numeric::Double(d) => (g, d.into()),
+                        _ => None?,
                     })
-                }),
-                _ => None,
-            })
-            .collect::<Option<Vec<Self::Args<'_>>>>()
+                })
+            }),
+            _ => None,
+        })
     }
 
     fn results_to_tf(

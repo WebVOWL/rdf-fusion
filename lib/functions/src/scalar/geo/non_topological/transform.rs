@@ -160,11 +160,13 @@ impl Display for Transform {
 impl ModularUDFTrait for Transform {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, StringArray);
-    type Args<'a> = (Geometry, &'a str, &'a str);
+    type Args<'a> = Option<(Geometry, &'a str, &'a str)>;
     type Return = Option<Geometry>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        |(g, crs_from, crs_to)| transform_crs(g, crs_from, crs_to).ok()
+        |args| {
+            args.and_then(|(g, crs_from, crs_to)| transform_crs(g, crs_from, crs_to).ok())
+        }
     }
 
     fn results_to_tf(
@@ -189,21 +191,21 @@ impl ModularUDFTrait for Transform {
         }
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
         let (geo_family, iris) = downcast_args;
         let geos = geo_family.geometries();
-        (0..iris.len())
-            .map(|i| {
-                if geo_family.is_valid(i) && iris.is_valid(i) {
-                    geos.value(i)
-                        .ok()
-                        .and_then(|g| g.try_to_geometry())
-                        .map(|g| (g, geo_family.crs(i), iris.value(i)))
-                } else {
-                    None
-                }
-            })
-            .collect()
+        (0..iris.len()).map(|i| {
+            if geo_family.is_valid(i) && iris.is_valid(i) {
+                geos.value(i)
+                    .ok()
+                    .and_then(|g| g.try_to_geometry())
+                    .map(|g| (g, geo_family.crs(i), iris.value(i)))
+            } else {
+                None
+            }
+        })
     }
 }
 

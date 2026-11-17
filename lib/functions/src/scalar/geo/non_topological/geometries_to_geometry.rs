@@ -35,49 +35,51 @@ impl Display for GeometriesToGeometry {
 impl ModularUDFTrait for GeometriesToGeometry {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray);
-    type Args<'a> = (Geometry, Geometry);
+    type Args<'a> = Option<(Geometry, Geometry)>;
     type Return = Option<Geometry>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
         use Geometry::MultiPolygon as MP;
         use Geometry::Polygon as P;
-        match self {
-            Self::Difference => |gs| {
-                (match gs {
-                    (P(a), P(b)) => a.difference(&b),
-                    (P(a), MP(b)) | (MP(b), P(a)) => a.difference(&b),
-                    (MP(a), MP(b)) => a.difference(&b),
-                    _ => None?,
-                })
-                .try_to_geometry()
-            },
-            Self::Intersection => |gs| {
-                (match gs {
-                    (P(a), P(b)) => a.intersection(&b),
-                    (P(a), MP(b)) | (MP(b), P(a)) => a.intersection(&b),
-                    (MP(a), MP(b)) => a.intersection(&b),
-                    _ => None?,
-                })
-                .try_to_geometry()
-            },
-            Self::SymDifference => |gs| {
-                (match gs {
-                    (P(a), P(b)) => a.xor(&b),
-                    (P(a), MP(b)) | (MP(b), P(a)) => a.xor(&b),
-                    (MP(a), MP(b)) => a.xor(&b),
-                    _ => None?,
-                })
-                .try_to_geometry()
-            },
-            Self::Union => |gs| {
-                (match gs {
-                    (P(a), P(b)) => a.union(&b),
-                    (P(a), MP(b)) | (MP(b), P(a)) => a.union(&b),
-                    (MP(a), MP(b)) => a.union(&b),
-                    _ => None?,
-                })
-                .try_to_geometry()
-            },
+        |args| {
+            args.and_then(match self {
+                Self::Difference => |gs| {
+                    (match gs {
+                        (P(a), P(b)) => a.difference(&b),
+                        (P(a), MP(b)) | (MP(b), P(a)) => a.difference(&b),
+                        (MP(a), MP(b)) => a.difference(&b),
+                        _ => None?,
+                    })
+                    .try_to_geometry()
+                },
+                Self::Intersection => |gs| {
+                    (match gs {
+                        (P(a), P(b)) => a.intersection(&b),
+                        (P(a), MP(b)) | (MP(b), P(a)) => a.intersection(&b),
+                        (MP(a), MP(b)) => a.intersection(&b),
+                        _ => None?,
+                    })
+                    .try_to_geometry()
+                },
+                Self::SymDifference => |gs| {
+                    (match gs {
+                        (P(a), P(b)) => a.xor(&b),
+                        (P(a), MP(b)) | (MP(b), P(a)) => a.xor(&b),
+                        (MP(a), MP(b)) => a.xor(&b),
+                        _ => None?,
+                    })
+                    .try_to_geometry()
+                },
+                Self::Union => |gs| {
+                    (match gs {
+                        (P(a), P(b)) => a.union(&b),
+                        (P(a), MP(b)) | (MP(b), P(a)) => a.union(&b),
+                        (MP(a), MP(b)) => a.union(&b),
+                        _ => None?,
+                    })
+                    .try_to_geometry()
+                },
+            })
         }
     }
 
@@ -87,7 +89,9 @@ impl ModularUDFTrait for GeometriesToGeometry {
         get_downcast_to_binary_geo_family_arr(downcasts)
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
         make_binary_geometry_args(downcast_args)
     }
 

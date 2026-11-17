@@ -37,26 +37,30 @@ impl Display for GeometryToBoolean {
 impl ModularUDFTrait for GeometryToBoolean {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
-    type Args<'a> = ArrowGeometry<'a>;
+    type Args<'a> = Option<ArrowGeometry<'a>>;
     type Return = Option<bool>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        match self {
-            Self::Is3D => |g: ArrowGeometry| {
-                Some(match g.dim() {
-                    Dimensions::Xy | Dimensions::Xym => false,
-                    Dimensions::Xyz | Dimensions::Xyzm => true,
-                    Dimensions::Unknown(n) => n > 2,
-                })
-            },
-            Self::IsEmpty => |g: ArrowGeometry| g.try_to_geometry().map(|g| g.is_empty()),
-            Self::IsMeasured => |g: ArrowGeometry| {
-                Some(matches!(g.dim(), Dimensions::Xym | Dimensions::Xyzm))
-            },
-            Self::IsSimple => |g: ArrowGeometry| {
-                g.try_to_geometry()
-                    .map(|g| !has_interiors(&g) && !self_intersects(&g))
-            },
+        |args| {
+            args.and_then(match self {
+                Self::Is3D => |g: ArrowGeometry| {
+                    Some(match g.dim() {
+                        Dimensions::Xy | Dimensions::Xym => false,
+                        Dimensions::Xyz | Dimensions::Xyzm => true,
+                        Dimensions::Unknown(n) => n > 2,
+                    })
+                },
+                Self::IsEmpty => {
+                    |g: ArrowGeometry| g.try_to_geometry().map(|g| g.is_empty())
+                }
+                Self::IsMeasured => |g: ArrowGeometry| {
+                    Some(matches!(g.dim(), Dimensions::Xym | Dimensions::Xyzm))
+                },
+                Self::IsSimple => |g: ArrowGeometry| {
+                    g.try_to_geometry()
+                        .map(|g| !has_interiors(&g) && !self_intersects(&g))
+                },
+            })
         }
     }
 
@@ -73,7 +77,9 @@ impl ModularUDFTrait for GeometryToBoolean {
         get_downcast_to_geo_family_arr(downcasts)
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
         make_unary_arrow_geometry_args(downcast_args)
     }
 }

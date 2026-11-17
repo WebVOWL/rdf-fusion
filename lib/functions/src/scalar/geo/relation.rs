@@ -227,11 +227,11 @@ impl Display for RelateOp {
 impl ModularUDFTrait for RelateOp {
     const ARITY: usize = 3;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray, StringFamilyArray);
-    type Args<'a> = (Geometry, Geometry, &'a str);
+    type Args<'a> = Option<(Geometry, Geometry, &'a str)>;
     type Return = Option<bool>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        |(lhs, rhs, spec)| lhs.relate(&rhs).matches(spec).ok()
+        |args| args.and_then(|(lhs, rhs, spec)| lhs.relate(&rhs).matches(spec).ok())
     }
 
     fn get_downcast_args(
@@ -251,7 +251,9 @@ impl ModularUDFTrait for RelateOp {
         }
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs, spec_array) = downcast_args;
         lhs.geometries()
             .iter()
@@ -262,7 +264,6 @@ impl ModularUDFTrait for RelateOp {
                 }
                 _ => None,
             })
-            .collect()
     }
 
     fn results_to_tf(

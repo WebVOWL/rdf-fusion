@@ -63,31 +63,25 @@ fn get_downcast_to_binary_geo_family_arr(
 /// Collect the geometries from the given [GeometryFamilyArray] into a [Vec] of [geoarrow::array::Geometry], returning [None] if any geometries are invalid.
 fn make_unary_arrow_geometry_args(
     downcast_arg: &GeometryFamilyArray,
-) -> Option<Vec<ArrowGeometry<'_>>> {
-    downcast_arg
-        .geometries()
-        .iter()
-        .map(|x| match x {
-            Some(Ok(x)) => Some(x),
-            _ => None,
-        })
-        .collect::<Option<Vec<ArrowGeometry>>>()
+) -> impl Iterator<Item = Option<ArrowGeometry<'_>>> {
+    downcast_arg.geometries().iter().map(|x| match x {
+        Some(Ok(x)) => Some(x),
+        _ => None,
+    })
 }
 /// Collect the geometries from the given [GeometryFamilyArray] into a [Vec] of [geo::Geometry], returning [None] if any geometries are empty or invalid.
-fn make_unary_geometry_args(downcast_arg: &GeometryFamilyArray) -> Option<Vec<Geometry>> {
-    downcast_arg
-        .geometries()
-        .iter()
-        .map(|x| match x {
-            Some(Ok(x)) => x.try_to_geometry(),
-            _ => None,
-        })
-        .collect::<Option<Vec<Geometry>>>()
+fn make_unary_geometry_args(
+    downcast_arg: &GeometryFamilyArray,
+) -> impl Iterator<Item = Option<Geometry>> {
+    downcast_arg.geometries().iter().map(|x| match x {
+        Some(Ok(x)) => x.try_to_geometry(),
+        _ => None,
+    })
 }
 /// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray) into a [Vec] of [geo::Geometry]-pairs, returning [None] if any geometries are empty or invalid.
 fn make_binary_geometry_args(
     downcast_args: &(GeometryFamilyArray, GeometryFamilyArray),
-) -> Option<Vec<(Geometry, Geometry)>> {
+) -> impl Iterator<Item = Option<(Geometry, Geometry)>> {
     let (lhs, rhs) = downcast_args;
     lhs.geometries()
         .iter()
@@ -98,7 +92,6 @@ fn make_binary_geometry_args(
                 .and_then(|x| y.try_to_geometry().map(|y| (x, y))),
             _ => None,
         })
-        .collect::<Option<Vec<(Geometry, Geometry)>>>()
 }
 
 fn results_to_geo_family_arr(

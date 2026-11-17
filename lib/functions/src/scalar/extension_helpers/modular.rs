@@ -98,8 +98,10 @@ pub trait ModularUDFTrait:
         downcasts: Vec<DowncastTypedFamilyArray>,
     ) -> Option<Self::DowncastArgs>;
 
-    /// Turns the given [DowncastArgs](Self::DowncastArgs) into a [Vec] of valid inputs for the closure.
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>>;
+    /// Turns the given [DowncastArgs](Self::DowncastArgs) into an [Iterator] of valid inputs for the closure.
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>>;
 
     /// Given an iterator of results from the closure, create a TypedFamilyArray to hold them.
     fn results_to_tf(
@@ -140,7 +142,7 @@ pub trait ModularUDFTrait:
                 // Execute the function on all sets of inputs
                 families
                     .as_ref()
-                    .and_then(Self::make_args)
+                    .map(Self::make_args)
                     .map(|args| {
                         Self::results_to_tf(
                             args.into_iter().map(&closure).collect(),
