@@ -60,6 +60,8 @@ impl ModularUDFTrait for MetricBuffer {
             (Some(Ok(g)), u) => g.try_to_geometry().and_then(|g| {
                 rhs.get_numeric_opt(u).and_then(|n| {
                     Some(match n {
+                        Numeric::Int(i) => (g, Into::<i32>::into(i) as f64),
+                        Numeric::Integer(i) => (g, Into::<i64>::into(i) as f64),
                         Numeric::Float(f) => (g, f.into()),
                         Numeric::Double(d) => (g, d.into()),
                         _ => None?,
@@ -137,6 +139,8 @@ impl ModularUDFTrait for Buffer {
                 (Some(Ok(g)), u, Some(uom)) => g.try_to_geometry().and_then(|g| {
                     rhs.get_numeric_opt(u).and_then(|n| {
                         Some(match n {
+                            Numeric::Int(i) => (g, Into::<i32>::into(i) as f64, uom),
+                            Numeric::Integer(i) => (g, Into::<i64>::into(i) as f64, uom),
                             Numeric::Float(f) => (g, f.into(), uom),
                             Numeric::Double(d) => (g, d.into(), uom),
                             _ => None?,
