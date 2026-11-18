@@ -12,7 +12,7 @@ use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult, Numeric};
 use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, GeometryFamilyArray, StringFamilyArray,
+    DowncastTypedFamilyArray, FamilyArray, GeometryFamilyArray, IriFamilyArray,
     TypedFamily, TypedFamilyArray, TypedFamilyEncodingRef,
 };
 use rdf_fusion_encoding::typed_family::{GeometryFamily, NumericFamilyArray};
@@ -95,7 +95,7 @@ impl Display for Buffer {
 
 impl ModularUDFTrait for Buffer {
     const ARITY: usize = 3;
-    type DowncastArgs = (GeometryFamilyArray, NumericFamilyArray, StringFamilyArray);
+    type DowncastArgs = (GeometryFamilyArray, NumericFamilyArray, IriFamilyArray);
     type Args<'a> = Option<(Geometry, f64, &'a str)>;
     type Return = DFResult<Option<Geometry>>;
 
@@ -118,7 +118,7 @@ impl ModularUDFTrait for Buffer {
             (
                 DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, lhs_array),
                 DowncastTypedFamilyArray::Numeric(rhs_array),
-                DowncastTypedFamilyArray::String(uom_array),
+                DowncastTypedFamilyArray::Iri(uom_array),
             ) => Some((
                 GeometryFamilyArray::from_array_unchecked(Arc::clone(lhs_array)),
                 rhs_array.clone(),
@@ -132,23 +132,20 @@ impl ModularUDFTrait for Buffer {
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs, uom) = downcast_args;
-        izip!(
-            lhs.geometries().iter(),
-            0..rhs.len(),
-            uom.value_array().iter()
-        )
-        .map(|t| match t {
-            (Some(Ok(g)), u, Some(uom)) => g.try_to_geometry().and_then(|g| {
-                rhs.get_numeric_opt(u).and_then(|n| {
-                    Some(match n {
-                        Numeric::Float(f) => (g, f.into(), uom),
-                        Numeric::Double(d) => (g, d.into(), uom),
-                        _ => None?,
+        izip!(lhs.geometries().iter(), 0..rhs.len(), uom.inner().iter()).map(
+            |t| match t {
+                (Some(Ok(g)), u, Some(uom)) => g.try_to_geometry().and_then(|g| {
+                    rhs.get_numeric_opt(u).and_then(|n| {
+                        Some(match n {
+                            Numeric::Float(f) => (g, f.into(), uom),
+                            Numeric::Double(d) => (g, d.into(), uom),
+                            _ => None?,
+                        })
                     })
-                })
-            }),
-            _ => None,
-        })
+                }),
+                _ => None,
+            },
+        )
     }
 
     fn results_to_tf(

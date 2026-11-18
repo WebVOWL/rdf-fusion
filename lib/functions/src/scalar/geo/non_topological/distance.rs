@@ -9,7 +9,7 @@ use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily, TypedFamilyArray, TypedFamilyEncodingRef,
 };
-use rdf_fusion_encoding::typed_family::{NumericFamilyArray, StringFamilyArray};
+use rdf_fusion_encoding::typed_family::{IriFamilyArray, NumericFamilyArray};
 
 use crate::scalar::extension_helpers::modular::ModularScalarUDF;
 use crate::scalar::geo::non_topological::{
@@ -79,7 +79,7 @@ impl Display for Distance {
 
 impl ModularUDFTrait for Distance {
     const ARITY: usize = 3;
-    type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray, StringFamilyArray);
+    type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray, IriFamilyArray);
     type Args<'a> = Option<(Geometry, Geometry, &'a str)>;
     type Return = Option<DFResult<f64>>;
 
@@ -94,7 +94,7 @@ impl ModularUDFTrait for Distance {
             (
                 DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, lhs_array),
                 DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, rhs_array),
-                DowncastTypedFamilyArray::String(uom_array),
+                DowncastTypedFamilyArray::Iri(uom_array),
             ) => Some((
                 GeometryFamilyArray::from_array_unchecked(Arc::clone(lhs_array)),
                 GeometryFamilyArray::from_array_unchecked(Arc::clone(rhs_array)),
@@ -111,7 +111,7 @@ impl ModularUDFTrait for Distance {
         izip!(
             lhs.geometries().iter(),
             rhs.geometries().iter(),
-            uom.value_array().iter()
+            uom.inner().iter()
         )
         .map(|t| match t {
             (Some(Ok(x)), Some(Ok(y)), Some(uom)) => x

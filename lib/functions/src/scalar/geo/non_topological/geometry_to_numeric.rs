@@ -15,7 +15,7 @@ use geoarrow::array::{GeoArrowArrayAccessor, Geometry as ArrowGeometry};
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
-    NumericFamilyArray, StringFamilyArray, TypedFamily, TypedFamilyArray,
+    IriFamilyArray, NumericFamilyArray, TypedFamily, TypedFamilyArray,
     TypedFamilyEncodingRef,
 };
 use std::fmt::{Debug, Display, Formatter};
@@ -232,7 +232,7 @@ impl Display for GeometryAndUnitToFloat {
 
 impl ModularUDFTrait for GeometryAndUnitToFloat {
     const ARITY: usize = 2;
-    type DowncastArgs = (GeometryFamilyArray, StringFamilyArray);
+    type DowncastArgs = (GeometryFamilyArray, IriFamilyArray);
     type Args<'a> = Option<(Geometry, &'a str)>;
     type Return = Option<DFResult<f64>>;
 
@@ -266,7 +266,7 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
         match (&downcasts[0], &downcasts[1]) {
             (
                 DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, geo_array),
-                DowncastTypedFamilyArray::String(uom_array),
+                DowncastTypedFamilyArray::Iri(uom_array),
             ) => Some((
                 GeometryFamilyArray::from_array_unchecked(Arc::clone(geo_array)),
                 uom_array.clone(),
@@ -281,7 +281,7 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
         let (geo, uom) = downcast_args;
         geo.geometries()
             .iter()
-            .zip(uom.value_array().iter())
+            .zip(uom.inner().iter())
             .map(|p| match p {
                 (Some(Ok(g)), Some(u)) => g.try_to_geometry().map(|g| (g, u)),
                 _ => None,
