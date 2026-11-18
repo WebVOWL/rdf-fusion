@@ -1253,3 +1253,41 @@ async fn test_mixed_wkt_geojson_and_kml_points() -> Result<(), Box<dyn Error>> {
 
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geometry_type_is_parsed_from_the_literal() -> Result<(), Box<dyn Error>> {
+    // GeoArrow stores the collection as a point, and cannot convert an empty point.
+    let store = store_with(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:collection ex:shape "GEOMETRYCOLLECTION (POINT (1 2))"^^geo:wktLiteral .
+        ex:empty ex:shape "POINT EMPTY"^^geo:wktLiteral ."#,
+    )
+    .await?;
+    let context = store.context();
+    context
+        .functions()
+        .register_udf(Arc::new(geo_geometry_type_udf(context.encodings().clone())))?;
+
+    let rows = select(
+        &store,
+        "SELECT ?shape ?type WHERE {
+            ?s ex:shape ?shape .
+            BIND(geof:geometryType(?shape) AS ?type)
+        }
+        ORDER BY ?s",
+        &["shape", "type"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        literal_value(&rows[0][1], xsd::ANY_URI.as_str()),
+        "http://www.opengis.net/ont/sf#GeometryCollection"
+    );
+    assert_eq!(
+        literal_value(&rows[1][1], xsd::ANY_URI.as_str()),
+        "http://www.opengis.net/ont/sf#Point"
+    );
+    Ok(())
+}
