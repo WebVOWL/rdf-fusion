@@ -4,6 +4,7 @@ use crate::scalar::geo::non_topological::{
     dimensions, get_downcast_to_geo_family_arr, get_raw, make_unary_arrow_geometry_args,
     perimeter,
 };
+use crate::scalar::geo::uom::{meters_to_uom, square_meters_to_uom};
 use geo::{Area, Euclidean, Extremes, Geometry, Length};
 use geo_traits::to_geo::ToGeoGeometry;
 use geo_traits::{
@@ -11,7 +12,7 @@ use geo_traits::{
     MultiPointTrait, MultiPolygonTrait,
 };
 use geoarrow::array::{GeoArrowArrayAccessor, Geometry as ArrowGeometry};
-use rdf_fusion_common::AResult;
+use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
     NumericFamilyArray, StringFamilyArray, TypedFamily, TypedFamilyArray,
@@ -233,19 +234,28 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, StringFamilyArray);
     type Args<'a> = Option<(Geometry, &'a str)>;
-    type Return = Option<f64>;
+    type Return = Option<DFResult<f64>>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
         |args| {
             args.map(match self {
-                Self::Area => |(g, _u): (Geometry, &str)| g.unsigned_area(),
-                Self::Length => |(g, _u): (Geometry, &str)| match g {
-                    Geometry::Line(g) => Euclidean.length(&g),
-                    Geometry::LineString(g) => Euclidean.length(&g),
-                    Geometry::MultiLineString(g) => Euclidean.length(&g),
-                    _ => 0.0,
+                Self::Area => |(g, uom): (Geometry, &str)| {
+                    square_meters_to_uom(g.unsigned_area(), uom)
                 },
-                Self::Perimeter => |(g, _u): (Geometry, &str)| perimeter(&g),
+                Self::Length => |(g, uom): (Geometry, &str)| {
+                    meters_to_uom(
+                        match g {
+                            Geometry::Line(g) => Euclidean.length(&g),
+                            Geometry::LineString(g) => Euclidean.length(&g),
+                            Geometry::MultiLineString(g) => Euclidean.length(&g),
+                            _ => 0.0,
+                        },
+                        uom,
+                    )
+                },
+                Self::Perimeter => {
+                    |(g, uom): (Geometry, &str)| meters_to_uom(perimeter(&g), uom)
+                }
             })
         }
     }
@@ -282,7 +292,11 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
         results: Vec<Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        tf_encoding
-            .create_array_from_family(NumericFamilyArray::new_doubles(results.into()))
+        tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
+            results
+                .into_iter()
+                .map(|opt_res| opt_res.transpose())
+                .collect::<DFResult<_>>()?,
+        ))
     }
 }

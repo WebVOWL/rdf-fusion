@@ -1,4 +1,5 @@
 pub mod projections;
+pub mod uom;
 #[macro_use]
 pub mod relation;
 pub mod coordinate;

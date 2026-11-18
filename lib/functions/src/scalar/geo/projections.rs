@@ -9,13 +9,6 @@ use proj::Transform;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::GeometryFamilyArray;
 use std::sync::Arc;
-/*
-use uom::si::area::Area;
-use uom::si::length::Length;
-
-pub fn transform_uom(value: f64, unit_from: &str, unit_to: &str) -> f64 {
-    let l = Length::new::<>()
-} */
 
 pub fn iri_to_proj(iri: &str) -> DFResult<&str> {
     Ok(match iri {
