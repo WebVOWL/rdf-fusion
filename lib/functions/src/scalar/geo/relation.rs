@@ -10,6 +10,7 @@ use datafusion::logical_expr::{
 use geo::{CoordNum, GeoFloat, Geometry, Relate};
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::{GeoArrowArray, GeoArrowArrayAccessor};
+use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     BooleanFamilyArray, DowncastTypedFamilyArray, FamilyArray, GeometryFamily,
@@ -255,15 +256,17 @@ impl ModularUDFTrait for RelateOp {
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs, spec_array) = downcast_args;
-        lhs.geometries()
-            .iter()
-            .zip(rhs.geometries().iter().zip(spec_array.value_array().iter()))
-            .map(|t| match t {
-                (Some(Ok(a)), (Some(Ok(b)), Some(spec))) => {
-                    Some((a.try_to_geometry()?, b.try_to_geometry()?, spec))
-                }
-                _ => None,
-            })
+        izip!(
+            lhs.geometries().iter(),
+            rhs.geometries().iter(),
+            spec_array.value_array().iter()
+        )
+        .map(|t| match t {
+            (Some(Ok(a)), Some(Ok(b)), Some(spec)) => {
+                Some((a.try_to_geometry()?, b.try_to_geometry()?, spec))
+            }
+            _ => None,
+        })
     }
 
     fn results_to_tf(

@@ -2,6 +2,7 @@ use datafusion::logical_expr::ScalarUDF;
 use geo::{Distance as GeoDistance, Euclidean, Geometry};
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::GeoArrowArrayAccessor;
+use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::typed_family::{
@@ -77,7 +78,7 @@ impl Display for Distance {
 }
 
 impl ModularUDFTrait for Distance {
-    const ARITY: usize = 2;
+    const ARITY: usize = 3;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray, StringFamilyArray);
     type Args<'a> = Option<(Geometry, Geometry, &'a str)>;
     type Return = Option<DFResult<f64>>;
@@ -107,16 +108,17 @@ impl ModularUDFTrait for Distance {
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs, uom) = downcast_args;
-        lhs.geometries()
-            .iter()
-            .zip(rhs.geometries().iter())
-            .zip(uom.value_array().iter())
-            .map(|(p, uom)| match (p, uom) {
-                ((Some(Ok(x)), Some(Ok(y))), Some(uom)) => x
-                    .try_to_geometry()
-                    .and_then(|x| y.try_to_geometry().map(|y| (x, y, uom))),
-                _ => None,
-            })
+        izip!(
+            lhs.geometries().iter(),
+            rhs.geometries().iter(),
+            uom.value_array().iter()
+        )
+        .map(|t| match t {
+            (Some(Ok(x)), Some(Ok(y)), Some(uom)) => x
+                .try_to_geometry()
+                .and_then(|x| y.try_to_geometry().map(|y| (x, y, uom))),
+            _ => None,
+        })
     }
 
     fn results_to_tf(

@@ -8,6 +8,7 @@ use datafusion::logical_expr::ScalarUDF;
 use geo::{Buffer as GeoBuffer, Geometry};
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::GeoArrowArrayAccessor;
+use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult, Numeric};
 use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::typed_family::{
@@ -131,22 +132,23 @@ impl ModularUDFTrait for Buffer {
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs, uom) = downcast_args;
-        lhs.geometries()
-            .iter()
-            .zip(0..rhs.len())
-            .zip(uom.value_array().iter())
-            .map(|(p, uom)| match (p, uom) {
-                ((Some(Ok(g)), u), Some(uom)) => g.try_to_geometry().and_then(|g| {
-                    rhs.get_numeric_opt(u).and_then(|n| {
-                        Some(match n {
-                            Numeric::Float(f) => (g, f.into(), uom),
-                            Numeric::Double(d) => (g, d.into(), uom),
-                            _ => None?,
-                        })
+        izip!(
+            lhs.geometries().iter(),
+            0..rhs.len(),
+            uom.value_array().iter()
+        )
+        .map(|t| match t {
+            (Some(Ok(g)), u, Some(uom)) => g.try_to_geometry().and_then(|g| {
+                rhs.get_numeric_opt(u).and_then(|n| {
+                    Some(match n {
+                        Numeric::Float(f) => (g, f.into(), uom),
+                        Numeric::Double(d) => (g, d.into(), uom),
+                        _ => None?,
                     })
-                }),
-                _ => None,
-            })
+                })
+            }),
+            _ => None,
+        })
     }
 
     fn results_to_tf(
