@@ -12,9 +12,8 @@ use rdf_fusion_encoding::typed_family::{
 use rdf_fusion_encoding::typed_family::{IriFamilyArray, NumericFamilyArray};
 
 use crate::scalar::extension_helpers::modular::ModularScalarUDF;
-use crate::scalar::geo::non_topological::{
-    get_downcast_to_binary_geo_family_arr, make_binary_geometry_args,
-};
+use crate::scalar::geo::non_topological::get_downcast_to_binary_geo_family_arr;
+use crate::scalar::geo::projections::to_wm;
 use crate::scalar::geo::uom::meters_to_uom;
 use crate::scalar::{
     extension_helpers::modular::ModularUDFTrait,
@@ -34,11 +33,11 @@ impl Display for MetricDistance {
 impl ModularUDFTrait for MetricDistance {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray);
-    type Args<'a> = Option<(Geometry, Geometry)>;
-    type Return = Option<f64>;
+    type Args<'a> = Option<DFResult<(Geometry, Geometry)>>;
+    type Return = Option<DFResult<f64>>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        |args| args.map(|(a, b)| Euclidean.distance(&a, &b))
+        |args| args.map(|res| res.map(|(a, b)| Euclidean.distance(&a, &b)))
     }
 
     fn get_downcast_args(
@@ -50,15 +49,34 @@ impl ModularUDFTrait for MetricDistance {
     fn make_args(
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
-        make_binary_geometry_args(downcast_args)
+        let (lhs, rhs) = downcast_args;
+        izip!(
+            lhs.geometries().iter(),
+            lhs.crs_array().iter(),
+            rhs.geometries().iter(),
+            rhs.crs_array().iter()
+        )
+        .map(|t| match t {
+            (Some(Ok(x)), Some(crs_x), Some(Ok(y)), Some(crs_y)) => {
+                x.try_to_geometry().and_then(|x| {
+                    y.try_to_geometry()
+                        .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?)))
+                })
+            }
+            _ => None,
+        })
     }
 
     fn results_to_tf(
         results: Vec<Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        tf_encoding
-            .create_array_from_family(NumericFamilyArray::new_doubles(results.into()))
+        tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
+            results
+                .into_iter()
+                .map(|opt_res| opt_res.transpose())
+                .collect::<DFResult<_>>()?,
+        ))
     }
 }
 
@@ -80,11 +98,15 @@ impl Display for Distance {
 impl ModularUDFTrait for Distance {
     const ARITY: usize = 3;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray, IriFamilyArray);
-    type Args<'a> = Option<(Geometry, Geometry, &'a str)>;
+    type Args<'a> = Option<DFResult<(Geometry, Geometry, &'a str)>>;
     type Return = Option<DFResult<f64>>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        |args| args.map(|(a, b, uom)| meters_to_uom(Euclidean.distance(&a, &b), uom))
+        |args| {
+            args.map(|res| {
+                res.and_then(|(a, b, uom)| meters_to_uom(Euclidean.distance(&a, &b), uom))
+            })
+        }
     }
 
     fn get_downcast_args(
@@ -110,13 +132,18 @@ impl ModularUDFTrait for Distance {
         let (lhs, rhs, uom) = downcast_args;
         izip!(
             lhs.geometries().iter(),
+            lhs.crs_array().iter(),
             rhs.geometries().iter(),
+            rhs.crs_array().iter(),
             uom.inner().iter()
         )
         .map(|t| match t {
-            (Some(Ok(x)), Some(Ok(y)), Some(uom)) => x
-                .try_to_geometry()
-                .and_then(|x| y.try_to_geometry().map(|y| (x, y, uom))),
+            (Some(Ok(x)), Some(crs_x), Some(Ok(y)), Some(crs_y), Some(uom)) => {
+                x.try_to_geometry().and_then(|x| {
+                    y.try_to_geometry()
+                        .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?, uom)))
+                })
+            }
             _ => None,
         })
     }
