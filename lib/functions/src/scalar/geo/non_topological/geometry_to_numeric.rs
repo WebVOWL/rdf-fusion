@@ -2,7 +2,7 @@ use crate::scalar::extension_helpers::modular::ModularUDFTrait;
 use crate::scalar::geo::non_topological::non_topological::NonTopological;
 use crate::scalar::geo::non_topological::{
     dimensions, get_downcast_to_geo_family_arr, get_raw, make_unary_arrow_geometry_args,
-    make_unary_arrow_geometry_args_with_crs, perimeter,
+    make_unary_arrow_geometry_args_with_crs, perimeter, transpose_results,
 };
 use crate::scalar::geo::projections::to_wm;
 use crate::scalar::geo::uom::{meters_to_uom, square_meters_to_uom};
@@ -125,10 +125,7 @@ impl ModularUDFTrait for GeometryToFloat {
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
-            results
-                .into_iter()
-                .map(|opt_res| opt_res.transpose())
-                .collect::<DFResult<_>>()?,
+            transpose_results(results)?,
         ))
     }
 }
@@ -283,10 +280,7 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
-            results
-                .into_iter()
-                .map(|opt_res| opt_res.transpose())
-                .collect::<DFResult<_>>()?,
+            transpose_results(results)?,
         ))
     }
 }

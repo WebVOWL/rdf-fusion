@@ -12,7 +12,9 @@ use rdf_fusion_encoding::typed_family::{
 use rdf_fusion_encoding::typed_family::{IriFamilyArray, NumericFamilyArray};
 
 use crate::scalar::extension_helpers::modular::ModularScalarUDF;
-use crate::scalar::geo::non_topological::get_downcast_to_binary_geo_family_arr;
+use crate::scalar::geo::non_topological::{
+    get_downcast_to_binary_geo_family_arr, transpose_results,
+};
 use crate::scalar::geo::projections::to_wm;
 use crate::scalar::geo::uom::meters_to_uom;
 use crate::scalar::{
@@ -72,10 +74,7 @@ impl ModularUDFTrait for MetricDistance {
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
-            results
-                .into_iter()
-                .map(|opt_res| opt_res.transpose())
-                .collect::<DFResult<_>>()?,
+            transpose_results(results)?,
         ))
     }
 }
@@ -153,10 +152,7 @@ impl ModularUDFTrait for Distance {
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
-            results
-                .into_iter()
-                .map(|opt_res| opt_res.transpose())
-                .collect::<DFResult<_>>()?,
+            transpose_results(results)?,
         ))
     }
 }

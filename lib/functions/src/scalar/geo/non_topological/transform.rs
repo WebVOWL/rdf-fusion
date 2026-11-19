@@ -1,7 +1,7 @@
 use crate::scalar::error::SparqlUDFCreationError;
 use crate::scalar::extension_helpers::modular::{ModularScalarUDF, ModularUDFTrait};
 use crate::scalar::geo::non_topological::non_topological::NonTopological;
-use crate::scalar::geo::non_topological::results_to_geo_family_arr;
+use crate::scalar::geo::non_topological::{results_to_geo_family_arr, transpose_results};
 use crate::scalar::geo::projections::transform_crs;
 use datafusion::arrow::array::{Array, StringArray};
 
@@ -172,13 +172,7 @@ impl ModularUDFTrait for Transform {
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         // According to the specification, geof:transform must raise an error if a transformation is not (mathematically) possible
-        results_to_geo_family_arr(
-            results
-                .into_iter()
-                .map(|opt_res| opt_res.transpose())
-                .collect::<DFResult<_>>()?,
-            tf_encoding,
-        )
+        results_to_geo_family_arr(transpose_results(results)?, tf_encoding)
     }
 
     fn get_downcast_args(

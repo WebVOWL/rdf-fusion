@@ -11,6 +11,7 @@ use rdf_fusion_encoding::typed_family::{TypedFamilyArray, TypedFamilyEncodingRef
 use crate::scalar::extension_helpers::modular::ModularUDFTrait;
 use crate::scalar::geo::non_topological::{
     get_downcast_to_geo_family_arr, make_unary_arrow_geometry_args_with_crs,
+    transpose_results,
 };
 use crate::scalar::geo::non_topological::{
     has_interiors, non_topological::NonTopological, self_intersects,
@@ -70,12 +71,9 @@ impl ModularUDFTrait for GeometryToBoolean {
         results: Vec<Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        tf_encoding.create_array_from_family(BooleanFamilyArray::new(
-            results
-                .into_iter()
-                .map(|opt_res| opt_res.transpose())
-                .collect::<DFResult<_>>()?,
-        ))
+        tf_encoding.create_array_from_family(BooleanFamilyArray::new(transpose_results(
+            results,
+        )?))
     }
 
     fn get_downcast_args(

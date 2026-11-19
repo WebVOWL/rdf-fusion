@@ -164,19 +164,22 @@ fn results_to_geo_family_arr(
     tf_encoding.create_array_from_family(GeometryFamilyArray::from(builder.finish()))
 }
 
+pub fn transpose_results<T, U, V>(results: U) -> DFResult<V>
+where
+    U: IntoIterator<Item = Option<DFResult<T>>>,
+    V: FromIterator<Option<T>>,
+{
+    results
+        .into_iter()
+        .map(|opt_res: Option<DFResult<T>>| opt_res.transpose())
+        .collect()
+}
+
 fn df_results_to_geo_family_arr(
     results: Vec<Option<DFResult<Geometry>>>,
     tf_encoding: &TypedFamilyEncodingRef,
 ) -> AResult<TypedFamilyArray> {
-    let builder = GeometryBuilder::from_nullable_geometries(
-        results
-            .into_iter()
-            .map(|opt_res| opt_res.transpose())
-            .collect::<DFResult<Vec<_>>>()?
-            .as_slice(),
-        GeometryType::new(Default::default()), //TODO: Capture metadata!
-    )?;
-    tf_encoding.create_array_from_family(GeometryFamilyArray::from(builder.finish()))
+    results_to_geo_family_arr(transpose_results(results)?, tf_encoding)
 }
 
 /// Return the number of dimensions of the given [Geometry], that is, whether the geometry represents a point (0), a line (1) or an area (2).
