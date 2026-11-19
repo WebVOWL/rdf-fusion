@@ -21,7 +21,10 @@ use geo_traits::to_geo::{ToGeoGeometry, ToGeoMultiPolygon};
 use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, GeometryBuilder};
 use geoarrow::datatypes::{Dimension, GeometryType, MultiPolygonType};
 use rdf_fusion_common::DFResult;
-use rdf_fusion_encoding::typed_family::{FamilyArray, GeometryFamilyArray};
+use rdf_fusion_encoding::typed_family::{
+    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    TypedFamily,
+};
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 use std::fmt::Debug;
 use std::fmt::Display;
@@ -144,22 +147,39 @@ impl<T: UnionMappingOp> Accumulator for UnionMapAccumulator<T> {
     fn evaluate(&mut self) -> DFResult<ScalarValue> {
         let union_res = self.union_acc.evaluate()?;
         let array = union_res.to_array()?;
-        let geo_array = GeometryFamilyArray::from_array_unchecked(array);
-        let multipolygon = geo_array
-            .geometries()
-            .multi_polygon_child(Dimension::XY)
-            .value(0)
-            .map(|x| x.to_multi_polygon())
-            .or_else(|err| exec_err!("{}", err.to_string()))?;
 
-        let result = self.op.apply(multipolygon);
+        let arr = self.encoding.try_new_array(array)?;
+        let typed_arrays = arr.non_empty_children();
+        let mut geo_array_opt = None;
+        for child in typed_arrays {
+            match child.as_downcast_array() {
+                DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, array) => {
+                    geo_array_opt =
+                        Some(GeometryFamilyArray::from_array_unchecked(array));
+                }
+                _ => continue,
+            }
+        }
 
-        let mut builder: GeometryBuilder = GeometryBuilder::new(self.typ.clone());
-        builder
-            .push_geometry(result.as_ref())
-            .or_else(|err| exec_err!("{}", err.to_string()))?;
-        let result_array: GeometryArray = builder.finish().into();
-        create_scalar_from_geometry_array(result_array, &self.encoding)
+        if let Some(geo_array) = geo_array_opt {
+            let multipolygon = geo_array
+                .geometries()
+                .multi_polygon_child(Dimension::XY)
+                .value(0)
+                .map(|x| x.to_multi_polygon())
+                .or_else(|err| exec_err!("{}", err.to_string()))?;
+
+            let result = self.op.apply(multipolygon);
+
+            let mut builder: GeometryBuilder = GeometryBuilder::new(self.typ.clone());
+            builder
+                .push_geometry(result.as_ref())
+                .or_else(|err| exec_err!("{}", err.to_string()))?;
+            let result_array: GeometryArray = builder.finish();
+            create_scalar_from_geometry_array(result_array, &self.encoding)
+        } else {
+            exec_err!("UnionMapAccumulator expected a GeometryFamily")
+        }
     }
 
     fn size(&self) -> usize {
