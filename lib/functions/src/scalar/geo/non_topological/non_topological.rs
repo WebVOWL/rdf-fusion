@@ -4,7 +4,7 @@ use crate::scalar::geo::non_topological::geometries_to_geometry::GeometriesToGeo
 use crate::scalar::geo::non_topological::geometry_to_boolean::GeometryToBoolean;
 use crate::scalar::geo::non_topological::geometry_to_geometry::GeometryToGeometry;
 use crate::scalar::geo::non_topological::geometry_to_numeric::{
-    GeometryAndUnitToFloat, GeometryToFloat, GeometryToInt,
+    GeometryAndUnitToFloat, GeometryToExtent, GeometryToFloat, GeometryToInt,
 };
 
 // TODO Implement UoM-conversions!
@@ -40,6 +40,7 @@ pub enum NonTopological {
     GeometryToFloat(GeometryToFloat),
     GeometryAndUnitToFloat(GeometryAndUnitToFloat),
     GeometryToInt(GeometryToInt),
+    GeometryToExtent(GeometryToExtent),
     GeometryToGeometry(GeometryToGeometry),
     GeometriesToGeometry(GeometriesToGeometry),
 }
@@ -86,25 +87,6 @@ impl Display for NonTopological {
                 GeometryToFloat::MetricLength => {
                     "http://www.opengis.net/def/function/geosparql/metricLength"
                 }
-                GeometryToFloat::MaxX => {
-                    "http://www.opengis.net/def/function/geosparql/maxX"
-                }
-                GeometryToFloat::MaxY => {
-                    "http://www.opengis.net/def/function/geosparql/maxY"
-                }
-                GeometryToFloat::MaxZ => {
-                    "http://www.opengis.net/def/function/geosparql/maxZ"
-                }
-                GeometryToFloat::MinX => {
-                    "http://www.opengis.net/def/function/geosparql/minX"
-                }
-                GeometryToFloat::MinY => {
-                    "http://www.opengis.net/def/function/geosparql/minY"
-                }
-                GeometryToFloat::MinZ => {
-                    "http://www.opengis.net/def/function/geosparql/minZ"
-                }
-
                 GeometryToFloat::MetricPerimeter => {
                     "http://www.opengis.net/def/function/geosparql/metricPerimeter"
                 }
@@ -132,6 +114,26 @@ impl Display for NonTopological {
                 }
                 GeometryToInt::SpatialDimension => {
                     "http://www.opengis.net/def/function/geosparql/spatialDimension"
+                }
+            },
+            Self::GeometryToExtent(op) => match op {
+                GeometryToExtent::MaxX => {
+                    "http://www.opengis.net/def/function/geosparql/maxX"
+                }
+                GeometryToExtent::MaxY => {
+                    "http://www.opengis.net/def/function/geosparql/maxY"
+                }
+                GeometryToExtent::MaxZ => {
+                    "http://www.opengis.net/def/function/geosparql/maxZ"
+                }
+                GeometryToExtent::MinX => {
+                    "http://www.opengis.net/def/function/geosparql/minX"
+                }
+                GeometryToExtent::MinY => {
+                    "http://www.opengis.net/def/function/geosparql/minY"
+                }
+                GeometryToExtent::MinZ => {
+                    "http://www.opengis.net/def/function/geosparql/minZ"
                 }
             },
             Self::GeometryToGeometry(op) => match op {

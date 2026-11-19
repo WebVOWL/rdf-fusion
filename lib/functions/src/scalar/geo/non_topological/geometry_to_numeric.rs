@@ -27,14 +27,6 @@ use std::sync::Arc;
 pub enum GeometryToFloat {
     MetricArea,
     MetricLength,
-    MaxX,
-    MaxY,
-    /// GeoRust interface does not support 3D. GeoArrow must be used for this implementation.
-    MaxZ,
-    MinX,
-    MinY,
-    /// GeoRust interface does not support 3D. GeoArrow must be used for this implementation.
-    MinZ,
     MetricPerimeter,
 }
 
@@ -67,40 +59,6 @@ impl ModularUDFTrait for GeometryToFloat {
                         })
                     })
                 },
-                Self::MaxX => |(g, _crs): (ArrowGeometry, &str)| {
-                    g.try_to_geometry()?
-                        .extremes()
-                        .map(|outcome| Ok(outcome.x_max.coord.x))
-                },
-
-                Self::MaxY => |(g, _crs): (ArrowGeometry, &str)| {
-                    g.try_to_geometry()?
-                        .extremes()
-                        .map(|outcome| Ok(outcome.y_max.coord.y))
-                },
-
-                Self::MaxZ => |(g, _crs): (ArrowGeometry, &str)| {
-                    get_raw::<3>(g).and_then(|buffer| {
-                        buffer.into_iter().copied().reduce(f64::max).map(|x| Ok(x))
-                    })
-                },
-
-                Self::MinX => |(g, _crs): (ArrowGeometry, &str)| {
-                    g.try_to_geometry()?
-                        .extremes()
-                        .map(|outcome| Ok(outcome.x_min.coord.x))
-                },
-                Self::MinY => |(g, _crs): (ArrowGeometry, &str)| {
-                    g.try_to_geometry()?
-                        .extremes()
-                        .map(|outcome| Ok(outcome.y_min.coord.y))
-                },
-                Self::MinZ => |(g, _crs): (ArrowGeometry, &str)| {
-                    get_raw::<3>(g).and_then(|buffer| {
-                        buffer.into_iter().copied().reduce(f64::min).map(|x| Ok(x))
-                    })
-                },
-
                 Self::MetricPerimeter => |(g, crs): (ArrowGeometry, &str)| {
                     g.try_to_geometry().map(|g| Ok(perimeter(&to_wm(g, crs)?)))
                 },
@@ -282,5 +240,88 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
             transpose_results(results)?,
         ))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GeometryToExtent {
+    MaxX,
+    MaxY,
+    /// GeoRust interface does not support 3D. GeoArrow must be used for this implementation.
+    MaxZ,
+    MinX,
+    MinY,
+    /// GeoRust interface does not support 3D. GeoArrow must be used for this implementation.
+    MinZ,
+}
+
+impl Display for GeometryToExtent {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&NonTopological::GeometryToExtent(*self).to_string())
+    }
+}
+
+impl ModularUDFTrait for GeometryToExtent {
+    const ARITY: usize = 1;
+    type DowncastArgs = GeometryFamilyArray;
+    type Args<'a> = Option<ArrowGeometry<'a>>;
+    type Return = Option<f64>;
+
+    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+        |args| {
+            args.and_then(match self {
+                Self::MaxX => |g: ArrowGeometry| {
+                    g.try_to_geometry()?
+                        .extremes()
+                        .map(|outcome| outcome.x_max.coord.x)
+                },
+
+                Self::MaxY => |g: ArrowGeometry| {
+                    g.try_to_geometry()?
+                        .extremes()
+                        .map(|outcome| outcome.y_max.coord.y)
+                },
+
+                Self::MaxZ => |g: ArrowGeometry| {
+                    get_raw::<3>(g)
+                        .and_then(|buffer| buffer.into_iter().copied().reduce(f64::max))
+                },
+
+                Self::MinX => |g: ArrowGeometry| {
+                    g.try_to_geometry()?
+                        .extremes()
+                        .map(|outcome| outcome.x_min.coord.x)
+                },
+                Self::MinY => |g: ArrowGeometry| {
+                    g.try_to_geometry()?
+                        .extremes()
+                        .map(|outcome| outcome.y_min.coord.y)
+                },
+                Self::MinZ => |g: ArrowGeometry| {
+                    get_raw::<3>(g)
+                        .and_then(|buffer| buffer.into_iter().copied().reduce(f64::min))
+                },
+            })
+        }
+    }
+
+    fn get_downcast_args(
+        downcasts: Vec<DowncastTypedFamilyArray>,
+    ) -> Option<Self::DowncastArgs> {
+        get_downcast_to_geo_family_arr(downcasts)
+    }
+
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
+        make_unary_arrow_geometry_args(downcast_args)
+    }
+
+    fn results_to_tf(
+        results: Vec<Self::Return>,
+        tf_encoding: &TypedFamilyEncodingRef,
+    ) -> AResult<TypedFamilyArray> {
+        tf_encoding
+            .create_array_from_family(NumericFamilyArray::new_doubles(results.into()))
     }
 }
