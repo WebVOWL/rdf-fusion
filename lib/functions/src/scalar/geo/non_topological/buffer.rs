@@ -3,7 +3,9 @@ use crate::scalar::geo::projections::{from_wm, to_wm};
 use crate::scalar::geo::uom::as_length;
 use crate::scalar::{
     extension_helpers::modular::ModularUDFTrait,
-    geo::non_topological::{non_topological::NonTopological, results_to_geo_family_arr},
+    geo::non_topological::{
+        df_results_to_geo_family_arr, non_topological::NonTopological,
+    },
 };
 use datafusion::logical_expr::ScalarUDF;
 use geo::{Buffer as GeoBuffer, Geometry};
@@ -87,7 +89,7 @@ impl ModularUDFTrait for MetricBuffer {
         results: Vec<Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        results_to_geo_family_arr(results, tf_encoding)
+        df_results_to_geo_family_arr(results, tf_encoding)
     }
 }
 
@@ -174,7 +176,7 @@ impl ModularUDFTrait for Buffer {
         results: Vec<Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        results_to_geo_family_arr(results, tf_encoding)
+        df_results_to_geo_family_arr(results, tf_encoding)
     }
 }
 

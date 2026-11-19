@@ -95,6 +95,17 @@ fn make_binary_geometry_args(
 }
 
 fn results_to_geo_family_arr(
+    results: Vec<Option<Geometry>>,
+    tf_encoding: &TypedFamilyEncodingRef,
+) -> AResult<TypedFamilyArray> {
+    let builder = GeometryBuilder::from_nullable_geometries(
+        results.as_slice(),
+        GeometryType::new(Default::default()), //TODO: Capture metadata!
+    )?;
+    tf_encoding.create_array_from_family(GeometryFamilyArray::from(builder.finish()))
+}
+
+fn df_results_to_geo_family_arr(
     results: Vec<Option<DFResult<Geometry>>>,
     tf_encoding: &TypedFamilyEncodingRef,
 ) -> AResult<TypedFamilyArray> {
