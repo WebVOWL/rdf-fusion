@@ -48,8 +48,12 @@ pub fn geo_boundin_circle_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF
     ))
 }
 
+// pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+//     AggregateUDF::new_from_impl(CentroidUDAF::new(encoding))
+// }
+
 pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(CentroidUDAF::new(encoding))
+    AggregateUDF::new_from_impl(UnionMapUDAF::new(encoding, SpatialAggregate::Centroid))
 }
 
 pub fn geo_concave_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
