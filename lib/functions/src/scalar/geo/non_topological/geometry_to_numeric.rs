@@ -2,7 +2,7 @@ use crate::scalar::extension_helpers::modular::ModularUDFTrait;
 use crate::scalar::geo::non_topological::non_topological::NonTopological;
 use crate::scalar::geo::non_topological::{
     dimensions, get_downcast_to_geo_family_arr, get_raw, make_unary_arrow_geometry_args,
-    make_unary_arrow_geometry_args_with_crs, perimeter, transpose_results,
+    make_unary_wm_geometry_args, perimeter, transpose_results,
 };
 use crate::scalar::geo::projections::to_wm;
 use crate::scalar::geo::uom::{meters_to_uom, square_meters_to_uom};
@@ -39,29 +39,22 @@ impl Display for GeometryToFloat {
 impl ModularUDFTrait for GeometryToFloat {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
-    type Args<'a> = Option<(ArrowGeometry<'a>, &'a str)>;
+    type Args<'a> = Option<DFResult<Geometry>>;
     type Return = Option<DFResult<f64>>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
         |args| {
-            args.and_then(match self {
-                Self::MetricArea => |(g, crs): (ArrowGeometry, &str)| {
-                    g.try_to_geometry()
-                        .map(|g| to_wm(g, crs).map(|g| g.unsigned_area()))
-                },
-                Self::MetricLength => |(g, crs): (ArrowGeometry, &str)| {
-                    g.try_to_geometry().map(|g| {
-                        Ok(match to_wm(g, crs)? {
-                            Geometry::Line(g) => Euclidean.length(&g),
-                            Geometry::LineString(g) => Euclidean.length(&g),
-                            Geometry::MultiLineString(g) => Euclidean.length(&g),
-                            _ => 0.0,
-                        })
-                    })
-                },
-                Self::MetricPerimeter => |(g, crs): (ArrowGeometry, &str)| {
-                    g.try_to_geometry().map(|g| Ok(perimeter(&to_wm(g, crs)?)))
-                },
+            args.map(|res| {
+                res.map(|g| match self {
+                    Self::MetricArea => g.unsigned_area(),
+                    Self::MetricLength => match g {
+                        Geometry::Line(g) => Euclidean.length(&g),
+                        Geometry::LineString(g) => Euclidean.length(&g),
+                        Geometry::MultiLineString(g) => Euclidean.length(&g),
+                        _ => 0.0,
+                    },
+                    Self::MetricPerimeter => perimeter(&g),
+                })
             })
         }
     }
@@ -75,7 +68,7 @@ impl ModularUDFTrait for GeometryToFloat {
     fn make_args(
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
-        make_unary_arrow_geometry_args_with_crs(downcast_args)
+        make_unary_wm_geometry_args(downcast_args)
     }
 
     fn results_to_tf(

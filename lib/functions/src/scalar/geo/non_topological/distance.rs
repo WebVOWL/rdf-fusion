@@ -13,7 +13,8 @@ use rdf_fusion_encoding::typed_family::{IriFamilyArray, NumericFamilyArray};
 
 use crate::scalar::extension_helpers::modular::ModularScalarUDF;
 use crate::scalar::geo::non_topological::{
-    get_downcast_to_binary_geo_family_arr, transpose_results,
+    get_downcast_to_binary_geo_family_arr, make_binary_wm_geometry_args,
+    transpose_results,
 };
 use crate::scalar::geo::projections::to_wm;
 use crate::scalar::geo::uom::meters_to_uom;
@@ -51,22 +52,7 @@ impl ModularUDFTrait for MetricDistance {
     fn make_args(
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
-        let (lhs, rhs) = downcast_args;
-        izip!(
-            lhs.geometries().iter(),
-            lhs.crs_array().iter(),
-            rhs.geometries().iter(),
-            rhs.crs_array().iter()
-        )
-        .map(|t| match t {
-            (Some(Ok(x)), Some(crs_x), Some(Ok(y)), Some(crs_y)) => {
-                x.try_to_geometry().and_then(|x| {
-                    y.try_to_geometry()
-                        .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?)))
-                })
-            }
-            _ => None,
-        })
+        make_binary_wm_geometry_args(downcast_args)
     }
 
     fn results_to_tf(

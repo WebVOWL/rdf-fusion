@@ -15,7 +15,7 @@ use crate::{
         geo::{
             non_topological::{
                 df_results_to_geo_family_arr, get_downcast_to_geo_family_arr,
-                make_unary_wm_geometry_args, non_topological::NonTopological,
+                make_unary_wm_geometry_args_with_crs, non_topological::NonTopological,
             },
             projections::from_wm,
         },
@@ -101,7 +101,7 @@ impl ModularUDFTrait for GeometryToGeometry {
     fn make_args(
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
-        make_unary_wm_geometry_args(downcast_args)
+        make_unary_wm_geometry_args_with_crs(downcast_args)
     }
 
     fn results_to_tf(
