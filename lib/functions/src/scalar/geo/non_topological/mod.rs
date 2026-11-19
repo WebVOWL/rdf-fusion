@@ -11,6 +11,7 @@ use geoarrow::array::{
     SeparatedCoordBufferBuilder,
 };
 use geoarrow::datatypes::GeometryType;
+use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
@@ -18,6 +19,8 @@ use rdf_fusion_encoding::typed_family::{
 };
 use std::iter::FromIterator;
 use std::sync::Arc;
+
+use crate::scalar::geo::projections::to_wm;
 
 pub mod buffer;
 pub mod distance;
@@ -92,6 +95,29 @@ fn make_binary_geometry_args(
                 .and_then(|x| y.try_to_geometry().map(|y| (x, y))),
             _ => None,
         })
+}
+
+/// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray) into an [Iterator] of [geo::Geometry]-pairs projected to [EPSG:3857](to_wm) and the original CRS of the first [geo::Geometry],
+/// returning [None] if any geometries are empty or invalid.
+fn make_binary_wm_geometry_args(
+    downcast_args: &(GeometryFamilyArray, GeometryFamilyArray),
+) -> impl Iterator<Item = Option<DFResult<(Geometry, Geometry, &str)>>> {
+    let (lhs, rhs) = downcast_args;
+    izip!(
+        lhs.geometries().iter(),
+        lhs.crs_array().iter(),
+        rhs.geometries().iter(),
+        rhs.crs_array().iter(),
+    )
+    .map(|t| match t {
+        (Some(Ok(x)), Some(crs_x), Some(Ok(y)), Some(crs_y)) => {
+            x.try_to_geometry().and_then(|x| {
+                y.try_to_geometry()
+                    .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?, crs_x)))
+            })
+        }
+        _ => None,
+    })
 }
 
 fn results_to_geo_family_arr(
