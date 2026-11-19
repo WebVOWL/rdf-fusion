@@ -96,6 +96,24 @@ fn make_unary_geometry_args(
         _ => None,
     })
 }
+
+/// Collect the geometries from the given [GeometryFamilyArray] into an [Iterator] of pairs of [geo::Geometries](geo::Geometry) projected to [EPSG:3857](to_wm) and their original CRS,
+/// returning [None] if any geometries are empty or invalid.
+fn make_unary_wm_geometry_args(
+    downcast_arg: &GeometryFamilyArray,
+) -> impl Iterator<Item = Option<DFResult<(Geometry, &str)>>> {
+    downcast_arg
+        .geometries()
+        .iter()
+        .zip(downcast_arg.crs_array().iter())
+        .map(|p| match p {
+            (Some(Ok(x)), Some(crs)) => {
+                x.try_to_geometry().map(|g| Ok((to_wm(g, crs)?, crs)))
+            }
+            _ => None,
+        })
+}
+
 /// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray) into an [Iterator] of [geo::Geometry]-pairs, returning [None] if any geometries are empty or invalid.
 fn make_binary_geometry_args(
     downcast_args: &(GeometryFamilyArray, GeometryFamilyArray),
