@@ -11,7 +11,7 @@ use geoarrow::array::{
     SeparatedCoordBufferBuilder,
 };
 use geoarrow::datatypes::GeometryType;
-use rdf_fusion_common::AResult;
+use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily, TypedFamilyArray, TypedFamilyEncodingRef,
@@ -95,11 +95,15 @@ fn make_binary_geometry_args(
 }
 
 fn results_to_geo_family_arr(
-    results: Vec<Option<Geometry>>,
+    results: Vec<Option<DFResult<Geometry>>>,
     tf_encoding: &TypedFamilyEncodingRef,
 ) -> AResult<TypedFamilyArray> {
     let builder = GeometryBuilder::from_nullable_geometries(
-        results.as_slice(),
+        results
+            .into_iter()
+            .map(|opt_res| opt_res.transpose())
+            .collect::<DFResult<Vec<_>>>()?
+            .as_slice(),
         GeometryType::new(Default::default()), //TODO: Capture metadata!
     )?;
     tf_encoding.create_array_from_family(GeometryFamilyArray::from(builder.finish()))
