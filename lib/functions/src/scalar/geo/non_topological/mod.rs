@@ -3,7 +3,7 @@ use datafusion::arrow::buffer::ScalarBuffer;
 use geo::{Euclidean, Geometry, Length, LinesIter, algorithm};
 use geo_traits::to_geo::ToGeoGeometry;
 use geo_traits::{
-    Dimensions, GeometryCollectionTrait, LineStringTrait, MultiLineStringTrait,
+    GeometryCollectionTrait, GeometryTrait, LineStringTrait, MultiLineStringTrait,
     MultiPointTrait, MultiPolygonTrait, PointTrait, PolygonTrait, RectTrait,
 };
 use geoarrow::array::{
@@ -257,10 +257,8 @@ fn push_coords(g: ArrowGeometry, builder: &mut SeparatedCoordBufferBuilder) {
 }
 /// Returns the [ScalarBuffer] holding the values of the coordinate dimension specified by `BUFFER_INDEX`.
 /// If the buffer of the given [Geometry](ArrowGeometry) is not valid for the index, e.g. when using `BUFFER_INDEX = 3` for a 2D-geometry, returns [None].
-fn get_raw<const BUFFER_INDEX: usize>(
-    g: ArrowGeometry,
-    dims: Dimensions,
-) -> Option<ScalarBuffer<f64>> {
+fn get_raw<const BUFFER_INDEX: usize>(g: ArrowGeometry) -> Option<ScalarBuffer<f64>> {
+    let dims = g.dim();
     if BUFFER_INDEX < dims.size()
         && let Ok(dim) = dims.try_into()
     {

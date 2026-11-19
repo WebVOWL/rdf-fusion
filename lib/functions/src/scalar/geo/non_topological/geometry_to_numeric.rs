@@ -2,8 +2,9 @@ use crate::scalar::extension_helpers::modular::ModularUDFTrait;
 use crate::scalar::geo::non_topological::non_topological::NonTopological;
 use crate::scalar::geo::non_topological::{
     dimensions, get_downcast_to_geo_family_arr, get_raw, make_unary_arrow_geometry_args,
-    perimeter,
+    make_unary_arrow_geometry_args_with_crs, perimeter,
 };
+use crate::scalar::geo::projections::to_wm;
 use crate::scalar::geo::uom::{meters_to_uom, square_meters_to_uom};
 use geo::{Area, Euclidean, Extremes, Geometry, Length};
 use geo_traits::to_geo::ToGeoGeometry;
@@ -12,6 +13,7 @@ use geo_traits::{
     MultiPointTrait, MultiPolygonTrait,
 };
 use geoarrow::array::{GeoArrowArrayAccessor, Geometry as ArrowGeometry};
+use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
@@ -45,79 +47,63 @@ impl Display for GeometryToFloat {
 impl ModularUDFTrait for GeometryToFloat {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
-    type Args<'a> = Option<ArrowGeometry<'a>>;
-    type Return = Option<f64>;
+    type Args<'a> = Option<(ArrowGeometry<'a>, &'a str)>;
+    type Return = Option<DFResult<f64>>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
         |args| {
             args.and_then(match self {
-                Self::MetricArea => {
-                    |g: ArrowGeometry| Some(g.try_to_geometry()?.unsigned_area())
-                }
-                Self::MetricLength => |g: ArrowGeometry| {
-                    Some(match g.try_to_geometry()? {
-                        Geometry::Line(g) => Euclidean.length(&g),
-                        Geometry::LineString(g) => Euclidean.length(&g),
-                        Geometry::MultiLineString(g) => Euclidean.length(&g),
-                        _ => 0.0,
+                Self::MetricArea => |(g, crs): (ArrowGeometry, &str)| {
+                    g.try_to_geometry()
+                        .map(|g| to_wm(g, crs).map(|g| g.unsigned_area()))
+                },
+                Self::MetricLength => |(g, crs): (ArrowGeometry, &str)| {
+                    g.try_to_geometry().map(|g| {
+                        Ok(match to_wm(g, crs)? {
+                            Geometry::Line(g) => Euclidean.length(&g),
+                            Geometry::LineString(g) => Euclidean.length(&g),
+                            Geometry::MultiLineString(g) => Euclidean.length(&g),
+                            _ => 0.0,
+                        })
                     })
                 },
-                Self::MaxX => |g: ArrowGeometry| {
+                Self::MaxX => |(g, _crs): (ArrowGeometry, &str)| {
                     g.try_to_geometry()?
                         .extremes()
-                        .map(|outcome| outcome.x_max.coord.x)
+                        .map(|outcome| Ok(outcome.x_max.coord.x))
                 },
 
-                Self::MaxY => |g: ArrowGeometry| {
+                Self::MaxY => |(g, _crs): (ArrowGeometry, &str)| {
                     g.try_to_geometry()?
                         .extremes()
-                        .map(|outcome| outcome.y_max.coord.y)
+                        .map(|outcome| Ok(outcome.y_max.coord.y))
                 },
 
-                Self::MaxZ => |g: ArrowGeometry| {
-                    let dims = g.dim();
-                    match dims {
-                        Dimensions::Xyz | Dimensions::Xyzm | Dimensions::Unknown(3) => {
-                            if let Some(buffer) = get_raw::<3>(g, dims)
-                                && (!buffer.is_empty())
-                            {
-                                Some(buffer.into_iter().fold(0.0, |a: f64, b| a.max(*b)))
-                            } else {
-                                None
-                            }
-                        }
-                        _ => None,
-                    }
-                },
-                Self::MinX => |g: ArrowGeometry| {
-                    g.try_to_geometry()?
-                        .extremes()
-                        .map(|outcome| outcome.x_min.coord.x)
-                },
-                Self::MinY => |g: ArrowGeometry| {
-                    g.try_to_geometry()?
-                        .extremes()
-                        .map(|outcome| outcome.y_min.coord.y)
-                },
-                Self::MinZ => |g: ArrowGeometry| {
-                    let dims = g.dim();
-                    match dims {
-                        Dimensions::Xyz | Dimensions::Xyzm | Dimensions::Unknown(3) => {
-                            if let Some(buffer) = get_raw::<3>(g, dims)
-                                && (!buffer.is_empty())
-                            {
-                                Some(buffer.into_iter().fold(0.0, |a: f64, b| a.min(*b)))
-                            } else {
-                                None
-                            }
-                        }
-                        _ => None,
-                    }
+                Self::MaxZ => |(g, _crs): (ArrowGeometry, &str)| {
+                    get_raw::<3>(g).and_then(|buffer| {
+                        buffer.into_iter().copied().reduce(f64::max).map(|x| Ok(x))
+                    })
                 },
 
-                Self::MetricPerimeter => {
-                    |g: ArrowGeometry| Some(perimeter(&g.try_to_geometry()?))
-                }
+                Self::MinX => |(g, _crs): (ArrowGeometry, &str)| {
+                    g.try_to_geometry()?
+                        .extremes()
+                        .map(|outcome| Ok(outcome.x_min.coord.x))
+                },
+                Self::MinY => |(g, _crs): (ArrowGeometry, &str)| {
+                    g.try_to_geometry()?
+                        .extremes()
+                        .map(|outcome| Ok(outcome.y_min.coord.y))
+                },
+                Self::MinZ => |(g, _crs): (ArrowGeometry, &str)| {
+                    get_raw::<3>(g).and_then(|buffer| {
+                        buffer.into_iter().copied().reduce(f64::min).map(|x| Ok(x))
+                    })
+                },
+
+                Self::MetricPerimeter => |(g, crs): (ArrowGeometry, &str)| {
+                    g.try_to_geometry().map(|g| Ok(perimeter(&to_wm(g, crs)?)))
+                },
             })
         }
     }
@@ -131,15 +117,19 @@ impl ModularUDFTrait for GeometryToFloat {
     fn make_args(
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
-        make_unary_arrow_geometry_args(downcast_args)
+        make_unary_arrow_geometry_args_with_crs(downcast_args)
     }
 
     fn results_to_tf(
         results: Vec<Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        tf_encoding
-            .create_array_from_family(NumericFamilyArray::new_doubles(results.into()))
+        tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
+            results
+                .into_iter()
+                .map(|opt_res| opt_res.transpose())
+                .collect::<DFResult<_>>()?,
+        ))
     }
 }
 
@@ -233,17 +223,15 @@ impl Display for GeometryAndUnitToFloat {
 impl ModularUDFTrait for GeometryAndUnitToFloat {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, IriFamilyArray);
-    type Args<'a> = Option<(Geometry, &'a str)>;
+    type Args<'a> = Option<DFResult<(Geometry, &'a str)>>;
     type Return = Option<DFResult<f64>>;
 
     fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
         |args| {
-            args.map(match self {
-                Self::Area => |(g, uom): (Geometry, &str)| {
-                    square_meters_to_uom(g.unsigned_area(), uom)
-                },
-                Self::Length => |(g, uom): (Geometry, &str)| {
-                    meters_to_uom(
+            args.map(|res| {
+                res.and_then(|(g, uom)| match self {
+                    Self::Area => square_meters_to_uom(g.unsigned_area(), uom),
+                    Self::Length => meters_to_uom(
                         match g {
                             Geometry::Line(g) => Euclidean.length(&g),
                             Geometry::LineString(g) => Euclidean.length(&g),
@@ -251,11 +239,9 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
                             _ => 0.0,
                         },
                         uom,
-                    )
-                },
-                Self::Perimeter => {
-                    |(g, uom): (Geometry, &str)| meters_to_uom(perimeter(&g), uom)
-                }
+                    ),
+                    Self::Perimeter => meters_to_uom(perimeter(&g), uom),
+                })
             })
         }
     }
@@ -279,13 +265,17 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
         let (geo, uom) = downcast_args;
-        geo.geometries()
-            .iter()
-            .zip(uom.inner().iter())
-            .map(|p| match p {
-                (Some(Ok(g)), Some(u)) => g.try_to_geometry().map(|g| (g, u)),
-                _ => None,
-            })
+        izip!(
+            geo.geometries().iter(),
+            uom.inner().iter(),
+            geo.crs_array().iter()
+        )
+        .map(|t| match t {
+            (Some(Ok(g)), Some(u), Some(crs)) => {
+                g.try_to_geometry().map(|g| Ok((to_wm(g, crs)?, u)))
+            }
+            _ => None,
+        })
     }
 
     fn results_to_tf(
