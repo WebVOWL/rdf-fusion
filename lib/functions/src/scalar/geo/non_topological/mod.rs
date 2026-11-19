@@ -189,7 +189,7 @@ fn results_to_geo_family_arr(
 /// Given an [IntoIterator] of [Optional](Option) [DFResults](DFResult) collect its items into a [FromIterator] of [Options](Option)
 /// or return a [DataFusionError](datafusion::error::DataFusionError) if any of the results are [Err].
 ///
-/// For an example of use, see the implementation of [df_results_to_geo_family_arr].
+/// For an example of use, see the implementation of [transposed_results_to_geo_family_arr].
 pub fn transpose_results<T, U, V>(results: U) -> DFResult<V>
 where
     U: IntoIterator<Item = Option<DFResult<T>>>,
@@ -201,10 +201,10 @@ where
         .collect()
 }
 
-/// Turn a [Vec] of [Optional](Option) [DFResults](DFResult) with [Geometries](Geometry)
+/// Turn an [Iterator] of [Optional](Option) [DFResults](DFResult) with [Geometries](Geometry)
 /// into a [GeometryFamilyArray] using the given [TypedFamilyEncodingRef].
-fn df_results_to_geo_family_arr(
-    results: Vec<Option<DFResult<Geometry>>>,
+fn transposed_results_to_geo_family_arr(
+    results: impl Iterator<Item = Option<DFResult<Geometry>>>,
     tf_encoding: &TypedFamilyEncodingRef,
 ) -> AResult<TypedFamilyArray> {
     results_to_geo_family_arr(transpose_results(results)?, tf_encoding)

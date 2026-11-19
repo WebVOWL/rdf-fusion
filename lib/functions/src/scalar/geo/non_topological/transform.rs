@@ -168,7 +168,7 @@ impl ModularUDFTrait for Transform {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         // According to the specification, geof:transform must raise an error if a transformation is not (mathematically) possible

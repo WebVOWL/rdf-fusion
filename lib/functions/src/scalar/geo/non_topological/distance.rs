@@ -56,7 +56,7 @@ impl ModularUDFTrait for MetricDistance {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
@@ -134,7 +134,7 @@ impl ModularUDFTrait for Distance {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(

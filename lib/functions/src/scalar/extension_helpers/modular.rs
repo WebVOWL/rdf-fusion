@@ -105,7 +105,7 @@ pub trait ModularUDFTrait:
 
     /// Given an iterator of results from the closure, create a TypedFamilyArray to hold them.
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray>;
 
@@ -144,7 +144,7 @@ pub trait ModularUDFTrait:
                     .as_ref()
                     .map(|fs| {
                         Self::results_to_tf(
-                            Self::make_args(fs).map(&closure).collect(),
+                            Self::make_args(fs).map(&closure),
                             tf_encoding,
                         )
                     })

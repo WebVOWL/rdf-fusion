@@ -11,8 +11,8 @@ use crate::scalar::{
     extension_helpers::modular::ModularUDFTrait,
     geo::{
         non_topological::{
-            df_results_to_geo_family_arr, get_downcast_to_binary_geo_family_arr,
-            make_binary_wm_geometry_args_with_crs, non_topological::NonTopological,
+            get_downcast_to_binary_geo_family_arr, make_binary_wm_geometry_args_with_crs,
+            non_topological::NonTopological, transposed_results_to_geo_family_arr,
         },
         projections::from_wm,
     },
@@ -99,9 +99,9 @@ impl ModularUDFTrait for GeometriesToGeometry {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        df_results_to_geo_family_arr(results, tf_encoding)
+        transposed_results_to_geo_family_arr(results, tf_encoding)
     }
 }

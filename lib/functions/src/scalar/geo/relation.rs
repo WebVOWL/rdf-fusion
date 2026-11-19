@@ -16,7 +16,8 @@ use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     BooleanFamilyArray, DowncastTypedFamilyArray, FamilyArray, GeometryFamily,
-    GeometryFamilyArray, StringFamilyArray, TypedFamily, TypedFamilyChild,
+    GeometryFamilyArray, StringFamilyArray, TypedFamily, TypedFamilyArray,
+    TypedFamilyChild, TypedFamilyEncodingRef,
 };
 use rdf_fusion_encoding::{
     DowncastEncodingArgs, EncodingArray, EncodingName, RdfFusionEncodings, TermEncoding,
@@ -285,9 +286,9 @@ impl ModularUDFTrait for RelateOp {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
-        tf_encoding: &rdf_fusion_encoding::typed_family::TypedFamilyEncodingRef,
-    ) -> AResult<rdf_fusion_encoding::typed_family::TypedFamilyArray> {
+        results: impl Iterator<Item = Self::Return>,
+        tf_encoding: &TypedFamilyEncodingRef,
+    ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(BooleanFamilyArray::new(transpose_results(
             results,
         )?))

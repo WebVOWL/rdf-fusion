@@ -76,10 +76,10 @@ impl ModularUDFTrait for GeometryN {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        results_to_geo_family_arr(results, tf_encoding)
+        results_to_geo_family_arr(results.collect(), tf_encoding)
     }
 }
 

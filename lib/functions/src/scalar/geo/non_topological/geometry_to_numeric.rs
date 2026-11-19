@@ -72,7 +72,7 @@ impl ModularUDFTrait for GeometryToFloat {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
@@ -145,10 +145,11 @@ impl ModularUDFTrait for GeometryToInt {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        tf_encoding.create_array_from_family(NumericFamilyArray::new_ints(results.into()))
+        tf_encoding
+            .create_array_from_family(NumericFamilyArray::new_ints(results.collect()))
     }
 }
 
@@ -227,7 +228,7 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
@@ -311,10 +312,10 @@ impl ModularUDFTrait for GeometryToExtent {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding
-            .create_array_from_family(NumericFamilyArray::new_doubles(results.into()))
+            .create_array_from_family(NumericFamilyArray::new_doubles(results.collect()))
     }
 }

@@ -68,7 +68,7 @@ impl ModularUDFTrait for GeometryToBoolean {
     }
 
     fn results_to_tf(
-        results: Vec<Self::Return>,
+        results: impl Iterator<Item = Self::Return>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(BooleanFamilyArray::new(transpose_results(
