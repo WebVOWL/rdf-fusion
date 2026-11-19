@@ -72,6 +72,21 @@ fn make_unary_arrow_geometry_args(
         _ => None,
     })
 }
+
+/// Collect the geometries from the given [GeometryFamilyArray] into an [Iterator] of [geoarrow::array::Geometry] and CRS-pairs, returning [None] if any geometries are invalid.
+fn make_unary_arrow_geometry_args_with_crs(
+    downcast_arg: &GeometryFamilyArray,
+) -> impl Iterator<Item = Option<(ArrowGeometry<'_>, &str)>> {
+    downcast_arg
+        .geometries()
+        .iter()
+        .zip(downcast_arg.crs_array().iter())
+        .map(|p| match p {
+            (Some(Ok(x)), Some(crs)) => Some((x, crs)),
+            _ => None,
+        })
+}
+
 /// Collect the geometries from the given [GeometryFamilyArray] into an [Iterator] of [geo::Geometry], returning [None] if any geometries are empty or invalid.
 fn make_unary_geometry_args(
     downcast_arg: &GeometryFamilyArray,
