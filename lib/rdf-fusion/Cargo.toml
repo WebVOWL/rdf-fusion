@@ -1,53 +1,56 @@
 [package]
-name = "rdf-fusion"
-version.workspace = true
-authors.workspace = true
-license.workspace = true
-readme = "README.md"
-keywords = ["RDF", "SPARQL", "graph-database", "database"]
-categories = ["database-implementations"]
-repository = "https://codeberg.org/tschwarzinger/rdf-fusion"
-documentation = "https://docs.rs/rdf-fusion"
-description = """
+    authors.workspace=true
+    categories=["database-implementations"]
+    description="""
 a SPARQL database and RDF toolkit
 """
-edition.workspace = true
-rust-version.workspace = true
+    documentation="https://docs.rs/rdf-fusion"
+    edition.workspace=true
+    keywords=["RDF", "SPARQL", "graph-database", "database"]
+    license.workspace=true
+    name="rdf-fusion"
+    readme="README.md"
+    repository="https://codeberg.org/tschwarzinger/rdf-fusion"
+    rust-version.workspace=true
+    version.workspace=true
 
 [dependencies]
-datafusion.workspace = true
-rdf-fusion-extensions.workspace = true
-rdf-fusion-compute.workspace = true
-rdf-fusion-physical.workspace = true
-rdf-fusion-encoding.workspace = true
-rdf-fusion-functions.workspace = true
-rdf-fusion-common.workspace = true
-futures.workspace = true
-object_store.workspace = true
-rdf-fusion-execution.workspace = true
-rdf-fusion-sparql-parser.workspace = true
-rdf-fusion-logical.workspace = true
-rdf-fusion-storage.workspace = true
-thiserror.workspace = true
-tokio.workspace = true
-url.workspace = true
+    datafusion.workspace=true
+    futures.workspace=true
+    geo.workspace=true
+    object_store.workspace=true
+    rdf-fusion-common.workspace=true
+    rdf-fusion-compute.workspace=true
+    rdf-fusion-encoding.workspace=true
+    rdf-fusion-execution.workspace=true
+    rdf-fusion-extensions.workspace=true
+    rdf-fusion-functions.workspace=true
+    rdf-fusion-logical.workspace=true
+    rdf-fusion-physical.workspace=true
+    rdf-fusion-sparql-parser.workspace=true
+    rdf-fusion-storage.workspace=true
+    thiserror.workspace=true
+    tokio.workspace=true
+    url.workspace=true
+    wkt.workspace=true
 
 [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
-deltalake.workspace = true
+    deltalake.workspace=true
 
 [dev-dependencies]
-criterion = { workspace = true, features = ["async_tokio"] }
-rand.workspace = true
-tempfile.workspace = true
-tokio-test.workspace = true
-insta.workspace = true
+    criterion={workspace=true, features=["async_tokio"]}
+    insta.workspace=true
+    rand.workspace=true
+    regex="1.13.2"
+    tempfile.workspace=true
+    tokio-test.workspace=true
 
 [lints]
-workspace = true
+    workspace=true
 
-[package.metadata.docs.rs]
-rustdoc-args = ["--cfg", "docsrs"]
+    [package.metadata.docs.rs]
+        rustdoc-args=["--cfg", "docsrs"]
 
 [[bench]]
-name = "store"
-harness = false
+    harness=false
+    name="store"
