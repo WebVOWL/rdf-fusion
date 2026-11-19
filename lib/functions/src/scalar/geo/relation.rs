@@ -187,11 +187,15 @@ impl<T: GeoRelationOp> ScalarUDFImpl for GeoSparqlRelationUDF<T> {
                             rhs.as_downcast_array(),
                         ) {
                             (
-                                DowncastTypedFamilyArray::Extension(lhs_id, lhs_array),
-                                DowncastTypedFamilyArray::Extension(rhs_id, rhs_array),
-                            ) if lhs_id == GeometryFamily::FAMILY_ID
-                                && rhs_id == GeometryFamily::FAMILY_ID =>
-                            {
+                                DowncastTypedFamilyArray::Extension(
+                                    GeometryFamily::FAMILY_ID,
+                                    lhs_array,
+                                ),
+                                DowncastTypedFamilyArray::Extension(
+                                    GeometryFamily::FAMILY_ID,
+                                    rhs_array,
+                                ),
+                            ) => {
                                 let lhs =
                                     GeometryFamilyArray::from_array_unchecked(lhs_array);
                                 let rhs =
