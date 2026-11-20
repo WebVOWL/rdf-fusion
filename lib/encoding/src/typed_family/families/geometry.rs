@@ -366,9 +366,22 @@ impl From<GeometryArray> for GeometryFamilyArray {
             array: Arc::new(StructArray::new(
                 FIELDS.clone(),
                 vec![value.to_array_ref(), Arc::new(crss) as ArrayRef],
-                Some(NullBuffer::new_valid(value.len())),
+                value.logical_nulls(),
             )),
             geometries: value,
+        }
+    }
+}
+
+impl From<(GeometryArray, StringArray)> for GeometryFamilyArray {
+    fn from((geo_arr, str_arr): (GeometryArray, StringArray)) -> Self {
+        Self {
+            array: Arc::new(StructArray::new(
+                FIELDS.clone(),
+                vec![geo_arr.to_array_ref(), Arc::new(str_arr) as ArrayRef],
+                geo_arr.logical_nulls(),
+            )),
+            geometries: geo_arr,
         }
     }
 }
