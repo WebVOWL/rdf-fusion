@@ -11,9 +11,11 @@ use datafusion::{
         Accumulator, AggregateUDFImpl, Signature, Volatility, function::AccumulatorArgs,
     },
 };
-use geo::coord;
-use geo_traits::CoordTrait;
-use geoarrow::array::{GeometryArray, PolygonArray, RectBuilder};
+use geo::{CoordsIter, coord};
+use geo_traits::to_geo::ToGeoGeometry;
+use geoarrow::array::{
+    GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, PolygonArray, RectBuilder,
+};
 use geoarrow::datatypes::{BoxType, Dimension};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
@@ -25,8 +27,8 @@ use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 use std::sync::Arc;
 
 use crate::aggregates::SpatialAggregate;
-use crate::aggregates::geo::centroid::map_coords;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
+use crate::scalar::geo::projections::to_wm;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BoundingBoxUDAF {
@@ -129,14 +131,19 @@ impl Accumulator for BoundingBoxAccumulator {
                     let geo_family_array =
                         GeometryFamilyArray::from_array_unchecked(array);
                     let geo_array = geo_family_array.geometries();
-                    map_coords(geo_array, self.typ.dimension(), |c| c.x_y())
-                        .iter()
-                        .for_each(|(x, y)| {
-                            self.max_x = self.max_x.max(*x);
-                            self.min_x = self.min_x.min(*x);
-                            self.max_y = self.max_y.max(*y);
-                            self.min_y = self.min_y.min(*y);
-                        });
+                    let crs_array = geo_family_array.crs_array();
+                    for i in 0..geo_array.len() {
+                        if let (Ok(g), crs) = (geo_array.value(i), crs_array.value(i))
+                            && let Some(g) = g.try_to_geometry()
+                        {
+                            to_wm(g, crs)?.coords_iter().for_each(|c| {
+                                self.max_x = self.max_x.max(c.x);
+                                self.min_x = self.min_x.min(c.x);
+                                self.max_y = self.max_y.max(c.y);
+                                self.min_y = self.min_y.min(c.y);
+                            });
+                        }
+                    }
                 }
                 _ => exec_err!("Geometric bounding box encountered non-geometric value")?,
             }
