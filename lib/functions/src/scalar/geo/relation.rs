@@ -43,11 +43,12 @@ use std::sync::Arc;
 /// ```
 /// pub fn sf_within_udf(
 ///    encodings: RdfFusionEncodings,
-/// ) -> Result<ScalarUDF, SparqlUDFCreationError> {
-///    Ok(ScalarUDF::new_from_impl(GeoSparqlRelationUDF::new(
+/// ) -> Result<Arc<ScalarUDF>, SparqlUDFCreationError> {
+///    let udf = ScalarUDF::new_from_impl(GeoSparqlRelationUDF::new(
 ///        encodings,
 ///        SimpleFeatures::Within,
-///    )))
+///    ));
+///     Ok(Arc::new(udf))
 /// }
 /// ```
 #[macro_export]
