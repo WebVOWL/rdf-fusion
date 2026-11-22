@@ -27,6 +27,13 @@ pub const GEOF_AS_WKT: &str = "http://www.opengis.net/def/function/geosparql/asW
 /// geof:asGML
 pub const GEOF_AS_GML: &str = "http://www.opengis.net/def/function/geosparql/asGML";
 
+/// geof:asGeoJSON
+pub const GEOF_AS_GEOJSON: &str =
+    "http://www.opengis.net/def/function/geosparql/asGeoJSON";
+
+/// geof:asKML
+pub const GEOF_AS_KML: &str = "http://www.opengis.net/def/function/geosparql/asKML";
+
 /// The supported values of the `gmlProfile` argument of `geof:asGML`. Geometries are written as
 /// GML 3.2 elements of the simple features profile with `gml:id`s, which conforms to the schemas
 /// of all of these versions.
@@ -42,11 +49,36 @@ pub fn geo_as_wkt_udf(encodings: RdfFusionEncodings) -> ScalarUDF {
 
 /// Creates `geof:asGML(geom, gmlProfile)`, which converts a geometry to a `geo:gmlLiteral`.
 ///
-/// GML literals are returned as they are. The `gmlProfile` must be one of [`GML_PROFILES`] and
-/// may be omitted. Other profiles, arguments that are not geometries, and geometries with M
-/// values, which GML cannot represent, yield an unbound result.
+/// GML 3.2 literals are returned as they are, while other GML literals (e.g., GML 2 or without
+/// `gml:id`s) are written anew, which linearizes their arcs. The `gmlProfile` must be one of
+/// [`GML_PROFILES`] and may be omitted. Other profiles, arguments that are not geometries, and
+/// geometries with M values, which GML cannot represent, yield an unbound result.
 pub fn geo_as_gml_udf(encodings: RdfFusionEncodings) -> ScalarUDF {
     ScalarUDF::new_from_impl(SerializationSparqlUDF::new(encodings, GeometryFormat::Gml))
+}
+
+/// Creates `geof:asGeoJSON(geom)`, which converts a geometry to a `geo:geoJSONLiteral`.
+///
+/// GeoJSON geometries are returned as they are, while features, literals with a `crs` member,
+/// and other literals are written anew as RFC 7946 geometries. Arguments that are not geometries
+/// and geometries that GeoJSON cannot represent (with M values, or multi points with empty points)
+/// yield an unbound result.
+pub fn geo_as_geojson_udf(encodings: RdfFusionEncodings) -> ScalarUDF {
+    ScalarUDF::new_from_impl(SerializationSparqlUDF::new(
+        encodings,
+        GeometryFormat::GeoJson,
+    ))
+}
+
+/// Creates `geof:asKML(geom)`, which converts a geometry to a `geo:kmlLiteral`.
+///
+/// KML 2.2 geometries are returned as they are, while placemarks, documents, KML that the KML 2.2
+/// schema rejects (e.g., without its namespace), and other literals are written anew as KML 2.2
+/// geometries. Multi geometries
+/// become `MultiGeometry` elements, as KML has no multi geometries. Arguments that are not
+/// geometries and geometries with M values, which KML cannot represent, yield an unbound result.
+pub fn geo_as_kml_udf(encodings: RdfFusionEncodings) -> ScalarUDF {
+    ScalarUDF::new_from_impl(SerializationSparqlUDF::new(encodings, GeometryFormat::Kml))
 }
 
 /// Returns the IRI of the function that converts geometries to the format.
@@ -54,6 +86,8 @@ fn function_iri(format: GeometryFormat) -> &'static str {
     match format {
         GeometryFormat::Wkt => GEOF_AS_WKT,
         GeometryFormat::Gml => GEOF_AS_GML,
+        GeometryFormat::GeoJson => GEOF_AS_GEOJSON,
+        GeometryFormat::Kml => GEOF_AS_KML,
     }
 }
 
@@ -67,7 +101,7 @@ struct SerializationSparqlUDF {
 impl Debug for SerializationSparqlUDF {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_struct("SerializationSparqlUDF")
-            .field("format", &self.format)
+            .field("name", &self.name())
             .field("encodings", &self.encodings)
             .finish()
     }
@@ -79,9 +113,10 @@ impl SerializationSparqlUDF {
             .with_supported_encoding(encodings.typed_family().as_ref())
             .with_unary_arity();
         // Only geof:asGML has a second argument, the gmlProfile.
-        let type_signature = match format {
-            GeometryFormat::Wkt => builder.build(),
-            GeometryFormat::Gml => builder.with_binary_arity().build(),
+        let type_signature = if format == GeometryFormat::Gml {
+            builder.with_binary_arity().build()
+        } else {
+            builder.build()
         };
         Self {
             encodings,
@@ -181,11 +216,13 @@ mod tests {
     use rdf_fusion_common::vocab::{rdf, xsd};
     use rdf_fusion_encoding::plain_term::PlainTermArray;
     use rdf_fusion_encoding::typed_family::{
-        GEO_GML_LITERAL, GEO_WKT_LITERAL, parse_gml, parse_wkt,
+        GEO_GEOJSON_LITERAL, GEO_GML_LITERAL, GEO_KML_LITERAL, GEO_WKT_LITERAL,
+        parse_gml, parse_wkt,
     };
     use std::sync::Arc;
 
     const GML_POINT: &str = r#"<gml:Point xmlns:gml="http://www.opengis.net/ont/gml"><gml:pos>3 4</gml:pos></gml:Point>"#;
+    const GML32_POINT: &str = r#"<gml:Point gml:id="p" xmlns:gml="http://www.opengis.net/gml/3.2" srsName="http://www.opengis.net/def/crs/OGC/1.3/CRS84"><gml:name>P</gml:name><gml:pos>3 4</gml:pos></gml:Point>"#;
 
     /// Creates a typed family array from (value, datatype, language) triples.
     fn literals(values: &[(&str, &str, Option<&str>)]) -> ArrayRef {
@@ -232,6 +269,8 @@ mod tests {
 
         let input = literals(&[
             ("POINT (1 2)", GEO_WKT_LITERAL, None),
+            (GML32_POINT, GEO_GML_LITERAL, None),
+            // Not in the GML 3.2 namespace
             (GML_POINT, GEO_GML_LITERAL, None),
             ("5", xsd::INTEGER.as_str(), None),
             ("garbage", GEO_WKT_LITERAL, None),
@@ -246,10 +285,11 @@ mod tests {
         let parts = output.as_parts();
 
         assert_gml(&output, 0, "POINT (1 2)");
-        // GML literals are returned as they are.
+        // GML 3.2 literals are returned as they are, other GML literals are written anew.
         assert_eq!(parts.data_type.value(1), GEO_GML_LITERAL);
-        assert_eq!(parts.value.value(1), GML_POINT);
-        for unbound in 2..5 {
+        assert_eq!(parts.value.value(1), GML32_POINT);
+        assert_gml(&output, 2, "POINT (3 4)");
+        for unbound in 3..6 {
             assert!(parts.struct_array.is_null(unbound));
         }
     }
@@ -305,5 +345,105 @@ mod tests {
         }
         assert!(parts.struct_array.is_null(2));
         assert!(parts.struct_array.is_null(3));
+    }
+
+    /// Evaluates the unary function and returns the lexical forms of the results (`None` for
+    /// unbound rows), which must have the datatype.
+    async fn lexical_forms(
+        udf: ScalarUDF,
+        input: ArrayRef,
+        datatype: &str,
+    ) -> Vec<Option<String>> {
+        let batches = evaluate_function_for_test(input, Arc::new(udf))
+            .collect()
+            .await
+            .unwrap();
+        let output = to_plain_terms(batches[0].column(1));
+        let parts = output.as_parts();
+        (0..parts.struct_array.len())
+            .map(|i| {
+                (!parts.struct_array.is_null(i)).then(|| {
+                    assert_eq!(parts.data_type.value(i), datatype);
+                    parts.value.value(i).to_owned()
+                })
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn test_as_geojson() {
+        let udf = geo_as_geojson_udf(create_default_encodings());
+        assert_eq!(udf.name(), GEOF_AS_GEOJSON);
+
+        let geometry = r#"{"type":"Point","coordinates":[1,2],"bbox":[1,2,1,2]}"#;
+        let feature = r#"{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[3,4]}}"#;
+        let input = literals(&[
+            ("POINT Z (1 2 3)", GEO_WKT_LITERAL, None),
+            (GML_POINT, GEO_GML_LITERAL, None),
+            (geometry, GEO_GEOJSON_LITERAL, None),
+            (feature, GEO_GEOJSON_LITERAL, None),
+            ("GEOMETRYCOLLECTION EMPTY", GEO_WKT_LITERAL, None),
+            ("POINT EMPTY", GEO_WKT_LITERAL, None),
+            // GeoJSON has no empty positions and no M values.
+            ("MULTIPOINT ((1 2), EMPTY)", GEO_WKT_LITERAL, None),
+            ("POINT M (1 2 3)", GEO_WKT_LITERAL, None),
+            ("5", xsd::INTEGER.as_str(), None),
+        ]);
+        let output = lexical_forms(udf, input, GEO_GEOJSON_LITERAL).await;
+
+        // GeoJSON geometries are returned as they are, features are written anew.
+        let expected = [
+            Some(r#"{"type":"Point","coordinates":[1,2,3]}"#),
+            Some(r#"{"type":"Point","coordinates":[3,4]}"#),
+            Some(geometry),
+            Some(r#"{"type":"Point","coordinates":[3,4]}"#),
+            Some(r#"{"type":"GeometryCollection","geometries":[]}"#),
+            Some(r#"{"type":"Point","coordinates":[]}"#),
+            None,
+            None,
+            None,
+        ];
+        assert_eq!(output, expected.map(|value| value.map(str::to_owned)));
+    }
+
+    #[tokio::test]
+    async fn test_as_kml() {
+        let udf = geo_as_kml_udf(create_default_encodings());
+        assert_eq!(udf.name(), GEOF_AS_KML);
+
+        let geometry = r#"<Point xmlns="http://www.opengis.net/kml/2.2"><extrude>1</extrude><coordinates>1,2</coordinates></Point>"#;
+        let input = literals(&[
+            ("MULTIPOINT Z ((1 2 3), EMPTY)", GEO_WKT_LITERAL, None),
+            (geometry, GEO_KML_LITERAL, None),
+            // Without the KML 2.2 namespace
+            (
+                "<Point><coordinates>3,4</coordinates></Point>",
+                GEO_KML_LITERAL,
+                None,
+            ),
+            (
+                "<Placemark><name>A</name><Point><coordinates>3,4</coordinates></Point></Placemark>",
+                GEO_KML_LITERAL,
+                None,
+            ),
+            // KML has no M values.
+            ("POINT M (1 2 3)", GEO_WKT_LITERAL, None),
+            ("5", xsd::INTEGER.as_str(), None),
+        ]);
+        let output = lexical_forms(udf, input, GEO_KML_LITERAL).await;
+
+        // KML 2.2 geometries are returned as they are, other literals are written anew.
+        let point = r#"<Point xmlns="http://www.opengis.net/kml/2.2"><coordinates>3,4</coordinates></Point>"#;
+        let expected = [
+            Some(
+                r#"<MultiGeometry xmlns="http://www.opengis.net/kml/2.2"><Point><coordinates>1,2,3</coordinates></Point><Point/></MultiGeometry>"#,
+            ),
+            Some(geometry),
+            Some(point),
+            Some(point),
+            None,
+            None,
+        ];
+        assert_eq!(output, expected.map(|value| value.map(str::to_owned)));
     }
 }

@@ -12,15 +12,17 @@
 //! It also accepts the GML 2 counterparts (`coordinates`, `outerBoundaryIs`, `MultiLineString`,
 //! and `MultiPolygon`). Elements are matched by their local name, so any namespace is accepted.
 
-use super::{is_crs84, write_number};
+use super::xml::Element;
+use super::{
+    GeometryFormat, common_dimension, coord, is_crs84, wkt_dimension, write_number,
+};
 use geo_traits::{
     CoordTrait, Dimensions, GeometryCollectionTrait, GeometryTrait, GeometryType,
     LineStringTrait, MultiLineStringTrait, MultiPointTrait, MultiPolygonTrait,
     PointTrait, PolygonTrait,
 };
-use quick_xml::Reader;
-use quick_xml::escape::{escape, resolve_xml_entity};
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::escape::escape;
+use std::collections::HashSet;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt::{self, Write};
 use wkt::Wkt;
@@ -31,10 +33,6 @@ use wkt::types::{
 
 /// The namespace of the written GML.
 const GML_NAMESPACE: &str = "http://www.opengis.net/gml/3.2";
-
-/// The maximum nesting depth of elements. Deeper literals are rejected, which bounds the
-/// recursion when the element tree is traversed (and dropped).
-const MAX_DEPTH: usize = 64;
 
 /// The maximal angle between two consecutive points of a linearized arc, i.e., 32 segments per
 /// quarter circle like the default of PostGIS' `ST_CurveToLine`.
@@ -64,6 +62,12 @@ const GML_OBJECT_PROPERTIES: [&str; 5] = [
 /// TODO: Only accepts the CRS84 coordinate reference system (need fix to support other coordinate
 /// systems). A missing `srsName` defaults to CRS84.
 pub fn parse_gml(lexical: &str) -> Option<Wkt<f64>> {
+    GeometryFormat::Gml.parse(lexical)
+}
+
+/// Parses the lexical form of a `geo:gmlLiteral` like [`parse_gml`], without normalizing the
+/// geometry.
+pub(super) fn parse(lexical: &str) -> Option<Wkt<f64>> {
     let lexical = lexical.trim();
     if lexical.is_empty() {
         return Some(Wkt::GeometryCollection(GeometryCollection::empty(
@@ -81,9 +85,9 @@ pub fn parse_gml(lexical: &str) -> Option<Wkt<f64>> {
 
 /// Writes the geometry as a GML 3.2 element in the given coordinate reference system.
 ///
-/// As GML 3.2 requires them, the geometry elements get the `gml:id`s `g0`, `g1`, ... in document
-/// order. Fails for geometries with M values, which GML cannot represent, and for non-finite
-/// coordinates.
+/// As GML 3.2.1 requires them for all GML objects, the geometry elements (including the rings)
+/// get the `gml:id`s `g0`, `g1`, ... in document order. Fails for geometries with M values, which
+/// GML cannot represent, and for non-finite coordinates.
 pub(super) fn write_gml(
     out: &mut impl Write,
     geometry: &impl GeometryTrait<T = f64>,
@@ -103,112 +107,78 @@ pub(super) fn write_gml(
     .geometry(geometry)
 }
 
-/// A minimal XML element tree.
-struct Element {
-    /// The local name of the element (namespace prefixes are ignored).
-    name: String,
-    /// The attributes, keyed by their qualified name. The GML attributes (e.g., `srsName`) are
-    /// unprefixed, so namespace declarations and attributes of other namespaces never match them.
-    attributes: Vec<(String, String)>,
-    /// The character data, with references resolved. Comments do not separate it.
-    text: String,
-    children: Vec<Element>,
+/// The GML 3.2 objects that the parser accepts. They derive from `gml:AbstractGML`, so GML 3.2.1
+/// requires a `gml:id` for them. Curve segments and surface patches are not GML objects.
+const GML_OBJECTS: [&str; 11] = [
+    "Point",
+    "LineString",
+    "LinearRing",
+    "Ring",
+    "Polygon",
+    "Curve",
+    "Surface",
+    "MultiPoint",
+    "MultiCurve",
+    "MultiSurface",
+    "MultiGeometry",
+];
+
+/// The GML 2 elements that the parser accepts, but which GML 3.2 removed.
+const GML2_ELEMENTS: [&str; 6] = [
+    "outerBoundaryIs",
+    "innerBoundaryIs",
+    "MultiLineString",
+    "MultiPolygon",
+    "lineStringMember",
+    "polygonMember",
+];
+
+/// Returns whether a GML literal that the parser accepts can be returned as a GML 3.2 literal as
+/// it is. This requires that all elements are in the GML 3.2 namespace (so GML 2 elements are
+/// excluded), that the root element declares its coordinate reference system, and that every GML
+/// object has a unique `gml:id`.
+pub(super) fn conforms(lexical: &str) -> bool {
+    let Some(root) = Element::parse(lexical.trim()) else {
+        return false;
+    };
+    let mut ids = HashSet::new();
+    root.attribute("srsName").is_some() && is_gml32_element(&root, &mut ids)
+}
+
+fn is_gml32_element<'a>(element: &'a Element, ids: &mut HashSet<&'a str>) -> bool {
+    if element.namespace.as_deref() != Some(GML_NAMESPACE)
+        || GML2_ELEMENTS.contains(&element.name.as_str())
+    {
+        return false;
+    }
+    let id = element.namespaced_attribute(GML_NAMESPACE, "id");
+    let is_valid_id = match id {
+        Some(id) => {
+            GML_OBJECTS.contains(&element.name.as_str())
+                && is_nc_name(id)
+                && ids.insert(id)
+        }
+        // Only the object properties (e.g., gml:name) may lack an id, as they are no objects.
+        None => !GML_OBJECTS.contains(&element.name.as_str()),
+    };
+    is_valid_id
+        && element
+            .children
+            .iter()
+            .all(|child| is_gml32_element(child, ids))
+}
+
+/// Returns whether the value is an XML name without colons, as required for IDs. Only ASCII name
+/// characters are accepted.
+fn is_nc_name(value: &str) -> bool {
+    let mut chars = value.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
 impl Element {
-    /// Parses a document with a single root element.
-    fn parse(input: &str) -> Option<Element> {
-        // The text is not trimmed, as trimming each piece would join the values around a comment.
-        let mut reader = Reader::from_str(input);
-
-        let mut stack: Vec<Element> = Vec::new();
-        let mut root = None;
-        loop {
-            let element = match reader.read_event().ok()? {
-                Event::Start(start) => {
-                    if stack.len() >= MAX_DEPTH {
-                        return None;
-                    }
-                    stack.push(Element::from_start(&reader, &start)?);
-                    continue;
-                }
-                Event::Empty(start) => Element::from_start(&reader, &start)?,
-                Event::End(_) => stack.pop()?,
-                Event::Text(text) => {
-                    let text = text.decode().ok()?;
-                    match stack.last_mut() {
-                        Some(parent) => parent.text.push_str(&text),
-                        // Only whitespace may surround the root element.
-                        None if text.trim().is_empty() => {}
-                        None => return None,
-                    }
-                    continue;
-                }
-                Event::CData(data) => {
-                    stack.last_mut()?.text.push_str(&data.decode().ok()?);
-                    continue;
-                }
-                Event::GeneralRef(reference) => {
-                    // Character references and the predefined entities. Entities declared in a
-                    // DTD are not supported.
-                    let parent = stack.last_mut()?;
-                    match reference.resolve_char_ref().ok()? {
-                        Some(char) => parent.text.push(char),
-                        None => parent
-                            .text
-                            .push_str(resolve_xml_entity(&reference.decode().ok()?)?),
-                    }
-                    continue;
-                }
-                Event::Eof => break,
-                _ => continue,
-            };
-
-            match stack.last_mut() {
-                Some(parent) => parent.children.push(element),
-                None if root.is_none() => root = Some(element),
-                None => return None,
-            }
-        }
-
-        if !stack.is_empty() {
-            return None;
-        }
-        root
-    }
-
-    fn from_start(reader: &Reader<&[u8]>, start: &BytesStart<'_>) -> Option<Element> {
-        let name = std::str::from_utf8(start.local_name().as_ref())
-            .ok()?
-            .to_owned();
-        let attributes = start
-            .attributes()
-            .map(|attribute| {
-                let attribute = attribute.ok()?;
-                let key = std::str::from_utf8(attribute.key.as_ref()).ok()?.to_owned();
-                let value = attribute
-                    .decode_and_unescape_value(reader.decoder())
-                    .ok()?
-                    .into_owned();
-                Some((key, value))
-            })
-            .collect::<Option<Vec<_>>>()?;
-
-        Some(Element {
-            name,
-            attributes,
-            text: String::new(),
-            children: Vec::new(),
-        })
-    }
-
-    fn attribute(&self, name: &str) -> Option<&str> {
-        self.attributes
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.as_str())
-    }
-
     /// Returns false if the element or one of its descendants references a CRS other than CRS84.
     fn uses_only_crs84(&self) -> bool {
         // Surrounding whitespace is not part of a URI attribute.
@@ -232,19 +202,6 @@ impl Element {
         }
     }
 
-    /// Returns the child elements, or `None` if the element also contains text.
-    fn element_content(&self) -> Option<&[Element]> {
-        self.text
-            .trim()
-            .is_empty()
-            .then_some(self.children.as_slice())
-    }
-
-    /// Returns the text, or `None` if the element also contains child elements.
-    fn text_content(&self) -> Option<&str> {
-        self.children.is_empty().then_some(self.text.as_str())
-    }
-
     /// Returns the children, skipping the GML object properties (e.g., `gml:name`), or `None` if
     /// the element also contains text.
     fn geometry_children(&self) -> Option<impl Iterator<Item = &Element>> {
@@ -258,6 +215,9 @@ impl Element {
 
 /// Parses a geometry. The `dimension` is the inherited `srsDimension`, or `None` if no dimension
 /// is declared. The `budget` is the number of points that arcs may still be linearized into.
+///
+/// Multi geometries get the declared dimension, which [`super::normalize`] reconciles with the
+/// dimension of their members.
 fn parse_geometry(
     element: &Element,
     dimension: Option<usize>,
@@ -275,13 +235,10 @@ fn parse_geometry(
             match polygons.len() {
                 0 => Wkt::Polygon(Polygon::empty(wkt_dimension(dimension))),
                 1 => Wkt::Polygon(polygons.pop()?),
-                _ => {
-                    let dim = common_dimension(
-                        polygons.iter().map(Polygon::dimension),
-                        dimension,
-                    )?;
-                    Wkt::MultiPolygon(MultiPolygon::new(polygons, dim))
-                }
+                _ => Wkt::MultiPolygon(MultiPolygon::new(
+                    polygons,
+                    wkt_dimension(dimension),
+                )),
             }
         }
         "MultiPoint" => {
@@ -289,8 +246,7 @@ fn parse_geometry(
                 parse_members(element, &["pointMember", "pointMembers"], |member| {
                     parse_point(named(member, "Point")?, dimension)
                 })?;
-            let dim = common_dimension(points.iter().map(Point::dimension), dimension)?;
-            Wkt::MultiPoint(MultiPoint::new(points, dim))
+            Wkt::MultiPoint(MultiPoint::new(points, wkt_dimension(dimension)))
         }
         "MultiCurve" | "MultiLineString" => {
             let line_strings = parse_members(
@@ -298,11 +254,10 @@ fn parse_geometry(
                 &["curveMember", "curveMembers", "lineStringMember"],
                 |member| parse_curve(member, dimension, budget),
             )?;
-            let dim = common_dimension(
-                line_strings.iter().map(LineString::dimension),
-                dimension,
-            )?;
-            Wkt::MultiLineString(MultiLineString::new(line_strings, dim))
+            Wkt::MultiLineString(MultiLineString::new(
+                line_strings,
+                wkt_dimension(dimension),
+            ))
         }
         "MultiSurface" | "MultiPolygon" => {
             let polygons = parse_members(
@@ -317,9 +272,7 @@ fn parse_geometry(
             .into_iter()
             .flatten()
             .collect::<Vec<_>>();
-            let dim =
-                common_dimension(polygons.iter().map(Polygon::dimension), dimension)?;
-            Wkt::MultiPolygon(MultiPolygon::new(polygons, dim))
+            Wkt::MultiPolygon(MultiPolygon::new(polygons, wkt_dimension(dimension)))
         }
         "MultiGeometry" => {
             let geometries = parse_members(
@@ -327,8 +280,10 @@ fn parse_geometry(
                 &["geometryMember", "geometryMembers"],
                 |member| parse_geometry(member, dimension, budget),
             )?;
-            let dim = common_dimension(geometries.iter().map(Wkt::dimension), dimension)?;
-            Wkt::GeometryCollection(GeometryCollection::new(geometries, dim))
+            Wkt::GeometryCollection(GeometryCollection::new(
+                geometries,
+                wkt_dimension(dimension),
+            ))
         }
         _ => return None,
     };
@@ -381,7 +336,9 @@ fn parse_polygon(
         });
     }
 
-    let dim = common_dimension(rings.iter().map(LineString::dimension), dimension)?;
+    // Empty rings, which the normalization removes, may lack a declared dimension.
+    let non_empty = rings.iter().filter(|ring| ring.num_coords() > 0);
+    let dim = common_dimension(non_empty.map(LineString::dimension), dimension)?;
     Some(Polygon::new(rings, dim))
 }
 
@@ -932,48 +889,9 @@ fn parse_numbers(text: &str) -> Option<Vec<f64>> {
         .collect()
 }
 
-/// Creates a coordinate from two (XY) or three (XYZ) values.
-fn coord(values: &[f64]) -> Option<Coord<f64>> {
-    match *values {
-        [x, y] => Some(Coord {
-            x,
-            y,
-            z: None,
-            m: None,
-        }),
-        [x, y, z] => Some(Coord {
-            x,
-            y,
-            z: Some(z),
-            m: None,
-        }),
-        _ => None,
-    }
-}
-
 /// Returns the element if it has the given local name.
 fn named<'a>(element: &'a Element, name: &str) -> Option<&'a Element> {
     (element.name == name).then_some(element)
-}
-
-/// Returns the dimension shared by all `parts`, or the one given by `dimension` if there are none.
-fn common_dimension(
-    parts: impl IntoIterator<Item = Dimension>,
-    dimension: Option<usize>,
-) -> Option<Dimension> {
-    let mut parts = parts.into_iter();
-    match parts.next() {
-        None => Some(wkt_dimension(dimension)),
-        Some(first) => parts.all(|d| d == first).then_some(first),
-    }
-}
-
-/// Returns the WKT dimension of an empty geometry. Without a declared dimension, it is XY.
-fn wkt_dimension(dimension: Option<usize>) -> Dimension {
-    match dimension {
-        Some(3) => Dimension::XYZ,
-        _ => Dimension::XY,
-    }
 }
 
 /// Writes geometries as GML elements.
@@ -1049,22 +967,32 @@ impl<W: Write> GmlWriter<'_, W> {
         self.end("LineString")
     }
 
+    /// Writes a polygon. An empty polygon has no rings, as a `LinearRing` needs positions.
     fn polygon(&mut self, polygon: &impl PolygonTrait<T = f64>) -> fmt::Result {
         self.start("Polygon")?;
-        if let Some(exterior) = polygon.exterior() {
-            self.out.write_str("<gml:exterior><gml:LinearRing>")?;
-            self.pos_list(&exterior)?;
-            self.out.write_str("</gml:LinearRing></gml:exterior>")?;
-        }
-        for interior in polygon.interiors() {
-            self.out.write_str("<gml:interior><gml:LinearRing>")?;
-            self.pos_list(&interior)?;
-            self.out.write_str("</gml:LinearRing></gml:interior>")?;
+        match polygon
+            .exterior()
+            .filter(|exterior| exterior.num_coords() > 0)
+        {
+            Some(exterior) => {
+                self.member("exterior", |writer| writer.linear_ring(&exterior))?;
+                for interior in polygon.interiors() {
+                    self.member("interior", |writer| writer.linear_ring(&interior))?;
+                }
+            }
+            None if polygon.num_interiors() > 0 => return Err(fmt::Error),
+            None => {}
         }
         self.end("Polygon")
     }
 
-    /// Writes the start tag of a geometry element with a new `gml:id`. The root element also
+    fn linear_ring(&mut self, ring: &impl LineStringTrait<T = f64>) -> fmt::Result {
+        self.start("LinearRing")?;
+        self.pos_list(ring)?;
+        self.end("LinearRing")
+    }
+
+    /// Writes the start tag of a GML object with a new `gml:id`. The root element also
     /// declares the namespace and the coordinate reference system.
     fn start(&mut self, name: &str) -> fmt::Result {
         write!(self.out, r#"<gml:{name} gml:id="g{}""#, self.next_id)?;
@@ -1500,25 +1428,11 @@ mod tests {
             "GEOMETRYCOLLECTION (POINT (1 2), LINESTRING (0 0, 1 1))",
             "GEOMETRYCOLLECTION EMPTY",
             // Empty members and nested collections
+            "MULTIPOINT ((1 2), EMPTY)",
             "MULTIPOLYGON (((0 0, 1 0, 1 1, 0 0)), EMPTY)",
             "GEOMETRYCOLLECTION (POINT (0 0), GEOMETRYCOLLECTION (POINT (1 2), POINT (3 4)))",
         ] {
             assert_eq!(parse_gml(&gml(value)), Some(wkt(value)), "{value}");
         }
-
-        // The WKT parser does not support empty points in multi points.
-        let points = vec![
-            Point::from_coord(Coord {
-                x: 1.0,
-                y: 2.0,
-                z: None,
-                m: None,
-            }),
-            Point::empty(Dimension::XY),
-        ];
-        let multi_point = Wkt::MultiPoint(MultiPoint::new(points, Dimension::XY));
-        let mut out = String::new();
-        write_gml(&mut out, &multi_point, CRS84).unwrap();
-        assert_eq!(parse_gml(&out), Some(multi_point));
     }
 }

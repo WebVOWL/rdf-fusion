@@ -1,8 +1,8 @@
 //! Writing of `geo:wktLiteral` values.
 //!
 //! The output matches the one of the `wkt` crate (e.g., `POINT Z(1 2 3)`), except that numbers are
-//! written by [`write_number`] and that empty members of multi geometries are written as `EMPTY`.
-//! The `wkt` crate writes them as `()`, which is not valid WKT, or panics.
+//! written by [`write_number`]: the `wkt` crate writes `1e300` with 301 digits, and writes
+//! non-finite values, which WKT cannot represent, as `inf` or `NaN`.
 
 use super::write_number;
 use geo_traits::{
@@ -174,7 +174,7 @@ mod tests {
     use super::*;
     use std::str::FromStr;
     use wkt::Wkt;
-    use wkt::types::{Coord, Dimension, MultiPoint, Point};
+    use wkt::types::{Coord, Point};
 
     fn write(value: &str) -> String {
         let mut out = String::new();
@@ -200,41 +200,18 @@ mod tests {
             "MULTIPOLYGON EMPTY",
             "GEOMETRYCOLLECTION (POINT (1 2), LINESTRING (0 0, 1 1))",
             "GEOMETRYCOLLECTION EMPTY",
+            // Empty members
+            "MULTIPOINT ((1 2), EMPTY)",
+            "MULTILINESTRING ((0 0, 1 1), EMPTY)",
+            "MULTIPOLYGON (((0 0, 1 0, 1 1, 0 0)), EMPTY)",
+            "POLYGON ((0 0, 1 0, 1 1, 0 0), EMPTY)",
+            "GEOMETRYCOLLECTION (POINT EMPTY, GEOMETRYCOLLECTION EMPTY)",
         ] {
             let geometry = Wkt::<f64>::from_str(value).unwrap();
             let mut expected = String::new();
             wkt::to_wkt::write_geometry(&mut expected, &geometry).unwrap();
             assert_eq!(write(value), expected, "{value}");
         }
-    }
-
-    #[test]
-    fn writes_empty_members() {
-        for value in [
-            "MULTILINESTRING((0 0,1 1),EMPTY)",
-            "MULTIPOLYGON(((0 0,1 0,1 1,0 0)),EMPTY)",
-            "GEOMETRYCOLLECTION(POINT EMPTY,GEOMETRYCOLLECTION EMPTY)",
-        ] {
-            assert_eq!(write(value), value);
-        }
-
-        // The WKT parser does not support empty points in multi points.
-        let points = vec![
-            Point::from_coord(Coord {
-                x: 1.0,
-                y: 2.0,
-                z: None,
-                m: None,
-            }),
-            Point::empty(Dimension::XY),
-        ];
-        let mut out = String::new();
-        write_wkt(
-            &mut out,
-            &Wkt::MultiPoint(MultiPoint::new(points, Dimension::XY)),
-        )
-        .unwrap();
-        assert_eq!(out, "MULTIPOINT((1 2),EMPTY)");
     }
 
     #[test]

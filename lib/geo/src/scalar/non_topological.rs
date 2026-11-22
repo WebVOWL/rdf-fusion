@@ -18,7 +18,7 @@ use crate::{
         geometries_to_geometry::GeometriesToGeometry,
         geometry_to_boolean::GeometryToBoolean,
         geometry_to_geometry::GeometryToGeometry,
-        geometry_to_iri::GetSrid,
+        geometry_to_iri::{GEOF_GEOMETRY_TYPE, GetSrid},
         geometry_to_numeric::{
             GeometryAndUnitToFloat, GeometryToExtent, GeometryToFloat, GeometryToInt,
         },
@@ -125,9 +125,7 @@ impl Display for NonTopological {
             Self::Transform => "http://www.opengis.net/def/function/geosparql/transform",
             Self::GetSRID => "http://www.opengis.net/def/function/geosparql/getSRID",
 
-            Self::GeometryType => {
-                "http://www.opengis.net/def/function/geosparql/geometryType"
-            }
+            Self::GeometryType => GEOF_GEOMETRY_TYPE,
             Self::GeometryToBoolean(op) => match op {
                 GeometryToBoolean::Is3D => {
                     "http://www.opengis.net/def/function/geosparql/is3D"

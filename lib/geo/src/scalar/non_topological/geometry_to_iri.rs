@@ -4,7 +4,6 @@ use datafusion::common::exec_err;
 use datafusion::logical_expr::{
     ColumnarValue, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature, Volatility,
 };
-use geo_traits::{GeometryTrait, GeometryType};
 use rdf_fusion_common::vocab::xsd;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::plain_term::{PlainTermArray, PlainTermType};
@@ -20,11 +19,16 @@ use rdf_fusion_functions::scalar::{
     ScalarSparqlFunctionArgs, SparqlUDFTypeSignatureBuilder,
 };
 use std::fmt::{Debug, Display, Formatter};
+use std::sync::Arc;
 
-use crate::encoding::{GeometryFamily, GeometryFamilyArray, GeometryFormat};
+use crate::encoding::{GeometryFamily, GeometryFamilyArray, GeometryFormat, GeometryKind};
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
 use crate::util::functions::get_downcast_to_geo_family_arr;
+
+/// geof:geometryType
+pub const GEOF_GEOMETRY_TYPE: &str =
+    "http://www.opengis.net/def/function/geosparql/geometryType";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GetSrid;
@@ -68,17 +72,17 @@ impl ModularUDFImpl for GetSrid {
 /// Creates `geof:geometryType(geom)`, which returns the Simple Features type of a geometry
 /// (e.g., `sf:Point`) as an `xsd:anyURI`.
 ///
-/// The type is parsed from the lexical form of the literal, as the GeoArrow geometries lose details
-/// (e.g., a collection with a single member becomes the member). Plain terms are parsed directly,
-/// without creating GeoArrow geometries. Arguments that are not geometries yield an unbound result.
-pub fn geo_geometry_type_udf(encodings: RdfFusionEncodings) -> ScalarUDF {
-    ScalarUDF::new_from_impl(GeometryTypeSparqlUDF::new(encodings))
+/// The type is the one of the literal, which the GeoArrow geometry may lose (e.g., a collection
+/// with a single member becomes the member). Typed values store it when they are parsed, and plain
+/// terms are parsed directly, without creating GeoArrow geometries. Both accept the same literals.
+/// Arguments that are not geometries yield an unbound result.
+pub fn geo_geometry_type_udf(encodings: RdfFusionEncodings) -> Arc<ScalarUDF> {
+    Arc::new(ScalarUDF::new_from_impl(GeometryTypeSparqlUDF::new(encodings)))
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct GeometryTypeSparqlUDF {
     encodings: RdfFusionEncodings,
-    name: String,
     signature: Signature,
 }
 
@@ -100,7 +104,6 @@ impl GeometryTypeSparqlUDF {
             .build();
         Self {
             encodings,
-            name: NonTopological::GeometryType.to_string(),
             signature: Signature::new(type_signature, Volatility::Immutable),
         }
     }
@@ -108,7 +111,7 @@ impl GeometryTypeSparqlUDF {
 
 impl ScalarUDFImpl for GeometryTypeSparqlUDF {
     fn name(&self) -> &str {
-        &self.name
+        GEOF_GEOMETRY_TYPE
     }
 
     fn signature(&self) -> &Signature {
@@ -177,44 +180,33 @@ fn plain_term_geometry_types(terms: &PlainTermArray) -> PlainTermArray {
                 return None;
             }
             let format = GeometryFormat::from_datatype(parts.data_type.value(i))?;
-            geometry_type(format, parts.value.value(i))
+            let geometry = format.parse(parts.value.value(i))?;
+            Some(sf_type(GeometryKind::of(&geometry)))
         })
         .collect();
     any_uri_literals(iris)
 }
 
-/// Returns the types of the geometries, which are parsed from their stored lexical forms.
+/// Returns the types of the geometries, which are stored with them.
 fn family_geometry_types(geometries: &GeometryFamilyArray) -> PlainTermArray {
     let iris = (0..geometries.inner_ref().len())
-        .map(|i| geometry_type(geometries.format(i), geometries.lexical(i)?))
+        .map(|i| geometries.kind(i).map(sf_type))
         .collect();
     any_uri_literals(iris)
 }
 
-/// Returns the type of the literal with the given format and lexical form, or `None` if the
-/// literal is invalid.
-fn geometry_type(format: GeometryFormat, lexical: &str) -> Option<&'static str> {
-    format.parse(lexical).map(|geometry| sf_type(&geometry))
-}
-
-/// Returns the IRI of the Simple Features class of the geometry.
-fn sf_type(geometry: &impl GeometryTrait<T = f64>) -> &'static str {
-    match geometry.as_type() {
-        GeometryType::Point(_) => "http://www.opengis.net/ont/sf#Point",
-        GeometryType::LineString(_) => "http://www.opengis.net/ont/sf#LineString",
-        GeometryType::Polygon(_) | GeometryType::Rect(_) => {
-            "http://www.opengis.net/ont/sf#Polygon"
-        }
-        GeometryType::MultiPoint(_) => "http://www.opengis.net/ont/sf#MultiPoint",
-        GeometryType::MultiLineString(_) => {
-            "http://www.opengis.net/ont/sf#MultiLineString"
-        }
-        GeometryType::MultiPolygon(_) => "http://www.opengis.net/ont/sf#MultiPolygon",
-        GeometryType::GeometryCollection(_) => {
+/// Returns the IRI of the Simple Features class of the geometry type.
+fn sf_type(kind: GeometryKind) -> &'static str {
+    match kind {
+        GeometryKind::Point => "http://www.opengis.net/ont/sf#Point",
+        GeometryKind::LineString => "http://www.opengis.net/ont/sf#LineString",
+        GeometryKind::Polygon => "http://www.opengis.net/ont/sf#Polygon",
+        GeometryKind::MultiPoint => "http://www.opengis.net/ont/sf#MultiPoint",
+        GeometryKind::MultiLineString => "http://www.opengis.net/ont/sf#MultiLineString",
+        GeometryKind::MultiPolygon => "http://www.opengis.net/ont/sf#MultiPolygon",
+        GeometryKind::GeometryCollection => {
             "http://www.opengis.net/ont/sf#GeometryCollection"
         }
-        GeometryType::Triangle(_) => "http://www.opengis.net/ont/sf#Triangle",
-        GeometryType::Line(_) => "http://www.opengis.net/ont/sf#Line",
     }
 }
 
@@ -230,73 +222,20 @@ fn any_uri_literals(iris: StringArray) -> PlainTermArray {
 }
 
 #[cfg(test)]
-mod get_srid_tests {
-    use crate::{
-        constants::{GEO_WKT_LITERAL, crs::CRS84},
-        scalar::non_topological::{geo_get_srid_udf, geometry_to_iri::GetSrid},
-        test_utils::{create_default_encodings, evaluate_function_for_test},
-    };
-    use datafusion::arrow::array::{Array, StringArray};
-    use rdf_fusion_encoding::{
-        EncodingArray, plain_term::PlainTermArray, typed_family::TypedFamilyArray,
-    };
-    use std::sync::Arc;
-
-    const EPSG_25832: &str = "http://www.opengis.net/def/crs/EPSG/0/25832";
-    const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
-
-    #[tokio::test]
-    async fn test_get_srid() {
-        let encodings = create_default_encodings();
-        let tf_encoding = Arc::clone(encodings.typed_family());
-
-        let input = PlainTermArray::try_new_literals(
-            StringArray::from(vec![
-                "POINT (10 20)".to_owned(),
-                format!("<{EPSG_25832}> POINT (724000 6176000)"),
-                "5".to_owned(),
-            ]),
-            StringArray::from(vec![GEO_WKT_LITERAL, GEO_WKT_LITERAL, XSD_INTEGER]),
-            StringArray::new_null(3),
-            None,
-        )
-        .unwrap();
-        let input = tf_encoding
-            .cast_from_plain_term_array(&input)
-            .unwrap()
-            .into_array_ref();
-
-        let udf = geo_get_srid_udf(encodings);
-        assert_eq!(udf.name(), GetSrid.to_string());
-        let batches = evaluate_function_for_test(input, udf)
-            .collect()
-            .await
-            .unwrap();
-        let output =
-            TypedFamilyArray::try_new(tf_encoding, Arc::clone(batches[0].column(1)))
-                .unwrap()
-                .as_plain_term_array()
-                .unwrap();
-        let parts = output.as_parts();
-
-        assert_eq!(parts.value.value(0), CRS84);
-        assert_eq!(parts.value.value(1), EPSG_25832);
-        assert!(parts.struct_array.is_null(2));
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::constants::crs::CRS84;
+    use crate::constants::{
+        GEO_GEOJSON_LITERAL, GEO_GML_LITERAL, GEO_KML_LITERAL, GEO_WKT_LITERAL,
+    };
+    use crate::scalar::non_topological::geo_get_srid_udf;
     use crate::test_utils::{create_default_encodings, evaluate_function_for_test};
     use datafusion::arrow::array::ArrayRef;
-    use crate::encoding::{GEO_GEOJSON_LITERAL, GEO_GML_LITERAL, GEO_WKT_LITERAL};
-    use std::sync::Arc;
 
     const SF: &str = "http://www.opengis.net/ont/sf#";
 
     /// Literals, and the local name of their Simple Features type (`None` if unbound).
-    const CASES: [(&str, &str, Option<&str>); 9] = [
+    const CASES: [(&str, &str, Option<&str>); 14] = [
         ("POINT (1 2)", GEO_WKT_LITERAL, Some("Point")),
         // GeoArrow stores these as a point, and cannot convert an empty point.
         (
@@ -320,6 +259,30 @@ mod tests {
             GEO_GEOJSON_LITERAL,
             Some("Polygon"),
         ),
+        (
+            "<MultiGeometry><Point><coordinates>1,2</coordinates></Point></MultiGeometry>",
+            GEO_KML_LITERAL,
+            Some("GeometryCollection"),
+        ),
+        // A collection gets the dimension of its members.
+        (
+            "GEOMETRYCOLLECTION (POINT Z (1 2 3))",
+            GEO_WKT_LITERAL,
+            Some("GeometryCollection"),
+        ),
+        // The members of a collection must have the same dimension.
+        (
+            "GEOMETRYCOLLECTION (POINT Z (1 2 3), POINT (1 2))",
+            GEO_WKT_LITERAL,
+            None,
+        ),
+        // Empty literals are empty collections, and GeoJSON points may have empty coordinates.
+        ("", GEO_WKT_LITERAL, Some("GeometryCollection")),
+        (
+            r#"{"type":"Point","coordinates":[]}"#,
+            GEO_GEOJSON_LITERAL,
+            Some("Point"),
+        ),
         // An invalid literal does not affect the other rows.
         ("garbage", GEO_WKT_LITERAL, None),
         ("5", "http://www.w3.org/2001/XMLSchema#integer", None),
@@ -342,7 +305,7 @@ mod tests {
 
     async fn evaluate(input: ArrayRef) -> ArrayRef {
         let udf = geo_geometry_type_udf(create_default_encodings());
-        let batches = evaluate_function_for_test(input, Arc::new(udf))
+        let batches = evaluate_function_for_test(input, udf)
             .collect()
             .await
             .unwrap();
@@ -396,5 +359,48 @@ mod tests {
             udf.name(),
             "http://www.opengis.net/def/function/geosparql/geometryType"
         );
+        assert_eq!(NonTopological::GeometryType.to_string(), udf.name());
+    }
+
+    const EPSG_25832: &str = "http://www.opengis.net/def/crs/EPSG/0/25832";
+    const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
+
+    #[tokio::test]
+    async fn test_get_srid() {
+        let encodings = create_default_encodings();
+        let tf_encoding = Arc::clone(encodings.typed_family());
+
+        let input = PlainTermArray::try_new_literals(
+            StringArray::from(vec![
+                "POINT (10 20)".to_owned(),
+                format!("<{EPSG_25832}> POINT (724000 6176000)"),
+                "5".to_owned(),
+            ]),
+            StringArray::from(vec![GEO_WKT_LITERAL, GEO_WKT_LITERAL, XSD_INTEGER]),
+            StringArray::new_null(3),
+            None,
+        )
+        .unwrap();
+        let input = tf_encoding
+            .cast_from_plain_term_array(&input)
+            .unwrap()
+            .into_array_ref();
+
+        let udf = geo_get_srid_udf(encodings);
+        assert_eq!(udf.name(), GetSrid.to_string());
+        let batches = evaluate_function_for_test(input, udf)
+            .collect()
+            .await
+            .unwrap();
+        let output =
+            TypedFamilyArray::try_new(tf_encoding, Arc::clone(batches[0].column(1)))
+                .unwrap()
+                .as_plain_term_array()
+                .unwrap();
+        let parts = output.as_parts();
+
+        assert_eq!(parts.value.value(0), CRS84);
+        assert_eq!(parts.value.value(1), EPSG_25832);
+        assert!(parts.struct_array.is_null(2));
     }
 }

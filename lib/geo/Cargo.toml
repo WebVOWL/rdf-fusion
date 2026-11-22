@@ -23,15 +23,10 @@ RDF Fusion GeoSPARQL Extension
     datafusion.workspace=true
     geo={git="https://github.com/WebVOWL/geo", branch="geo-0.33.2", version="0.33.2"}
     geo-traits={version="0.3", features=["geo-types"]}
-    geo-types="0.7"
     geoarrow="0.9"                                                                    # uses Arrow v59
-    geojson={version="1.0.0", features=["geo-types"]}
     itertools.workspace=true
-    kml={version="0.15", default-features=false, features=["geo-types"]}
     proj={version="0.32", features=["bundled_proj", "bundled_proj_sqlite"]}
-    # Not the workspace version (0.37, used by the testsuite), as the GML parser relies on the
-    # reference events of quick-xml 0.38+.
-    quick-xml="0.39"
+    quick-xml.workspace=true
     rand.workspace=true
     rdf-fusion-common.workspace=true
     rdf-fusion-encoding.workspace=true
@@ -39,9 +34,10 @@ RDF Fusion GeoSPARQL Extension
     rdf-fusion-extensions.workspace=true
     rdf-fusion-functions.workspace=true
     rdf-fusion-storage.workspace=true
+    serde_json.workspace=true
     tokio.workspace=true
     uom="0.38.0"
-    wkt="0.14"
+    wkt="0.15"
 
 [dev-dependencies]
     criterion={workspace=true, features=["async_tokio"]}
