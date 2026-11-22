@@ -1,6 +1,7 @@
 mod crs;
 
 pub use crs::{Crs, CrsCache};
+use datafusion::common::exec_err;
 
 use crate::plain_term::{PlainTermArray, PlainTermType};
 use crate::typed_family::families::{FamilyArray, TypeClaim, TypedFamily};
@@ -9,7 +10,7 @@ use datafusion::arrow::array::{
     Array, ArrayRef, AsArray, BinaryArray, BooleanArray, GenericBinaryBuilder,
     StringArray, StringBuilder, StructArray,
 };
-use datafusion::arrow::buffer::{BooleanBuffer, NullBuffer};
+use datafusion::arrow::buffer::NullBuffer;
 use datafusion::arrow::datatypes::{DataType, Field, Fields};
 use datafusion::arrow::error::ArrowError;
 use geo::Geometry;
@@ -18,7 +19,7 @@ use geoarrow::array::{
     GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, GeometryBuilder,
 };
 use geoarrow::datatypes::{CoordType, GeometryType};
-use rdf_fusion_common::{AResult, NamedNode};
+use rdf_fusion_common::{AResult, DFResult, NamedNode};
 use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -87,48 +88,29 @@ impl TypedFamily for GeometryFamily {
         let parts = array.as_parts();
         let len = parts.struct_array.len();
         let mut geometries = GeometryBuilder::new(GEOMETRY_TYPE.clone());
-        let mut crs = StringBuilder::with_capacity(len, 0);
-        let mut valid = Vec::with_capacity(len);
-
-        let mut crs_cache = CrsCache::default();
+        let mut crss = StringBuilder::with_capacity(len, 0);
 
         for i in 0..len {
-            let pushed = match parse_wkt_literal(parts.value.value(i)) {
-                Some(WktLiteral {
+            match parse_wkt_literal(parts.value.value(i))? {
+                WktLiteral {
                     crs: None,
                     geometry,
-                }) => geometries
-                    .push_geometry(Some(&geometry))
-                    .is_ok()
-                    .then_some(None),
-                Some(WktLiteral {
-                    crs: Some(original),
-                    geometry,
-                }) => geometry
-                    .try_to_geometry()
-                    .and_then(|g| crs_cache.reproject(g, &original, CRS84))
-                    .filter(|g| geometries.push_geometry(Some(g)).is_ok())
-                    .map(|_| Some(original)),
-                None => None,
+                } => {
+                    geometries.push_geometry(Some(&geometry))?;
+                    crss.append_option(Some(CRS84));
+                }
+                WktLiteral { crs, geometry } => {
+                    geometries.push_geometry(Some(&geometry))?;
+                    crss.append_option(crs);
+                }
             };
-            match pushed {
-                Some(original_crs) => {
-                    crs.append_option(original_crs);
-                    valid.push(true);
-                }
-                None => {
-                    geometries.push_null();
-                    crs.append_null();
-                    valid.push(false);
-                }
-            }
         }
+        let geometry_arr = geometries.finish();
+        let nulls = geometry_arr
+            .logical_nulls() // If there is no NullBuffer then all values are valid
+            .unwrap_or_else(|| NullBuffer::new_valid(geometry_arr.len()));
 
-        GeometryFamilyArray::try_new(
-            geometries.finish(),
-            crs.finish(),
-            NullBuffer::from(BooleanBuffer::from(valid)),
-        )
+        GeometryFamilyArray::try_new(geometry_arr, crss.finish(), nulls)
     }
 }
 
@@ -165,23 +147,24 @@ pub struct WktLiteral {
 }
 
 /// Only accepts the CRS84 coordinate reference system (need fix to support other coordinate systems)
-pub fn parse_wkt_literal(lexical: &str) -> Option<WktLiteral> {
+pub fn parse_wkt_literal(lexical: &str) -> DFResult<WktLiteral> {
     let mut s = lexical.trim();
-    let mut crs = None;
 
-    if let Some(rest) = s.strip_prefix('<') {
-        let (iri, rest) = rest.split_once('>')?;
-        if iri.is_empty() || iri.contains(char::is_whitespace) {
-            return None;
-        }
-        if iri != CRS84 {
-            crs = Some(iri.to_owned());
-        }
-        s = rest.trim_start();
-    }
+    let crs = s
+        .strip_prefix('<')
+        .and_then(|rest| rest.split_once('>'))
+        .and_then(|(iri, rest)| {
+            s = rest.trim_start();
+            if iri.is_empty() || iri.contains(char::is_whitespace) {
+                None
+            } else {
+                Some(iri.to_owned())
+            }
+        });
 
-    let geometry = Wkt::from_str(s).ok()?;
-    Some(WktLiteral { crs, geometry })
+    Wkt::from_str(s)
+        .map(|geometry| WktLiteral { crs, geometry })
+        .or_else(|err| exec_err!("{err}"))
 }
 
 impl Debug for GeometryFamily {
@@ -199,12 +182,12 @@ pub struct GeometryFamilyArray {
 impl GeometryFamilyArray {
     pub fn try_new(
         geometries: GeometryArray,
-        crs: StringArray,
+        crss: StringArray,
         nulls: NullBuffer,
     ) -> AResult<Self> {
         let array = StructArray::try_new(
             FIELDS.clone(),
-            vec![geometries.to_array_ref(), Arc::new(crs) as ArrayRef],
+            vec![geometries.to_array_ref(), Arc::new(crss) as ArrayRef],
             (nulls.null_count() > 0).then_some(nulls),
         )?;
         Ok(Self {
@@ -446,16 +429,16 @@ mod tests {
         let epsg = parse_wkt_literal(&format!("<{EPSG_4326}> POINT(55.7 12.6)")).unwrap();
         assert_eq!(epsg.crs.as_deref(), Some(EPSG_4326));
 
-        assert!(parse_wkt_literal("POLYGON ((0 0, 10 0, 10 10, 0 0))").is_some());
+        assert!(parse_wkt_literal("POLYGON ((0 0, 10 0, 10 10, 0 0))").is_ok());
     }
 
     #[test]
     fn rejects_invaid() {
-        assert!(parse_wkt_literal("POINT(a b)").is_none());
-        assert!(parse_wkt_literal("NOT WKT").is_none());
-        assert!(parse_wkt_literal("<unterminated POINT(1 2)").is_none());
-        assert!(parse_wkt_literal("<> POINT(1 2)").is_none());
-        assert!(parse_wkt_literal(&format!("<{EPSG_4326}> NOT WKT")).is_none());
+        assert!(parse_wkt_literal("POINT(a b)").is_err());
+        assert!(parse_wkt_literal("NOT WKT").is_err());
+        assert!(parse_wkt_literal("<unterminated POINT(1 2)").is_err());
+        assert!(parse_wkt_literal("<> POINT(1 2)").is_err());
+        assert!(parse_wkt_literal(&format!("<{EPSG_4326}> NOT WKT")).is_err());
     }
 
     #[test]
