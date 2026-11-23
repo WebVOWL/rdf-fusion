@@ -3122,9 +3122,8 @@ dependencies = [
 
 [[package]]
 name = "geo"
-version = "0.33.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "30eb1fdc57c1e5cfd11826fe0caec4b9dc7901f3758263bb506228d88c8d9e9a"
+version = "0.33.2"
+source = "git+https://github.com/WebVOWL/geo?branch=geo-0.33.2#554cfee9ebd7f6adf45674f93543e22a329cff5f"
 dependencies = [
  "earcut",
  "float_next_after",
