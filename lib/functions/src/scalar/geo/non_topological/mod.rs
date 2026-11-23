@@ -20,7 +20,7 @@ use rdf_fusion_encoding::typed_family::{
 use std::iter::FromIterator;
 use std::sync::Arc;
 
-use crate::scalar::geo::projections::to_wm;
+use crate::scalar::geo::projections::{from_wm, to_wm};
 
 pub mod buffer;
 pub mod distance;
@@ -173,17 +173,21 @@ fn make_binary_wm_geometry_args_with_crs(
     })
 }
 
-/// Turn a [Vec] of [Optional](Option) [Geometries](Geometry)
+/// Turn a [Vec] of [Optional](Option) [Geometries](Geometry) projected to [EPSG:3857](to_wm) and their [CRSs](str)
 /// into a [GeometryFamilyArray] using the given [TypedFamilyEncodingRef].
 fn results_to_geo_family_arr(
-    results: Vec<Option<Geometry>>,
+    results: Vec<Option<(Geometry, &str)>>,
     tf_encoding: &TypedFamilyEncodingRef,
 ) -> AResult<TypedFamilyArray> {
+    let (geoms, crss): (Vec<_>, Vec<_>) = results.into_iter().map(|p| p.unzip()).unzip();
     let builder = GeometryBuilder::from_nullable_geometries(
-        results.as_slice(),
+        geoms.as_slice(),
         GeometryType::new(Default::default()),
     )?;
-    tf_encoding.create_array_from_family(GeometryFamilyArray::from(builder.finish()))
+    tf_encoding.create_array_from_family(GeometryFamilyArray::from((
+        builder.finish(),
+        crss.into(),
+    )))
 }
 
 /// Given an [IntoIterator] of [Optional](Option) [DFResults](DFResult) collect its items into a [FromIterator] of [Options](Option)
@@ -201,13 +205,23 @@ where
         .collect()
 }
 
-/// Turn an [Iterator] of [Optional](Option) [DFResults](DFResult) with [Geometries](Geometry)
+/// Turn an [Iterator] of [Optional](Option) [DFResults](DFResult) with [Geometries](Geometry) projected to [EPSG:3857](to_wm) and their [CRSs](str)
 /// into a [GeometryFamilyArray] using the given [TypedFamilyEncodingRef].
-fn transposed_results_to_geo_family_arr(
-    results: impl Iterator<Item = Option<DFResult<Geometry>>>,
+fn wm_results_to_geo_family_arr<'a>(
+    results: impl Iterator<Item = Option<DFResult<(Geometry, &'a str)>>>,
     tf_encoding: &TypedFamilyEncodingRef,
 ) -> AResult<TypedFamilyArray> {
-    results_to_geo_family_arr(transpose_results(results)?, tf_encoding)
+    results_to_geo_family_arr(transpose_results(results_from_wm(results))?, tf_encoding)
+}
+
+/// Given an [Iterator] of [Optional](Option) [DFResults](DFResult) with [Geometries](Geometry) projected to [EPSG:3857](to_wm) and their [CRSs](str),
+/// [project](from_wm) all the [Geometries](Geometry) to their [CRS](str).
+fn results_from_wm<'a>(
+    results: impl Iterator<Item = Option<DFResult<(Geometry, &'a str)>>>,
+) -> impl Iterator<Item = Option<DFResult<(Geometry, &'a str)>>> {
+    results.map(|opt_res_p| {
+        opt_res_p.map(|res_p| res_p.and_then(|(g, crs)| Ok((from_wm(g, crs)?, crs))))
+    })
 }
 
 /// Return the number of dimensions of the given [Geometry], that is, whether the geometry represents a point (0), a line (1) or an area (2).

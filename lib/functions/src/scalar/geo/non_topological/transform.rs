@@ -1,7 +1,7 @@
 use crate::scalar::error::SparqlUDFCreationError;
 use crate::scalar::extension_helpers::modular::{ModularScalarUDF, ModularUDFTrait};
 use crate::scalar::geo::non_topological::non_topological::NonTopological;
-use crate::scalar::geo::non_topological::{results_to_geo_family_arr, transpose_results};
+use crate::scalar::geo::non_topological::wm_results_to_geo_family_arr;
 use crate::scalar::geo::projections::transform_crs;
 use datafusion::arrow::array::{Array, StringArray};
 
@@ -161,18 +161,22 @@ impl ModularUDFTrait for Transform {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, StringArray);
     type Args<'a> = Option<(Geometry, &'a str, &'a str)>;
-    type Return = Option<DFResult<Geometry>>;
+    type Return<'b> = Option<DFResult<(Geometry, &'b str)>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        |args| args.map(|(g, crs_from, crs_to)| transform_crs(g, crs_from, crs_to))
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
+        |args| {
+            args.map(|(g, crs_from, crs_to)| {
+                transform_crs(g, crs_from, crs_to).map(|g| (g, crs_to))
+            })
+        }
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         // According to the specification, geof:transform must raise an error if a transformation is not (mathematically) possible
-        results_to_geo_family_arr(transpose_results(results)?, tf_encoding)
+        wm_results_to_geo_family_arr(results, tf_encoding)
     }
 
     fn get_downcast_args(

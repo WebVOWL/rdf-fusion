@@ -37,9 +37,9 @@ impl ModularUDFTrait for MetricDistance {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray);
     type Args<'a> = Option<DFResult<(Geometry, Geometry)>>;
-    type Return = Option<DFResult<f64>>;
+    type Return<'b> = Option<DFResult<f64>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| args.map(|res| res.map(|(a, b)| Euclidean.distance(&a, &b)))
     }
 
@@ -55,8 +55,8 @@ impl ModularUDFTrait for MetricDistance {
         make_binary_wm_geometry_args(downcast_args)
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
@@ -84,9 +84,9 @@ impl ModularUDFTrait for Distance {
     const ARITY: usize = 3;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray, IriFamilyArray);
     type Args<'a> = Option<DFResult<(Geometry, Geometry, &'a str)>>;
-    type Return = Option<DFResult<f64>>;
+    type Return<'b> = Option<DFResult<f64>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.map(|res| {
                 res.and_then(|(a, b, uom)| meters_to_uom(Euclidean.distance(&a, &b), uom))
@@ -133,8 +133,8 @@ impl ModularUDFTrait for Distance {
         })
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(

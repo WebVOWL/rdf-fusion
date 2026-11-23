@@ -232,9 +232,9 @@ impl ModularUDFTrait for RelateOp {
     const ARITY: usize = 3;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray, StringFamilyArray);
     type Args<'a> = Option<DFResult<(Geometry, Geometry, &'a str)>>;
-    type Return = Option<DFResult<bool>>;
+    type Return<'b> = Option<DFResult<bool>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.map(|res| {
                 res.and_then(|(lhs, rhs, spec)| {
@@ -285,8 +285,8 @@ impl ModularUDFTrait for RelateOp {
         })
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(BooleanFamilyArray::new(transpose_results(

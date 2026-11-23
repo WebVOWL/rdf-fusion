@@ -1,10 +1,10 @@
 use crate::scalar::extension_helpers::modular::ModularScalarUDF;
-use crate::scalar::geo::projections::{from_wm, to_wm};
+use crate::scalar::geo::projections::to_wm;
 use crate::scalar::geo::uom::as_length;
 use crate::scalar::{
     extension_helpers::modular::ModularUDFTrait,
     geo::non_topological::{
-        non_topological::NonTopological, transposed_results_to_geo_family_arr,
+        non_topological::NonTopological, wm_results_to_geo_family_arr,
     },
 };
 use datafusion::logical_expr::ScalarUDF;
@@ -34,13 +34,12 @@ impl ModularUDFTrait for MetricBuffer {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, NumericFamilyArray);
     type Args<'a> = Option<DFResult<(Geometry, f64, &'a str)>>;
-    type Return = Option<DFResult<Geometry>>;
+    type Return<'b> = Option<DFResult<(Geometry, &'b str)>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| match args {
-            Some(Ok((g, d, crs))) => {
-                g.buffer(d).try_to_geometry().map(|g| from_wm(g, crs))
-            }
+            Some(Ok((g, d, crs))) => g.buffer(d).try_to_geometry().map(|g| Ok((g, crs))),
+            Some(Err(err)) => Some(Err(err)),
             _ => None,
         }
     }
@@ -85,11 +84,11 @@ impl ModularUDFTrait for MetricBuffer {
         })
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        transposed_results_to_geo_family_arr(results, tf_encoding)
+        wm_results_to_geo_family_arr(results, tf_encoding)
     }
 }
 
@@ -112,9 +111,9 @@ impl ModularUDFTrait for Buffer {
     const ARITY: usize = 3;
     type DowncastArgs = (GeometryFamilyArray, NumericFamilyArray, IriFamilyArray);
     type Args<'a> = Option<DFResult<(Geometry, f64, &'a str, &'a str)>>;
-    type Return = Option<DFResult<Geometry>>;
+    type Return<'b> = Option<DFResult<(Geometry, &'b str)>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| match args {
             Some(Ok((g, d, uom, crs))) => as_length(d, uom)
                 .map(|d| {
@@ -122,7 +121,8 @@ impl ModularUDFTrait for Buffer {
                         .try_to_geometry()
                 })
                 .transpose()
-                .map(|res| res.and_then(|g| from_wm(g, crs))),
+                .map(|res| res.and_then(|g: Geometry| Ok((g, crs)))),
+            Some(Err(err)) => Some(Err(err)),
             _ => None,
         }
     }
@@ -172,11 +172,11 @@ impl ModularUDFTrait for Buffer {
         })
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        transposed_results_to_geo_family_arr(results, tf_encoding)
+        wm_results_to_geo_family_arr(results, tf_encoding)
     }
 }
 

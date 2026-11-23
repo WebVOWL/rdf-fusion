@@ -8,6 +8,7 @@ use datafusion::logical_expr::ScalarUDF;
 use geo::Geometry;
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::GeoArrowArrayAccessor;
+use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult, Integer, Numeric};
 use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::typed_family::{
@@ -29,13 +30,13 @@ impl Display for GeometryN {
 impl ModularUDFTrait for GeometryN {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, NumericFamilyArray);
-    type Args<'a> = Option<(Geometry, usize)>;
-    type Return = Option<Geometry>;
+    type Args<'a> = Option<(Geometry, usize, &'a str)>;
+    type Return<'b> = Option<(Geometry, &'b str)>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
-            args.and_then(|(g, n)| match g {
-                Geometry::GeometryCollection(g) => g.into_iter().nth(n),
+            args.and_then(|(g, n, crs)| match g {
+                Geometry::GeometryCollection(g) => g.into_iter().nth(n).map(|g| (g, crs)),
                 _ => None,
             })
         }
@@ -60,13 +61,18 @@ impl ModularUDFTrait for GeometryN {
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs) = downcast_args;
-        lhs.geometries().iter().zip(0..rhs.len()).map(|p| match p {
-            (Some(Ok(g)), u) => g.try_to_geometry().and_then(|g| {
+        izip!(
+            lhs.geometries().iter(),
+            0..rhs.len(),
+            lhs.crs_array().iter()
+        )
+        .map(|p| match p {
+            (Some(Ok(g)), u, Some(crs)) => g.try_to_geometry().and_then(|g| {
                 rhs.get_numeric_opt(u).and_then(|n| {
                     Some(match n {
                         // Indices may be given as i32 or i64
-                        Numeric::Int(i) => (g, Integer::from(i).as_i64().as_usize()),
-                        Numeric::Integer(i) => (g, i.as_i64().as_usize()),
+                        Numeric::Int(i) => (g, Integer::from(i).as_i64().as_usize(), crs),
+                        Numeric::Integer(i) => (g, i.as_i64().as_usize(), crs),
                         _ => None?,
                     })
                 })
@@ -75,8 +81,8 @@ impl ModularUDFTrait for GeometryN {
         })
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         results_to_geo_family_arr(results.collect(), tf_encoding)

@@ -40,9 +40,9 @@ impl ModularUDFTrait for GeometryToBoolean {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = Option<(ArrowGeometry<'a>, &'a str)>;
-    type Return = Option<DFResult<bool>>;
+    type Return<'b> = Option<DFResult<bool>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.and_then(match self {
                 Self::Is3D => |(g, _crs): (ArrowGeometry<'_>, &str)| {
@@ -67,8 +67,8 @@ impl ModularUDFTrait for GeometryToBoolean {
         }
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(BooleanFamilyArray::new(transpose_results(

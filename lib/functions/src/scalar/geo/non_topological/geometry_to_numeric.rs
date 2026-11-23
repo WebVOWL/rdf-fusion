@@ -40,9 +40,9 @@ impl ModularUDFTrait for GeometryToFloat {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = Option<DFResult<Geometry>>;
-    type Return = Option<DFResult<f64>>;
+    type Return<'b> = Option<DFResult<f64>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.map(|res| {
                 res.map(|g| match self {
@@ -71,8 +71,8 @@ impl ModularUDFTrait for GeometryToFloat {
         make_unary_wm_geometry_args(downcast_args)
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
@@ -103,9 +103,9 @@ impl ModularUDFTrait for GeometryToInt {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = Option<ArrowGeometry<'a>>;
-    type Return = Option<i32>;
+    type Return<'b> = Option<i32>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.and_then(match self {
                 Self::CoordinateDimension => {
@@ -144,8 +144,8 @@ impl ModularUDFTrait for GeometryToInt {
         make_unary_arrow_geometry_args(downcast_args)
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding
@@ -173,9 +173,9 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, IriFamilyArray);
     type Args<'a> = Option<DFResult<(Geometry, &'a str)>>;
-    type Return = Option<DFResult<f64>>;
+    type Return<'b> = Option<DFResult<f64>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.map(|res| {
                 res.and_then(|(g, uom)| match self {
@@ -227,8 +227,8 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
         })
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding.create_array_from_family(NumericFamilyArray::new_doubles(
@@ -259,9 +259,9 @@ impl ModularUDFTrait for GeometryToExtent {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = Option<ArrowGeometry<'a>>;
-    type Return = Option<f64>;
+    type Return<'b> = Option<f64>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.and_then(match self {
                 Self::MaxX => |g: ArrowGeometry| {
@@ -311,8 +311,8 @@ impl ModularUDFTrait for GeometryToExtent {
         make_unary_arrow_geometry_args(downcast_args)
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding

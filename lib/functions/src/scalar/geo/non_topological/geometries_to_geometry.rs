@@ -9,12 +9,9 @@ use rdf_fusion_encoding::typed_family::{
 
 use crate::scalar::{
     extension_helpers::modular::ModularUDFTrait,
-    geo::{
-        non_topological::{
-            get_downcast_to_binary_geo_family_arr, make_binary_wm_geometry_args_with_crs,
-            non_topological::NonTopological, transposed_results_to_geo_family_arr,
-        },
-        projections::from_wm,
+    geo::non_topological::{
+        get_downcast_to_binary_geo_family_arr, make_binary_wm_geometry_args_with_crs,
+        non_topological::NonTopological, wm_results_to_geo_family_arr,
     },
 };
 use std::fmt::{Debug, Display, Formatter};
@@ -39,9 +36,9 @@ impl ModularUDFTrait for GeometriesToGeometry {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray);
     type Args<'a> = Option<DFResult<(Geometry, Geometry, &'a str)>>;
-    type Return = Option<DFResult<Geometry>>;
+    type Return<'b> = Option<DFResult<(Geometry, &'b str)>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         use Geometry::MultiPolygon as MP;
         use Geometry::Polygon as P;
         |args| match args {
@@ -53,7 +50,7 @@ impl ModularUDFTrait for GeometriesToGeometry {
                     _ => None?,
                 })
                 .try_to_geometry()
-                .map(|g| from_wm(g, crs)),
+                .map(|g| Ok((g, crs))),
 
                 Self::Intersection => (match (x, y) {
                     (P(a), P(b)) => a.intersection(&b),
@@ -62,7 +59,7 @@ impl ModularUDFTrait for GeometriesToGeometry {
                     _ => None?,
                 })
                 .try_to_geometry()
-                .map(|g| from_wm(g, crs)),
+                .map(|g| Ok((g, crs))),
 
                 Self::SymDifference => (match (x, y) {
                     (P(a), P(b)) => a.xor(&b),
@@ -71,7 +68,7 @@ impl ModularUDFTrait for GeometriesToGeometry {
                     _ => None?,
                 })
                 .try_to_geometry()
-                .map(|g| from_wm(g, crs)),
+                .map(|g| Ok((g, crs))),
 
                 Self::Union => (match (x, y) {
                     (P(a), P(b)) => a.union(&b),
@@ -80,7 +77,7 @@ impl ModularUDFTrait for GeometriesToGeometry {
                     _ => None?,
                 })
                 .try_to_geometry()
-                .map(|g| from_wm(g, crs)),
+                .map(|g| Ok((g, crs))),
             },
             _ => None,
         }
@@ -98,10 +95,10 @@ impl ModularUDFTrait for GeometriesToGeometry {
         make_binary_wm_geometry_args_with_crs(downcast_args)
     }
 
-    fn results_to_tf(
-        results: impl Iterator<Item = Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        transposed_results_to_geo_family_arr(results, tf_encoding)
+        wm_results_to_geo_family_arr(results, tf_encoding)
     }
 }
