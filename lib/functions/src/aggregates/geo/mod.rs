@@ -17,12 +17,14 @@ use std::{
 
 use crate::aggregates::{
     bounding_box::BoundingBoxUDAF,
+    bounding_circle::BoundingCircleUDAF,
     centroid::CentroidUDAF,
     hull::{Hull, HullUDAF},
     spatial::UnionUDAF,
     unionmap::UnionMapUDAF,
 };
 pub mod bounding_box;
+pub mod bounding_circle;
 pub mod centroid;
 pub mod hull;
 pub mod spatial;
@@ -45,11 +47,8 @@ pub fn geo_boundin_box_udaf2(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     ))
 }
 
-pub fn geo_boundin_circle_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(UnionMapUDAF::new(
-        encoding,
-        SpatialAggregate::BoundingCircle,
-    ))
+pub fn geo_bounding_circle_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+    AggregateUDF::new_from_impl(BoundingCircleUDAF::new(encoding))
 }
 
 // pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
@@ -99,14 +98,17 @@ impl Display for SpatialAggregate {
     }
 }
 
+#[derive(Debug)]
 struct Circle {
     center: Coord<f64>,
     radius: f64,
 }
 
 impl Circle {
-    /// Given a non-empty vector of [Coords](Coord), returns a minimum bounding circle under the assumption that the problem is trivial,
+    /// Given a vector of [Coords](Coord), returns a minimum bounding circle under the assumption that the problem is trivial,
     /// that is, the given vector only contains points known to be on the boundary of the circle.
+    ///
+    /// Passing an empty vector results in a circle with negative radius which cannot contain any points.
     fn new_from_trivial(r: &[Coord<f64>]) -> Self {
         match r {
             // An empty circle is indicated by a negative radius, making it impossible for it to contain anything

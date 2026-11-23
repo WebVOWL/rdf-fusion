@@ -14,7 +14,7 @@ use rdf_fusion_encoding::{
 use rdf_fusion_execution::results::QueryResultsFormat;
 use rdf_fusion_functions::{
     aggregates::{
-        geo_boundin_circle_udaf, geo_bounding_box_udaf, geo_centroid_udaf,
+        geo_bounding_box_udaf, geo_bounding_circle_udaf, geo_centroid_udaf,
         geo_concave_hull_udaf, geo_convex_hull_udaf, geo_union_udaf,
     },
     scalar::{
@@ -223,7 +223,7 @@ async fn test_geo_aggregate_bounding_circle() -> Result<(), Box<dyn Error>> {
     }
     ";
     let result =
-        query_store_with_udaf(store_with_data().await?, geo_boundin_circle_udaf, query)
+        query_store_with_udaf(store_with_data().await?, geo_bounding_circle_udaf, query)
             .await?;
     let polygon = parse_polygon_str(&result);
     let expected = [
