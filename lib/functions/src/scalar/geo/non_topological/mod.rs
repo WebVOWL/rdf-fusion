@@ -234,13 +234,7 @@ fn dimensions(g: &Geometry) -> Option<i32> {
         G::Point(_) | G::MultiPoint(_) => Some(0),
         G::Line(_) | G::LineString(_) | G::MultiLineString(_) => Some(1),
         G::Polygon(_) | G::MultiPolygon(_) | G::Rect(_) | G::Triangle(_) => Some(2),
-        G::GeometryCollection(g) => {
-            g.iter().map(dimensions).fold(None, |a, b| match (a, b) {
-                (Some(x), Some(y)) => Some(x.max(y)),
-                (Some(_), _) => a,
-                _ => b,
-            })
-        }
+        G::GeometryCollection(g) => g.iter().filter_map(dimensions).reduce(i32::max),
     }
 }
 /// Returns the perimeter of a given geometry.
