@@ -9,6 +9,7 @@
     "lib/encoding",
     "lib/execution",
     "lib/functions",
+    "lib/geo",
     "lib/logical",
     "lib/sparql-parser",
     "lib/physical",
@@ -73,14 +74,14 @@
     reqwest={version="0.12", features=["stream"]}
     tokio={version="1.52", features=["rt", "sync", "macros"]}
 
-    # GeoSPARQL (uses Arrow v59)
+    # FIXME: Remove these before making a PR. GeoSPARQL (uses Arrow v59)
+    crs-definitions="0.6"
     geo={git="https://github.com/WebVOWL/geo", branch="geo-0.33.2", version="0.33.2"}
     geo-traits="0.3"
     geoarrow="0.9"
-    wkt="0.14"
-    proj={version="0.32", features=["bundled_proj","bundled_proj_sqlite"]}
+    proj={version="0.32", features=["bundled_proj", "bundled_proj_sqlite"]}
     uom="0.38.0"
-    crs-definitions="0.6"
+    wkt="0.14"
 
     # Logging / Tracing
 
