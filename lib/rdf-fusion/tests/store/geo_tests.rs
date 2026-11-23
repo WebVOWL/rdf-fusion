@@ -270,7 +270,7 @@ async fn test_geo_aggregate_concave_hull() -> Result<(), Box<dyn Error>> {
             .await?;
     assert_snapshot!(result, @"
     r1
-    \"POLYGON((10 0,14 10,18 10,18 14,14 14,10 10,4 4,0 4,0 0,10 0))\"
+    \"POLYGON((10 0,14 2,14 10,18 10,18 14,14 14,10 10,8 6,6 4,4 4,0 4,0 0,4 0,8 0,10 0))\"
     ");
     Ok(())
 }
@@ -288,7 +288,7 @@ async fn test_geo_aggregate_convex() -> Result<(), Box<dyn Error>> {
             .await?;
     assert_snapshot!(result, @"
     r1
-    \"POLYGON((10 0,18 10,18 14,14 14,0 4,0 0,10 0))\"
+    \"POLYGON((10 0,14 2,18 10,18 14,14 14,0 4,0 0,10 0))\"
     ");
     Ok(())
 }
