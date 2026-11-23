@@ -159,27 +159,32 @@ impl Circle {
     fn into_polygon<const VERTEX_COUNT: i32>(mut self) -> Polygon {
         const { assert!(VERTEX_COUNT > 2) }
         let angle_increment = 2.0 * PI / VERTEX_COUNT as f64;
-        // Points inside the circle's radius may fall outside of the approximation,
-        // so we push the radius outwards such that the approximation fully contains the circle.
-        let v0 = coord! {
-            x: f64::cos(0.)*self.radius + self.center.x,
-            y: f64::sin(0.)*self.radius + self.center.y
-        };
-        let v1 = coord! {
-            x: f64::cos(angle_increment)*self.radius + self.center.x,
-            y: f64::sin(angle_increment)*self.radius + self.center.y
-        };
-        self.radius += self.radius
-            - f64::sqrt(self.radius.powi(2) - (Euclidean.distance(v0, v1) / 2.).powi(2));
 
+        // Only widen non-empty circles
+        if self.radius > 0.0 {
+            // Points inside the circle's radius may fall outside of the approximation,
+            // so we push the radius outwards such that the approximation fully contains the circle.
+            let v0 = coord! {
+                x: f64::cos(0.)*self.radius + self.center.x,
+                y: f64::sin(0.)*self.radius + self.center.y
+            };
+            let v1 = coord! {
+                x: f64::cos(angle_increment)*self.radius + self.center.x,
+                y: f64::sin(angle_increment)*self.radius + self.center.y
+            };
+            self.radius += self.radius
+                - f64::sqrt(
+                    self.radius.powi(2) - (Euclidean.distance(v0, v1) / 2.).powi(2),
+                );
+        }
         Polygon::new(
             LineString::from(
                 (0..VERTEX_COUNT)
                     .map(|i| {
                         let a = (i as f64) * angle_increment;
                         coord! {
-                            x: f64::cos(a)*(self.radius) + self.center.x,
-                            y: f64::sin(a)*(self.radius) + self.center.y
+                            x: f64::cos(a)*self.radius + self.center.x,
+                            y: f64::sin(a)*self.radius + self.center.y
                         }
                     })
                     .collect::<Vec<_>>(),
