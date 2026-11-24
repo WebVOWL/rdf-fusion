@@ -1,5 +1,4 @@
-use datafusion::arrow::array::{ArrayRef, Float64Array, UInt64Array};
-use datafusion::arrow::compute;
+use datafusion::arrow::array::{ArrayRef, Float64Array, Int32Array};
 use datafusion::arrow::datatypes::{Field, FieldRef};
 use datafusion::common::{downcast_value, exec_err};
 use datafusion::logical_expr::function::StateFieldsArgs;
@@ -11,12 +10,13 @@ use datafusion::{
         Accumulator, AggregateUDFImpl, Signature, Volatility, function::AccumulatorArgs,
     },
 };
-use geo::{CoordsIter, point};
+use geo::centroid::{CentroidOperation, WeightedCentroid};
+use geo::coord;
+use geo::dimensions::Dimensions;
 use geo_traits::to_geo::ToGeoGeometry;
-use geoarrow::array::{
-    GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, PointBuilder,
-};
+use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, PointBuilder};
 use geoarrow::datatypes::{Dimension, PointType};
+use itertools::izip;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
@@ -24,6 +24,7 @@ use rdf_fusion_encoding::typed_family::{
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 
+use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 
 use crate::aggregates::SpatialAggregate;
@@ -73,6 +74,11 @@ impl AggregateUDFImpl for CentroidUDAF {
     fn state_fields(&self, args: StateFieldsArgs) -> DFResult<Vec<FieldRef>> {
         Ok(vec![
             Arc::new(Field::new(
+                format_state_name(args.name, "weight"),
+                DataType::Float64,
+                false,
+            )),
+            Arc::new(Field::new(
                 format_state_name(args.name, "xs"),
                 DataType::Float64,
                 false,
@@ -83,24 +89,39 @@ impl AggregateUDFImpl for CentroidUDAF {
                 false,
             )),
             Arc::new(Field::new(
-                format_state_name(args.name, "count"),
-                DataType::UInt64,
+                format_state_name(args.name, "dimension"),
+                DataType::Int32,
                 false,
             )),
         ])
     }
 }
 
-#[derive(Debug)]
 /// Per section [10.2](https://docs.ogc.org/is/22-047r1/22-047r1.html#_50c997ae-e920-4360-a3b7-d71fe186d12f) of the GeoSparql specification,
 /// geometric functions working with Geometries that have Z values will ignore Z values in calculations and first project geometry onto the Z=0 level.
-/// Thus, this accumulator only needs to track a pair of sums along with the count.
 struct CentroidAccumulator {
     encoding: TypedFamilyEncodingRef,
-    xs: f64,
-    ys: f64,
-    count: u64,
+    centroid_op: CentroidOperation<f64>,
     typ: PointType,
+}
+
+impl Debug for CentroidAccumulator {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CentroidAccumulator")
+            .field("encoding", &self.encoding)
+            .field(
+                "centroid_op",
+                &self.centroid_op.0.as_ref().map(|centroid_acc| {
+                    (
+                        format!("weight: {}", centroid_acc.weight),
+                        format!("accumulated: {:?}", centroid_acc.accumulated),
+                        format!("dimensions: {:?}", centroid_acc.dimensions),
+                    )
+                }),
+            )
+            .field("typ", &self.typ)
+            .finish()
+    }
 }
 
 impl CentroidAccumulator {
@@ -108,9 +129,7 @@ impl CentroidAccumulator {
     pub fn new(encoding: TypedFamilyEncodingRef, typ: PointType) -> Self {
         Self {
             encoding,
-            xs: 0.0,
-            ys: 0.0,
-            count: 0,
+            centroid_op: CentroidOperation::new(),
             typ,
         }
     }
@@ -124,19 +143,14 @@ impl Accumulator for CentroidAccumulator {
             match child.as_downcast_array() {
                 DowncastTypedFamilyArray::Null(_) => continue,
                 DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, array) => {
-                    let geo_family_array =
-                        GeometryFamilyArray::from_array_unchecked(array);
-                    let geo_array = geo_family_array.geometries();
-                    let crs_array = geo_family_array.crs_array();
-                    for i in 0..geo_array.len() {
-                        if let (Ok(g), crs) = (geo_array.value(i), crs_array.value(i))
-                            && let Some(g) = g.try_to_geometry()
-                        {
-                            to_wm(g, crs)?.coords_iter().for_each(|c| {
-                                self.xs += c.x;
-                                self.ys += c.y;
-                                self.count += 1;
-                            });
+                    let geo_family_arr = GeometryFamilyArray::from_array_unchecked(array);
+                    for opt_geo in geo_family_arr.geometries().iter() {
+                        match opt_geo {
+                            Some(Ok(geo)) => {
+                                self.centroid_op.add_geometry(&geo.to_geometry())
+                            }
+                            Some(Err(e)) => return exec_err!("{e}"),
+                            None => continue,
                         }
                     }
                 }
@@ -147,15 +161,14 @@ impl Accumulator for CentroidAccumulator {
     }
 
     fn evaluate(&mut self) -> DFResult<ScalarValue> {
-        if self.count == 0 {
-            Ok(ScalarValue::Null)
-        } else {
-            let mut builder = PointBuilder::new(self.typ.clone());
-            builder.push_point(Some(
-            &point! {x: (self.xs / self.count as f64), y: (self.ys / self.count as f64)},
-        ));
-            let result_array: GeometryArray = builder.finish().into();
-            create_scalar_from_geometry_array(result_array, &self.encoding)
+        match self.centroid_op.centroid() {
+            Some(centroid) => {
+                let mut builder = PointBuilder::new(self.typ.clone());
+                builder.push_point(Some(&centroid));
+                let result_array: GeometryArray = builder.finish().into();
+                create_scalar_from_geometry_array(result_array, &self.encoding)
+            }
+            None => Ok(ScalarValue::Null),
         }
     }
 
@@ -164,26 +177,52 @@ impl Accumulator for CentroidAccumulator {
     }
 
     fn state(&mut self) -> DFResult<Vec<ScalarValue>> {
-        Ok(vec![
-            ScalarValue::from(self.xs),
-            ScalarValue::from(self.ys),
-            ScalarValue::from(self.count),
-        ])
+        let scalars = match &self.centroid_op.0 {
+            Some(acc) => vec![
+                ScalarValue::from(acc.weight),
+                ScalarValue::from(acc.accumulated.x),
+                ScalarValue::from(acc.accumulated.y),
+                ScalarValue::from(match acc.dimensions {
+                    Dimensions::Empty => 0,
+                    Dimensions::ZeroDimensional => 1,
+                    Dimensions::OneDimensional => 2,
+                    Dimensions::TwoDimensional => 3,
+                }),
+            ],
+            None => {
+                vec![ScalarValue::Null; 4]
+            }
+        };
+        Ok(scalars)
     }
 
     fn merge_batch(&mut self, states: &[ArrayRef]) -> DFResult<()> {
-        let xs = &compute::sum(downcast_value!(states[0], Float64Array));
-        let ys = &compute::sum(downcast_value!(states[1], Float64Array));
-        let count = &compute::sum(downcast_value!(states[2], UInt64Array));
-        if let Some(xs) = xs
-            && let Some(ys) = ys
-            && let Some(count) = count
-        {
-            self.xs += xs;
-            self.ys += ys;
-            self.count += count;
-        } else {
-            exec_err!("Failed to compute sum")?;
+        let weights = downcast_value!(states[0], Float64Array);
+        let xs = downcast_value!(states[1], Float64Array);
+        let ys = downcast_value!(states[2], Float64Array);
+        let dimensions = downcast_value!(states[3], Int32Array);
+
+        for (opt_w, opt_x, opt_y, opt_d) in izip!(weights, xs, ys, dimensions) {
+            match (opt_w, opt_x, opt_y, opt_d) {
+                (Some(w), Some(x), Some(y), Some(d)) => {
+                    self.centroid_op.add_weighted_centroid(WeightedCentroid {
+                        weight: w,
+                        accumulated: coord! {x: x, y: y},
+                        dimensions: match d {
+                            0 => Dimensions::Empty,
+                            1 => Dimensions::ZeroDimensional,
+                            2 => Dimensions::OneDimensional,
+                            3 => Dimensions::TwoDimensional,
+                            _ => {
+                                return exec_err!(
+                                    "Dimension ({d}) of centroid outside range of 0-3"
+                                );
+                            }
+                        },
+                    });
+                }
+                _ => continue,
+            }
         }
         Ok(())
     }

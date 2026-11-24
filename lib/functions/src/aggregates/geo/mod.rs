@@ -51,13 +51,13 @@ pub fn geo_bounding_circle_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUD
     AggregateUDF::new_from_impl(BoundingCircleUDAF::new(encoding))
 }
 
-// pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-//     AggregateUDF::new_from_impl(CentroidUDAF::new(encoding))
-// }
-
 pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(UnionMapUDAF::new(encoding, SpatialAggregate::Centroid))
+    AggregateUDF::new_from_impl(CentroidUDAF::new(encoding))
 }
+
+// pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+//     AggregateUDF::new_from_impl(UnionMapUDAF::new(encoding, SpatialAggregate::Centroid))
+// }
 
 pub fn geo_concave_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     AggregateUDF::new_from_impl(HullUDAF::new(encoding, Hull::Concave))

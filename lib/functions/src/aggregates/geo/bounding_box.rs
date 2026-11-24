@@ -11,11 +11,9 @@ use datafusion::{
         Accumulator, AggregateUDFImpl, Signature, Volatility, function::AccumulatorArgs,
     },
 };
-use geo::{CoordsIter, coord};
-use geo_traits::to_geo::ToGeoGeometry;
-use geoarrow::array::{
-    GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, PolygonArray, RectBuilder,
-};
+use geo::coord;
+use geo_traits::CoordTrait;
+use geoarrow::array::{Coord, GeometryArray, PolygonArray, RectBuilder};
 use geoarrow::datatypes::{BoxType, Dimension};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
@@ -194,4 +192,22 @@ impl Accumulator for BoundingBoxAccumulator {
         }
         Ok(())
     }
+}
+
+pub fn map_coords<T, U: Fn(Coord<'_>) -> T>(
+    geos: &GeometryArray,
+    dim: Dimension,
+    f: U,
+) -> Vec<T> {
+    [
+        geos.point_child(dim).coords(),
+        geos.line_string_child(dim).coords(),
+        geos.polygon_child(dim).coords(),
+        geos.multi_point_child(dim).coords(),
+        geos.multi_line_string_child(dim).coords(),
+        geos.multi_polygon_child(dim).coords(),
+    ]
+    .iter()
+    .flat_map(|buffer| (0..buffer.len()).map(|i| f(buffer.value(i))))
+    .collect()
 }

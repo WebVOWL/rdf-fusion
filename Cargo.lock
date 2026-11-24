@@ -3123,7 +3123,7 @@ dependencies = [
 [[package]]
 name = "geo"
 version = "0.33.2"
-source = "git+https://github.com/WebVOWL/geo?branch=geo-0.33.2#554cfee9ebd7f6adf45674f93543e22a329cff5f"
+source = "git+https://github.com/WebVOWL/geo?branch=geo-0.33.2#6371e1ca9b417f63a6d944cd6588ee6417a46c13"
 dependencies = [
  "earcut",
  "float_next_after",
@@ -4582,7 +4582,7 @@ dependencies = [
  "oxiri",
  "oxrdf",
  "ryu-js",
- "thiserror 2.0.20",
+ "thiserror 1.0.69",
  "tokio",
 ]
 
@@ -4595,7 +4595,7 @@ dependencies = [
  "oxilangtag",
  "oxiri",
  "rand 0.9.5",
- "thiserror 2.0.20",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -4608,7 +4608,7 @@ dependencies = [
  "oxrdf",
  "oxrdfxml",
  "oxttl",
- "thiserror 2.0.20",
+ "thiserror 1.0.69",
  "tokio",
 ]
 
@@ -4622,7 +4622,7 @@ dependencies = [
  "oxiri",
  "oxrdf",
  "quick-xml 0.37.5",
- "thiserror 2.0.20",
+ "thiserror 1.0.69",
  "tokio",
 ]
 
@@ -4636,7 +4636,7 @@ dependencies = [
  "oxilangtag",
  "oxiri",
  "oxrdf",
- "thiserror 2.0.20",
+ "thiserror 1.0.69",
  "tokio",
 ]
 
@@ -6230,7 +6230,7 @@ dependencies = [
  "memchr",
  "oxrdf",
  "quick-xml 0.37.5",
- "thiserror 2.0.20",
+ "thiserror 1.0.69",
  "tokio",
 ]
 
@@ -6412,7 +6412,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
