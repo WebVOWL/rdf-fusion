@@ -63,7 +63,7 @@ pub fn get_srid_udf(
 ) -> Result<ScalarUDF, SparqlUDFCreationError> {
     Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
         encodings,
-        GetSrid {},
+        GetSrid,
     )))
 }
 
