@@ -21,14 +21,12 @@ use crate::aggregates::{
     centroid::CentroidUDAF,
     hull::{Hull, HullUDAF},
     spatial::UnionUDAF,
-    unionmap::UnionMapUDAF,
 };
 pub mod bounding_box;
 pub mod bounding_circle;
 pub mod centroid;
 pub mod hull;
 pub mod spatial;
-pub mod unionmap;
 
 pub fn geo_union_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     AggregateUDF::new_from_impl(UnionUDAF::new(encoding))
@@ -39,14 +37,6 @@ pub fn geo_bounding_box_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     AggregateUDF::new_from_impl(BoundingBoxUDAF::new(encoding))
 }
 
-// Maybe slower than other boundingbox udaf
-pub fn geo_boundin_box_udaf2(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(UnionMapUDAF::new(
-        encoding,
-        SpatialAggregate::BoundingBox,
-    ))
-}
-
 pub fn geo_bounding_circle_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     AggregateUDF::new_from_impl(BoundingCircleUDAF::new(encoding))
 }
@@ -54,10 +44,6 @@ pub fn geo_bounding_circle_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUD
 pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     AggregateUDF::new_from_impl(CentroidUDAF::new(encoding))
 }
-
-// pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-//     AggregateUDF::new_from_impl(UnionMapUDAF::new(encoding, SpatialAggregate::Centroid))
-// }
 
 pub fn geo_concave_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     AggregateUDF::new_from_impl(HullUDAF::new(encoding, Hull::Concave))
