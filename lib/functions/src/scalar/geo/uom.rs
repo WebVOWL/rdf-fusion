@@ -10,11 +10,11 @@ assuming meters/square meters are the default units:
 |---------------|---------------|---------------|
 |   Function:   |   Quantity:   |   In/Out:     |
 |---------------|---------------|---------------|
-|geof:area      |   area        |   output      |
-|geof:buffer    |   distance    |   input       |
-|geof:distance  |   distance    |   output      |
-|geof:length    |   distance    |   output      |
-|geof:perimeter |   distance    |   output      |
+|   geof:area      |   area        |   output      |
+|   geof:buffer    |   distance    |   input       |
+|   geof:distance  |   distance    |   output      |
+|   geof:length    |   distance    |   output      |
+|   geof:perimeter |   distance    |   output      |
 |---------------|---------------|---------------|
 Note:
 Some CRSs may express distances as angles,
