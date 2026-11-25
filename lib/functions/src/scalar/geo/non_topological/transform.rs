@@ -2,7 +2,7 @@ use crate::scalar::error::SparqlUDFCreationError;
 use crate::scalar::extension_helpers::modular::{ModularScalarUDF, ModularUDFTrait};
 use crate::scalar::geo::non_topological::non_topological::NonTopological;
 use crate::scalar::geo::non_topological::wm_results_to_geo_family_arr;
-use crate::scalar::geo::projections::transform_crs;
+use crate::scalar::geo::projections::{iri_to_proj, transform_crs};
 use datafusion::arrow::array::{Array, StringArray};
 
 use datafusion::logical_expr::ScalarUDF;
@@ -37,7 +37,8 @@ impl ModularUDFTrait for Transform {
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.map(|(g, crs_from, crs_to)| {
-                transform_crs(g, crs_from, crs_to).map(|g| (g, crs_to))
+                transform_crs(g, iri_to_proj(crs_from)?, iri_to_proj(crs_to)?)
+                    .map(|g| (g, crs_to))
             })
         }
     }
@@ -87,8 +88,7 @@ pub fn transform_udf(
     encodings: RdfFusionEncodings,
 ) -> Result<ScalarUDF, SparqlUDFCreationError> {
     Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
-        encodings,
-        Transform,
+        encodings, Transform,
     )))
 }
 

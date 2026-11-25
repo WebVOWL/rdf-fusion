@@ -22,17 +22,17 @@ pub fn transform_crs(g: Geometry, crs_from: &str, crs_to: &str) -> DFResult<Geom
     if crs_from == crs_to {
         Ok(g)
     } else {
-        g.transformed_crs_to_crs(iri_to_proj(crs_from)?, iri_to_proj(crs_to)?)
+        g.transformed_crs_to_crs(crs_from, crs_to)
             .or_else(|err| exec_err!("CRS conversion failed: {err}"))
     }
 }
 
 /// Converts a geometry to a given CRS from Web Mercator
 pub fn from_wm(g: Geometry, crs_to: &str) -> DFResult<Geometry> {
-    transform_crs(g, EPSG3857, crs_to)
+    transform_crs(g, EPSG3857, iri_to_proj(crs_to)?)
 }
 
 /// Converts a geometry from a given CRS to Web Mercator
 pub fn to_wm(g: Geometry, crs_from: &str) -> DFResult<Geometry> {
-    transform_crs(g, crs_from, EPSG3857)
+    transform_crs(g, iri_to_proj(crs_from)?, EPSG3857)
 }
