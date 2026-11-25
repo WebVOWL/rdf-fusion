@@ -26,7 +26,7 @@ use std::fmt::{Debug, Display, Formatter};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct MetricDistance {}
+struct MetricDistance;
 impl Display for MetricDistance {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.write_str(&NonTopological::MetricDistance.to_string())
