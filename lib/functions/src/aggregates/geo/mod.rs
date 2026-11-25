@@ -16,15 +16,14 @@ use std::{
 };
 
 use crate::aggregates::{
-    bounding_box::BoundingBoxUDAF,
-    bounding_circle::BoundingCircleUDAF,
-    centroid::CentroidUDAF,
-    hull::{Hull, HullUDAF},
+    bounding_box::BoundingBoxUDAF, bounding_circle::BoundingCircleUDAF,
+    centroid::CentroidUDAF, concave_hull::ConcaveHullUDAF, hull::ConvexHullUDAF,
     spatial::UnionUDAF,
 };
 pub mod bounding_box;
 pub mod bounding_circle;
 pub mod centroid;
+pub mod concave_hull;
 pub mod hull;
 pub mod spatial;
 
@@ -45,10 +44,10 @@ pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
 }
 
 pub fn geo_concave_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(HullUDAF::new(encoding, Hull::Concave))
+    AggregateUDF::new_from_impl(ConcaveHullUDAF::new(encoding))
 }
 pub fn geo_convex_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(HullUDAF::new(encoding, Hull::Convex))
+    AggregateUDF::new_from_impl(ConvexHullUDAF::new(encoding))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

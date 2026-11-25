@@ -10,7 +10,7 @@ use datafusion::{
         Accumulator, AggregateUDFImpl, Signature, Volatility, function::AccumulatorArgs,
     },
 };
-use geo::{ConcaveHull, ConvexHull, CoordsIter, GeometryCollection, MultiPoint, Polygon};
+use geo::{ConvexHull, GeometryCollection, Polygon};
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, PolygonBuilder};
 use geoarrow::datatypes::{Dimension, PolygonType};
@@ -20,53 +20,33 @@ use rdf_fusion_encoding::typed_family::{
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
-use std::fmt::{Display, Formatter};
 use std::iter::once;
 use std::sync::Arc;
 
+use crate::aggregates::SpatialAggregate;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Copy)]
-pub enum Hull {
-    Convex,
-    Concave,
-}
-
-impl Display for Hull {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        let name = match self {
-            Self::Convex => "http://www.opengis.net/def/function/geosparql/aggConvexHull",
-            Self::Concave => {
-                "http://www.opengis.net/def/function/geosparql/aggConcaveHull"
-            }
-        };
-        f.write_str(name)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct HullUDAF {
+pub struct ConvexHullUDAF {
     encoding: TypedFamilyEncodingRef,
     name: String,
     signature: Signature,
     typ: PolygonType,
-    op: Hull,
 }
 
-impl HullUDAF {
-    pub fn new(encoding: TypedFamilyEncodingRef, op: Hull) -> Self {
+impl ConvexHullUDAF {
+    pub fn new(encoding: TypedFamilyEncodingRef) -> Self {
         let data_type = encoding.data_type().clone();
         Self {
             encoding,
-            name: op.to_string(),
+            name: SpatialAggregate::ConvexHull.to_string(),
             signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
             typ: PolygonType::new(Dimension::XY, Default::default()),
-            op,
         }
     }
 }
 
-impl AggregateUDFImpl for HullUDAF {
+impl AggregateUDFImpl for ConvexHullUDAF {
     fn name(&self) -> &str {
         &self.name
     }
@@ -83,7 +63,6 @@ impl AggregateUDFImpl for HullUDAF {
         Ok(Box::new(HullAccumulator::new(
             Arc::clone(&self.encoding),
             self.typ.clone(),
-            self.op,
         )))
     }
 
@@ -101,17 +80,15 @@ pub(crate) struct HullAccumulator {
     hull: Polygon,
     encoding: TypedFamilyEncodingRef,
     typ: PolygonType,
-    op: Hull,
 }
 
 impl HullAccumulator {
     /// Creates a new [`HullAccumulator`].
-    pub fn new(encoding: TypedFamilyEncodingRef, typ: PolygonType, op: Hull) -> Self {
+    pub fn new(encoding: TypedFamilyEncodingRef, typ: PolygonType) -> Self {
         HullAccumulator {
             hull: Polygon::empty(),
             encoding,
             typ,
-            op,
         }
     }
 
@@ -142,13 +119,7 @@ impl HullAccumulator {
                             .chain(once(Ok(self.hull.to_geometry())))
                             .collect::<DFResult<Vec<_>>>()?,
                     );
-
-                    self.hull = match self.op {
-                        Hull::Convex => gc.convex_hull(),
-                        Hull::Concave => {
-                            MultiPoint::from_iter(gc.coords_iter()).concave_hull()
-                        }
-                    };
+                    self.hull = gc.convex_hull()
                 }
                 _ => exec_err!("Geometric hull encountered non-geometric value")?,
             }
