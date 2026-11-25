@@ -17,7 +17,7 @@ assuming meters/square meters are the default units:
 |geof:perimeter |   distance    |   output      |
 |---------------|---------------|---------------|
 Note:
-Some CRSs may express distances as angles
+Some CRSs may express distances as angles,
 e.g. the angle formed by two points on the surface of the Earth and the center.
 Angles are a different quantity from distances and conversion depends on the involved CRSs
 and/or the spatial position of the measured distance.
