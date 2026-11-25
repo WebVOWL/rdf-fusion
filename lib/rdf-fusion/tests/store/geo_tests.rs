@@ -9,7 +9,7 @@ use rdf_fusion::store::Store;
 use rdf_fusion_common::{RdfFormat, Term};
 use rdf_fusion_encoding::{
     RdfFusionEncodings,
-    typed_family::{CRS84, TypedFamilyEncodingRef, parse_wkt},
+    typed_family::{CRS84, TypedFamilyEncodingRef, WktLiteral, parse_wkt_literal},
 };
 use rdf_fusion_execution::results::QueryResultsFormat;
 use rdf_fusion_functions::{
@@ -159,7 +159,11 @@ fn assert_close(actual: impl IntoIterator<Item = Coord>, expected: &[(f64, f64)]
 fn parse_polygon_str(input: &str) -> Polygon {
     let regex = regex!(r"(?:POLYGON|POINT)(?:\s*)\(*[\s\d,.-]*\)*");
     let wkt_str = regex.find(input).unwrap().as_str();
-    let Wkt::Polygon(polygon) = parse_wkt(wkt_str).unwrap() else {
+    let WktLiteral {
+        crs: _,
+        geometry: Wkt::Polygon(polygon),
+    } = parse_wkt_literal(wkt_str).unwrap()
+    else {
         panic!("expected POLYGON, got '{wkt_str}'")
     };
     polygon.into()
@@ -168,7 +172,11 @@ fn parse_polygon_str(input: &str) -> Polygon {
 fn parse_point_str(input: &str) -> Coord {
     let regex = regex!(r"(?:POLYGON|POINT)(?:\s*)\(*[\s\d,.-]*\)*");
     let wkt_str = regex.find(input).unwrap().as_str();
-    let Wkt::Point(point) = parse_wkt(wkt_str).unwrap() else {
+    let WktLiteral {
+        crs: _,
+        geometry: Wkt::Point(point),
+    } = parse_wkt_literal(wkt_str).unwrap()
+    else {
         panic!("expected P, got '{wkt_str}'")
     };
     let c = point.coord().unwrap();

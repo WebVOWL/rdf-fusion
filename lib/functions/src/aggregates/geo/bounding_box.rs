@@ -11,9 +11,12 @@ use datafusion::{
         Accumulator, AggregateUDFImpl, Signature, Volatility, function::AccumulatorArgs,
     },
 };
-use geo::coord;
+use geo::{CoordsIter, coord};
 use geo_traits::CoordTrait;
-use geoarrow::array::{Coord, GeometryArray, PolygonArray, RectBuilder};
+use geo_traits::to_geo::ToGeoGeometry;
+use geoarrow::array::{
+    Coord, GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, PolygonArray, RectBuilder,
+};
 use geoarrow::datatypes::{BoxType, Dimension};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
