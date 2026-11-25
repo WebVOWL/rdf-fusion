@@ -1,6 +1,6 @@
 mod crs;
 
-pub use crs::{Crs, CrsCache};
+pub use crs::Crs;
 use datafusion::common::exec_err;
 
 use crate::plain_term::{PlainTermArray, PlainTermType};
@@ -13,7 +13,6 @@ use datafusion::arrow::array::{
 use datafusion::arrow::buffer::NullBuffer;
 use datafusion::arrow::datatypes::{DataType, Field, Fields};
 use datafusion::arrow::error::ArrowError;
-use geo::Geometry;
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::{
     GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, GeometryBuilder,
@@ -216,24 +215,31 @@ impl GeometryFamilyArray {
     }
 
     /// Turns geometries into WKT text
-    pub fn wkt_literal(&self, index: usize, crs_cache: &mut CrsCache) -> Option<String> {
-        if !self.is_valid(index) {
-            return None;
-        }
-        let geometry = self.geometries.get(index).ok()??;
-        let mut out = String::new();
-        if self.crs_array().is_null(index) {
-            wkt::to_wkt::write_geometry(&mut out, &geometry).ok()?;
+    pub fn wkt_literal(&self, index: usize) -> DFResult<Option<String>> {
+        if self.is_valid(index)
+            && let Some(geometry) = self
+                .geometries
+                .get(index)
+                .or_else(|err| exec_err!("{err}"))?
+                .and_then(|g| g.try_to_geometry())
+        {
+            let mut out = String::new();
+            if self.crs_array().is_null(index) {
+                wkt::to_wkt::write_geometry(&mut out, &geometry)
+                    .or_else(|err| exec_err!("{err}"))?;
+            } else {
+                if self.crs_array().is_valid(index) {
+                    out.push('<');
+                    out.push_str(self.crs_array().value(index));
+                    out.push_str("> ");
+                }
+                wkt::to_wkt::write_geometry(&mut out, &geometry)
+                    .or_else(|err| exec_err!("{err}"))?;
+            }
+            Ok(Some(out))
         } else {
-            let original = self.crs_array().value(index);
-            let geometry: Geometry<f64> = geometry.try_to_geometry()?;
-            let geometry = crs_cache.reproject(geometry, CRS84, original)?;
-            out.push('<');
-            out.push_str(original);
-            out.push_str("> ");
-            wkt::to_wkt::write_geometry(&mut out, &geometry).ok()?;
+            Ok(None)
         }
-        Some(out)
     }
 }
 
@@ -261,10 +267,9 @@ impl FamilyArray for GeometryFamilyArray {
     }
 
     fn pretty_print(&self) -> Result<StringArray, ArrowError> {
-        let mut crs_cache = CrsCache::default();
         Ok((0..self.array.len())
-            .map(|i| self.wkt_literal(i, &mut crs_cache))
-            .collect())
+            .map(|i| self.wkt_literal(i))
+            .collect::<DFResult<_>>()?)
     }
 
     fn effective_boolean_value(&self) -> Result<BooleanArray, ArrowError> {
@@ -291,10 +296,9 @@ impl FamilyArray for GeometryFamilyArray {
 
     fn cast_to_sortable_bytes(&self) -> Result<BinaryArray, ArrowError> {
         let len = self.array.len();
-        let mut crs_cache = CrsCache::default();
         let mut builder = GenericBinaryBuilder::<i32>::with_capacity(len, len * 16);
         for i in 0..len {
-            match self.wkt_literal(i, &mut crs_cache) {
+            match self.wkt_literal(i)? {
                 Some(wkt) => builder.append_value(wkt.as_bytes()),
                 None => builder.append_null(),
             }

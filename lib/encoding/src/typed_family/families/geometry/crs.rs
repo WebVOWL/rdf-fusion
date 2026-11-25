@@ -1,7 +1,6 @@
 use super::CRS84;
 use geo::{Coord, Geometry, MapCoords};
 use proj::Proj;
-use std::collections::HashMap;
 
 const EPSG_PREFIX: &str = "http://www.opengis.net/def/crs/EPSG/0/";
 
@@ -58,34 +57,6 @@ impl Crs {
         geometry
             .try_map_coords(|coord| self.reproject_coord(target, coord).ok_or(()))
             .ok()
-    }
-}
-
-#[derive(Debug, Default)]
-pub struct CrsCache {
-    entries: HashMap<String, Option<Crs>>,
-}
-
-impl CrsCache {
-    pub fn get(&mut self, iri: &str) -> Option<&Crs> {
-        if !self.entries.contains_key(iri) {
-            self.entries.insert(iri.to_owned(), Crs::from_iri(iri));
-        }
-        self.entries.get(iri)?.as_ref()
-    }
-
-    pub fn reproject(
-        &mut self,
-        geometry: Geometry<f64>,
-        from: &str,
-        to: &str,
-    ) -> Option<Geometry<f64>> {
-        if from == to {
-            return Some(geometry);
-        }
-        let from = self.get(from)?.clone();
-        let to = self.get(to)?;
-        from.reproject(to, &geometry)
     }
 }
 
@@ -269,37 +240,5 @@ mod test {
             panic!("Expected a point");
         };
         assert_close(back.0, copenhagen.0, 1e-9);
-    }
-
-    #[test]
-    fn cache_reprojects_and_rejects_unkown() {
-        let mut cache = CrsCache::default();
-        let point = Geometry::Point(point!(x: 9.0, y: 0.0));
-
-        assert_eq!(
-            cache.reproject(
-                point.clone(),
-                "http://example.com/x",
-                "http://example.com/x"
-            ),
-            Some(point.clone())
-        );
-
-        assert_eq!(
-            cache.reproject(point.clone(), CRS84, "http://example.com/x"),
-            None
-        );
-
-        let Some(Geometry::Point(utm)) = cache.reproject(point, CRS84, EPSG_25832) else {
-            panic!("Expected a point");
-        };
-        assert_close(
-            utm.0,
-            Coord {
-                x: 500_000.0,
-                y: 0.0,
-            },
-            1e-3,
-        );
     }
 }
