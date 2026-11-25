@@ -111,13 +111,13 @@ impl UnionAccumulator {
                         GeometryFamilyArray::from_array_unchecked(array);
                     let multipolygons = izip!(
                         geo_family_array.geometries().iter(),
-                        geo_family_array.crs_array().iter()
+                        geo_family_array.crs_iter()
                     )
                     .map(|p| match p {
-                        (Some(Ok(ArrowGeometry::Polygon(p))), Some(crs)) => {
+                        (Some(Ok(ArrowGeometry::Polygon(p))), crs) => {
                             p.try_to_geometry().map(|g| to_wm(g, crs))
                         }
-                        (Some(Ok(ArrowGeometry::MultiPolygon(mp))), Some(crs)) => {
+                        (Some(Ok(ArrowGeometry::MultiPolygon(mp))), crs) => {
                             mp.try_to_geometry().map(|g| to_wm(g, crs))
                         }
                         _ => None,

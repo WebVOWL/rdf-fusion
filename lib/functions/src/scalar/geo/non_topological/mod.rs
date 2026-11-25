@@ -84,9 +84,9 @@ fn make_unary_arrow_geometry_args_with_crs(
     downcast_arg
         .geometries()
         .iter()
-        .zip(downcast_arg.crs_array().iter())
+        .zip(downcast_arg.crs_iter())
         .map(|p| match p {
-            (Some(Ok(x)), Some(crs)) => Some((x, crs)),
+            (Some(Ok(x)), crs) => Some((x, crs)),
             _ => None,
         })
 }
@@ -100,9 +100,9 @@ fn make_unary_wm_geometry_args(
     downcast_arg
         .geometries()
         .iter()
-        .zip(downcast_arg.crs_array().iter())
+        .zip(downcast_arg.crs_iter())
         .map(|p| match p {
-            (Some(Ok(x)), Some(crs)) => x.try_to_geometry().map(|g| to_wm(g, crs)),
+            (Some(Ok(x)), crs) => x.try_to_geometry().map(|g| to_wm(g, crs)),
             _ => None,
         })
 }
@@ -116,11 +116,9 @@ fn make_unary_wm_geometry_args_with_crs(
     downcast_arg
         .geometries()
         .iter()
-        .zip(downcast_arg.crs_array().iter())
+        .zip(downcast_arg.crs_iter())
         .map(|p| match p {
-            (Some(Ok(x)), Some(crs)) => {
-                x.try_to_geometry().map(|g| Ok((to_wm(g, crs)?, crs)))
-            }
+            (Some(Ok(x)), crs) => x.try_to_geometry().map(|g| Ok((to_wm(g, crs)?, crs))),
             _ => None,
         })
 }
@@ -134,17 +132,15 @@ fn make_binary_wm_geometry_args(
     let (lhs, rhs) = downcast_args;
     izip!(
         lhs.geometries().iter(),
-        lhs.crs_array().iter(),
+        lhs.crs_iter(),
         rhs.geometries().iter(),
-        rhs.crs_array().iter()
+        rhs.crs_iter()
     )
     .map(|t| match t {
-        (Some(Ok(x)), Some(crs_x), Some(Ok(y)), Some(crs_y)) => {
-            x.try_to_geometry().and_then(|x| {
-                y.try_to_geometry()
-                    .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?)))
-            })
-        }
+        (Some(Ok(x)), crs_x, Some(Ok(y)), crs_y) => x.try_to_geometry().and_then(|x| {
+            y.try_to_geometry()
+                .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?)))
+        }),
         _ => None,
     })
 }
@@ -158,17 +154,15 @@ fn make_binary_wm_geometry_args_with_crs(
     let (lhs, rhs) = downcast_args;
     izip!(
         lhs.geometries().iter(),
-        lhs.crs_array().iter(),
+        lhs.crs_iter(),
         rhs.geometries().iter(),
-        rhs.crs_array().iter(),
+        rhs.crs_iter(),
     )
     .map(|t| match t {
-        (Some(Ok(x)), Some(crs_x), Some(Ok(y)), Some(crs_y)) => {
-            x.try_to_geometry().and_then(|x| {
-                y.try_to_geometry()
-                    .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?, crs_x)))
-            })
-        }
+        (Some(Ok(x)), crs_x, Some(Ok(y)), crs_y) => x.try_to_geometry().and_then(|x| {
+            y.try_to_geometry()
+                .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?, crs_x)))
+        }),
         _ => None,
     })
 }

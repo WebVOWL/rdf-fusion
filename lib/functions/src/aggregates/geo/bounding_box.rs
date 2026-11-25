@@ -12,7 +12,6 @@ use datafusion::{
     },
 };
 use geo::{CoordsIter, coord};
-use geo_traits::CoordTrait;
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::{
     Coord, GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, PolygonArray, RectBuilder,

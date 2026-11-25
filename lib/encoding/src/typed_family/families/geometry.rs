@@ -87,19 +87,9 @@ impl TypedFamily for GeometryFamily {
         let mut crss = StringBuilder::with_capacity(len, 0);
 
         for i in 0..len {
-            match parse_wkt_literal(parts.value.value(i))? {
-                WktLiteral {
-                    crs: None,
-                    geometry,
-                } => {
-                    geometries.push_geometry(Some(&geometry))?;
-                    crss.append_option(Some(CRS84));
-                }
-                WktLiteral { crs, geometry } => {
-                    geometries.push_geometry(Some(&geometry))?;
-                    crss.append_option(crs);
-                }
-            };
+            let literal = parse_wkt_literal(parts.value.value(i))?;
+            geometries.push_geometry(Some(&literal.geometry))?;
+            crss.append_option(literal.crs);
         }
         let geometry_arr = geometries.finish();
         let nulls = geometry_arr
@@ -198,13 +188,11 @@ impl GeometryFamilyArray {
         self.array.as_struct().column(1).as_string()
     }
 
-    pub fn crs(&self, index: usize) -> &str {
-        let crs = self.crs_array();
-        if crs.is_null(index) {
-            CRS84
-        } else {
-            crs.value(index)
-        }
+    /// Iterate over the CRSs of the GeometryFamilyArray, returning [CRS84] if no CRS is specified for a given index.
+    pub fn crs_iter(&self) -> impl Iterator<Item = &str> {
+        self.crs_array()
+            .iter()
+            .map(|opt_crs| opt_crs.unwrap_or(CRS84))
     }
 
     pub fn is_valid(&self, index: usize) -> bool {
@@ -472,7 +460,7 @@ mod tests {
             .expect("Literal should be valid");
 
         let rebuilt = GeometryFamilyArray::from_array_unchecked(array.into_array_ref());
-        assert_eq!(rebuilt.crs(0), EPSG_4326);
+        assert_eq!(rebuilt.crs_array().value(0), EPSG_4326);
         assert_close(stored_point(&rebuilt, 0), (1., 2.), 1e-9);
     }
 
@@ -490,8 +478,6 @@ mod tests {
 
     #[test]
     fn roundtrips_to_plain_terms() {
-        // FIXME: This test fails because the current implementation will insert a CRS into any literal that does not have one.
-        // The implementation should be changed such that an invalid/null value in the CRS array is interpreted as the default CRS.
         let array = GeometryFamily::create_array_from_plain_term(&wkt_terms(&[
             "Point(10.0 20)",
             "POLYGON ((0 0, 10 0, 10 10, 0 0))",
@@ -503,12 +489,16 @@ mod tests {
         let plain = array.cast_to_plain_term_array().unwrap();
         let parts = plain.as_parts();
 
-        assert!(same_wkt(parts.value.value(0), "POINT (10 20)"));
+        assert!(same_wkt(parts.value.value(0), "POINT (10 20)"),);
         assert!(same_wkt(
             parts.value.value(1),
             "POLYGON ((0 0, 10 0, 10 10, 0 0))"
         ));
-        assert!(same_wkt(parts.value.value(2), "POINT(1 2)"));
+
+        assert!(same_wkt(
+            parts.value.value(2),
+            &format!("<{CRS84}> POINT(1 2)")
+        ),);
         assert_eq!(parts.data_type.value(0), GEO_WKT_LITERAL);
 
         let (crs, x, y) = parse_point(parts.value.value(3));

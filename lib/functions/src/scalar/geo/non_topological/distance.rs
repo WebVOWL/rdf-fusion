@@ -117,13 +117,13 @@ impl ModularUDFTrait for Distance {
         let (lhs, rhs, uom) = downcast_args;
         izip!(
             lhs.geometries().iter(),
-            lhs.crs_array().iter(),
+            lhs.crs_iter(),
             rhs.geometries().iter(),
-            rhs.crs_array().iter(),
+            rhs.crs_iter(),
             uom.inner().iter()
         )
         .map(|t| match t {
-            (Some(Ok(x)), Some(crs_x), Some(Ok(y)), Some(crs_y), Some(uom)) => {
+            (Some(Ok(x)), crs_x, Some(Ok(y)), crs_y, Some(uom)) => {
                 x.try_to_geometry().and_then(|x| {
                     y.try_to_geometry()
                         .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?, uom)))

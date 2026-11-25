@@ -274,13 +274,13 @@ impl ModularUDFTrait for RelateOp {
         let (lhs, rhs, spec_array) = downcast_args;
         izip!(
             lhs.geometries().iter(),
-            lhs.crs_array().iter(),
+            lhs.crs_iter(),
             rhs.geometries().iter(),
-            rhs.crs_array().iter(),
+            rhs.crs_iter(),
             spec_array.value_array().iter()
         )
         .map(|t| match t {
-            (Some(Ok(a)), Some(crs_a), Some(Ok(b)), Some(crs_b), Some(spec)) => {
+            (Some(Ok(a)), crs_a, Some(Ok(b)), crs_b, Some(spec)) => {
                 a.try_to_geometry().and_then(|a| {
                     b.try_to_geometry()
                         .map(|b| Ok((to_wm(a, crs_a)?, to_wm(b, crs_b)?, spec)))

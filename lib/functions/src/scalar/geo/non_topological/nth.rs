@@ -61,13 +61,8 @@ impl ModularUDFTrait for GeometryN {
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs) = downcast_args;
-        izip!(
-            lhs.geometries().iter(),
-            0..rhs.len(),
-            lhs.crs_array().iter()
-        )
-        .map(|p| match p {
-            (Some(Ok(g)), u, Some(crs)) => g.try_to_geometry().and_then(|g| {
+        izip!(lhs.geometries().iter(), 0..rhs.len(), lhs.crs_iter()).map(|p| match p {
+            (Some(Ok(g)), u, crs) => g.try_to_geometry().and_then(|g| {
                 rhs.get_numeric_opt(u).and_then(|n| {
                     Some(match n {
                         // Indices may be given as i32 or i64
