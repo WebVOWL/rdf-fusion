@@ -144,13 +144,15 @@ impl Accumulator for CentroidAccumulator {
                 DowncastTypedFamilyArray::Null(_) => continue,
                 DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, array) => {
                     let geo_family_arr = GeometryFamilyArray::from_array_unchecked(array);
-                    for opt_geo in geo_family_arr.geometries().iter() {
-                        match opt_geo {
-                            Some(Ok(geo)) => {
-                                self.centroid_op.add_geometry(&geo.to_geometry())
+                    for opt_res in geo_family_arr.geometries().iter() {
+                        match opt_res {
+                            Some(Ok(g)) => {
+                                if let Some(g) = g.try_to_geometry() {
+                                    self.centroid_op.add_geometry(&g);
+                                }
                             }
                             Some(Err(e)) => return exec_err!("{e}"),
-                            None => continue,
+                            _ => continue,
                         }
                     }
                 }
