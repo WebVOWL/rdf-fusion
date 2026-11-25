@@ -100,7 +100,7 @@ pub fn geo_metric_buffer_udf(encodings: RdfFusionEncodings) -> DFResult<ScalarUD
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Buffer {}
+struct Buffer;
 impl Display for Buffer {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.write_str(&NonTopological::Buffer.to_string())
