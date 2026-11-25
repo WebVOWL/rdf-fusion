@@ -88,7 +88,7 @@ pub fn transform_udf(
 ) -> Result<ScalarUDF, SparqlUDFCreationError> {
     Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
         encodings,
-        Transform {},
+        Transform,
     )))
 }
 
