@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use crate::aggregates::SpatialAggregate;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
-use crate::scalar::geo::projections::to_wm;
+use crate::scalar::geo::projections::{from_wm, to_wm};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CentroidUDAF {
@@ -154,7 +154,7 @@ impl Accumulator for CentroidAccumulator {
                                 if let Some(g) = g.try_to_geometry() {
                                     self.centroid_op.add_geometry(&to_wm(
                                         g,
-                                        opt_crs.unwrap_or_else(|| CRS84),
+                                        opt_crs.unwrap_or(CRS84),
                                     )?);
                                 }
                             }
@@ -170,10 +170,16 @@ impl Accumulator for CentroidAccumulator {
     }
 
     fn evaluate(&mut self) -> DFResult<ScalarValue> {
-        match self.centroid_op.centroid() {
+        match self
+            .centroid_op
+            .centroid()
+            .and_then(|g| g.try_to_geometry())
+        {
             Some(centroid) => {
                 let mut builder = PointBuilder::new(self.typ.clone());
-                builder.push_point(Some(&centroid));
+                builder
+                    .push_geometry(Some(&from_wm(centroid, CRS84)?))
+                    .or_else(|_| exec_err!("Centroid expected a point in evaluate"))?;
                 let result_array: GeometryArray = builder.finish().into();
                 create_scalar_from_geometry_array(result_array, &self.encoding)
             }
