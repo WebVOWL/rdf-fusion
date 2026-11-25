@@ -14,7 +14,7 @@ use rdf_fusion_encoding::typed_family::{
 use rdf_fusion_encoding::typed_family::{TypedFamilyArray, TypedFamilyEncodingRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct GetSrid {}
+struct GetSrid;
 
 impl Display for GetSrid {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
