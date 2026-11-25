@@ -19,7 +19,7 @@ use geoarrow::datatypes::{Dimension, PointType};
 use itertools::izip;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    CRS84, DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
@@ -144,11 +144,18 @@ impl Accumulator for CentroidAccumulator {
                 DowncastTypedFamilyArray::Null(_) => continue,
                 DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, array) => {
                     let geo_family_arr = GeometryFamilyArray::from_array_unchecked(array);
-                    for opt_res in geo_family_arr.geometries().iter() {
+                    for (opt_res, opt_crs) in geo_family_arr
+                        .geometries()
+                        .iter()
+                        .zip(geo_family_arr.crs_array().iter())
+                    {
                         match opt_res {
                             Some(Ok(g)) => {
                                 if let Some(g) = g.try_to_geometry() {
-                                    self.centroid_op.add_geometry(&g);
+                                    self.centroid_op.add_geometry(&to_wm(
+                                        g,
+                                        opt_crs.unwrap_or_else(|| CRS84),
+                                    )?);
                                 }
                             }
                             Some(Err(e)) => return exec_err!("{e}"),
