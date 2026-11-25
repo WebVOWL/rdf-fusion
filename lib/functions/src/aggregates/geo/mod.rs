@@ -160,10 +160,10 @@ impl Circle {
         const { assert!(VERTEX_COUNT > 2) }
         let angle_increment = 2.0 * PI / VERTEX_COUNT as f64;
 
-        // Only widen non-empty circles
+        // Points inside the circle's radius may fall outside of the approximation,
+        // so we push the radius outwards such that the approximation fully contains the circle.
+        // We only expand circles that encompass two or more points.
         if self.radius > 0.0 {
-            // Points inside the circle's radius may fall outside of the approximation,
-            // so we push the radius outwards such that the approximation fully contains the circle.
             let v0 = coord! {
                 x: f64::cos(0.)*self.radius + self.center.x,
                 y: f64::sin(0.)*self.radius + self.center.y
