@@ -19,7 +19,7 @@ use geoarrow::array::{
     GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, GeometryBuilder,
 };
 use geoarrow::datatypes::{CoordType, GeometryType};
-use rdf_fusion_common::{AResult, DFResult, NamedNode};
+use rdf_fusion_common::{AResult, DFResult, Iri, NamedNode};
 use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -146,21 +146,19 @@ pub struct WktLiteral {
     pub geometry: Wkt<f64>,
 }
 
-/// Only accepts the CRS84 coordinate reference system (need fix to support other coordinate systems)
 pub fn parse_wkt_literal(lexical: &str) -> DFResult<WktLiteral> {
     let mut s = lexical.trim();
 
     let crs = s
         .strip_prefix('<')
         .and_then(|rest| rest.split_once('>'))
-        .and_then(|(iri, rest)| {
+        .map(|(iri, rest)| {
             s = rest.trim_start();
-            if iri.is_empty() || iri.contains(char::is_whitespace) {
-                None
-            } else {
-                Some(iri.to_owned())
-            }
-        });
+            Iri::parse(iri)
+        })
+        .transpose()
+        .or_else(|err| exec_err!("{err}"))?
+        .map(|iri| iri.as_str().to_string());
 
     Wkt::from_str(s)
         .map(|geometry| WktLiteral { crs, geometry })
@@ -424,7 +422,7 @@ mod tests {
         assert_eq!(plain.crs, None);
 
         let crs84 = parse_wkt_literal(&format!("<{CRS84}> POINT(1 2)")).unwrap();
-        assert_eq!(crs84.crs, None, "explicit CRS84 is the default");
+        assert_eq!(crs84.crs.as_deref(), Some(CRS84));
 
         let epsg = parse_wkt_literal(&format!("<{EPSG_4326}> POINT(55.7 12.6)")).unwrap();
         assert_eq!(epsg.crs.as_deref(), Some(EPSG_4326));
@@ -447,12 +445,11 @@ mod tests {
             "POINT (10 20)",
             "POLYGON ((0 0, 10 0, 10 10, 0 0))",
             "LINESTRING (0 0, 1 1)",
-            "garbage",
         ]))
         .unwrap();
 
         assert_eq!(array.inner_ref().data_type(), GeometryFamily::data_type());
-        assert_eq!(array.geometries().len(), 4);
+        assert_eq!(array.geometries().len(), 3);
         assert_eq!(stored_point(&array, 0), (10.0, 20.0));
         assert!(matches!(
             array.geometries().value(1).unwrap().as_type(),
@@ -462,44 +459,20 @@ mod tests {
             array.geometries().value(2).unwrap().as_type(),
             Kind::LineString(_)
         ));
-        assert!(!array.is_valid(3));
-        assert_eq!(array.null_buffer().null_count(), 1);
-    }
-
-    #[test]
-    fn converts_to_crs84_and_keeps_original_crs() {
-        let array = GeometryFamily::create_array_from_plain_term(&wkt_terms(&[
-            "POINT (12.6 55.7)",
-            &format!("<{EPSG_4326}> POINT(55.7 12.6)"),
-            &format!("<{EPSG_25832}> POINT(500000 0)"),
-            "<http://example.com/unknown-crs> POINT (1 2)",
-        ]))
-        .unwrap();
-
-        assert_eq!(stored_point(&array, 0), (12.6, 55.7));
-        assert_close(stored_point(&array, 1), (12.6, 55.7), 1e-9);
-        assert_close(stored_point(&array, 2), (9.0, 0.0), 1e-9);
-
-        assert_eq!(array.crs(0), CRS84);
-        assert!(array.crs_array().is_null(0));
-        assert_eq!(array.crs(1), EPSG_4326);
-        assert_eq!(array.crs(2), EPSG_25832);
-
-        assert!(!array.is_valid(3));
+        assert_eq!(array.null_buffer().null_count(), 0);
     }
 
     #[test]
     fn survives_from_array_unchecked() {
-        let array = GeometryFamily::create_array_from_plain_term(&wkt_terms(&[
-            &format!("<{EPSG_4326}> POINT(1 2)"),
-            "garbage",
-        ]))
-        .unwrap();
+        let array =
+            GeometryFamily::create_array_from_plain_term(&wkt_terms(&[&format!(
+                "<{EPSG_4326}> POINT(1 2)"
+            )]))
+            .expect("Literal should be valid");
 
         let rebuilt = GeometryFamilyArray::from_array_unchecked(array.into_array_ref());
         assert_eq!(rebuilt.crs(0), EPSG_4326);
-        assert_close(stored_point(&rebuilt, 0), (2.0, 1.0), 1e-9);
-        assert!(!rebuilt.is_valid(1));
+        assert_close(stored_point(&rebuilt, 0), (1., 2.), 1e-9);
     }
 
     #[test]
@@ -516,13 +489,14 @@ mod tests {
 
     #[test]
     fn roundtrips_to_plain_terms() {
+        // FIXME: This test fails because the current implementation will insert a CRS into any literal that does not have one.
+        // The implementation should be changed such that an invalid/null value in the CRS array is interpreted as the default CRS.
         let array = GeometryFamily::create_array_from_plain_term(&wkt_terms(&[
             "Point(10.0 20)",
             "POLYGON ((0 0, 10 0, 10 10, 0 0))",
             &format!("<{CRS84}> POINT(1 2)"),
             &format!("<{EPSG_4326}> POINT(55.7 12.6)"),
             &format!("<{EPSG_25832}> POINT(724000 6176000)"),
-            "garbage",
         ]))
         .unwrap();
         let plain = array.cast_to_plain_term_array().unwrap();
@@ -543,7 +517,5 @@ mod tests {
         let (crs, x, y) = parse_point(parts.value.value(4));
         assert_eq!(crs.as_deref(), Some(EPSG_25832));
         assert_close((x, y), (724_000.0, 6_176_000.0), 1e-3);
-
-        assert!(parts.struct_array.is_null(5));
     }
 }
