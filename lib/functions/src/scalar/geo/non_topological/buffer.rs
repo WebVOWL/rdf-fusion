@@ -23,7 +23,7 @@ use std::fmt::{Debug, Display, Formatter};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct MetricBuffer {}
+struct MetricBuffer;
 impl Display for MetricBuffer {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.write_str(&NonTopological::MetricBuffer.to_string())
