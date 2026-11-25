@@ -146,6 +146,6 @@ impl ModularUDFTrait for Distance {
 pub fn geo_distance_udf(encodings: RdfFusionEncodings) -> DFResult<ScalarUDF> {
     Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
         encodings.clone(),
-        Distance {},
+        Distance,
     )))
 }
