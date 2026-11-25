@@ -73,7 +73,7 @@ pub fn geo_metric_distance_udf(encodings: RdfFusionEncodings) -> DFResult<Scalar
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Distance {}
+struct Distance;
 impl Display for Distance {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.write_str(&NonTopological::Distance.to_string())
