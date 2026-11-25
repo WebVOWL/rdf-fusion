@@ -32,7 +32,6 @@ pub fn geo_union_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     AggregateUDF::new_from_impl(UnionUDAF::new(encoding))
 }
 
-// Maybe faster than other boundingbox udaf
 pub fn geo_bounding_box_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     AggregateUDF::new_from_impl(BoundingBoxUDAF::new(encoding))
 }
