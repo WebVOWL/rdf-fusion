@@ -7,7 +7,6 @@ pub mod egenhofer;
 pub mod non_topological;
 pub mod region_connection_calc;
 pub mod simple_features;
-pub mod srid;
 
 // Not public API.
 #[doc(hidden)]

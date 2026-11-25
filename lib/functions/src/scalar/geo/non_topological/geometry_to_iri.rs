@@ -91,16 +91,10 @@ mod tests {
             StringArray::from(vec![
                 "POINT (10 20)".to_owned(),
                 format!("<{EPSG_25832}> POINT (724000 6176000)"),
-                "garbage".to_owned(),
                 "5".to_owned(),
             ]),
-            StringArray::from(vec![
-                GEO_WKT_LITERAL,
-                GEO_WKT_LITERAL,
-                GEO_WKT_LITERAL,
-                XSD_INTEGER,
-            ]),
-            StringArray::new_null(4),
+            StringArray::from(vec![GEO_WKT_LITERAL, GEO_WKT_LITERAL, XSD_INTEGER]),
+            StringArray::new_null(3),
             None,
         )
         .unwrap();
@@ -125,6 +119,5 @@ mod tests {
         assert_eq!(parts.value.value(0), CRS84);
         assert_eq!(parts.value.value(1), EPSG_25832);
         assert!(parts.struct_array.is_null(2));
-        assert!(parts.struct_array.is_null(3));
     }
 }

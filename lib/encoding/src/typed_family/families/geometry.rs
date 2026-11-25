@@ -1,6 +1,3 @@
-mod crs;
-
-pub use crs::Crs;
 use datafusion::common::exec_err;
 
 use crate::plain_term::{PlainTermArray, PlainTermType};
