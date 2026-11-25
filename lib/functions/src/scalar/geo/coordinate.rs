@@ -24,7 +24,6 @@ pub const GEOF_GET_X: &str = "http://www.opengis.net/def/function/geosparql/getX
 
 pub const GEOF_GET_Y: &str = "http://www.opengis.net/def/function/geosparql/getY";
 
-
 pub fn get_x_udf(
     encodings: RdfFusionEncodings,
 ) -> Result<ScalarUDF, SparqlUDFCreationError> {
@@ -33,7 +32,6 @@ pub fn get_x_udf(
         Axis::X,
     )))
 }
-
 
 pub fn get_y_udf(
     encodings: RdfFusionEncodings,
@@ -124,7 +122,7 @@ impl ScalarUDFImpl for CoordinateSparqlUDF {
         }
     }
 
-    fn invoke_with_args(&self, args:ScalarFunctionArgs) -> DFResult<ColumnarValue> {
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> DFResult<ColumnarValue> {
         let args = ScalarSparqlFunctionArgs::try_from_args(&args, &self.encodings)?;
 
         let result = match args.downcast_arrays() {
@@ -133,9 +131,10 @@ impl ScalarUDFImpl for CoordinateSparqlUDF {
                 tf_args
                     .map_children_tf_unary(|child| match child.as_downcast_array() {
                         DowncastTypedFamilyArray::Extension(id, array)
-                            if id == GeometryFamily::FAMILY_ID => 
+                            if id == GeometryFamily::FAMILY_ID =>
                         {
-                            let geometries = GeometryFamilyArray::from_array_unchecked(array);
+                            let geometries =
+                                GeometryFamilyArray::from_array_unchecked(array);
                             let coords = self.axis.values(&geometries);
                             tf_encoding.create_array_with_single_family(
                                 NumericFamily::FAMILY_ID,
@@ -160,7 +159,7 @@ mod tests {
     use rdf_fusion_encoding::plain_term::PlainTermArray;
     use rdf_fusion_encoding::typed_family::{GEO_WKT_LITERAL, TypedFamilyArray};
     use std::sync::Arc;
-    
+
     const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
     const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
 
@@ -170,8 +169,8 @@ mod tests {
 
         let input = PlainTermArray::try_new_literals(
             StringArray::from(vec![
-                "POINT (10 20)", 
-                "POLYGON ((0 0, 10 0, 10 10, 0 0))", 
+                "POINT (10 20)",
+                "POLYGON ((0 0, 10 0, 10 10, 0 0))",
                 "5",
             ]),
             StringArray::from(vec![GEO_WKT_LITERAL, GEO_WKT_LITERAL, XSD_INTEGER]),
@@ -183,16 +182,15 @@ mod tests {
             .cast_from_plain_term_array(&input)
             .unwrap()
             .into_array_ref();
-        
-        
+
         let batches = evaluate_function_for_test(input, Arc::new(udf))
             .collect()
-            .await 
+            .await
             .unwrap();
         TypedFamilyArray::try_new(tf_encoding, Arc::clone(batches[0].column(1)))
-                .unwrap()
-                .as_plain_term_array()
-                .unwrap()
+            .unwrap()
+            .as_plain_term_array()
+            .unwrap()
     }
 
     fn assert_coordinate(output: &PlainTermArray, expected: f64) {
@@ -217,5 +215,4 @@ mod tests {
         assert_eq!(udf.name(), GEOF_GET_Y);
         assert_coordinate(&run(udf).await, 20.0);
     }
-    
 }

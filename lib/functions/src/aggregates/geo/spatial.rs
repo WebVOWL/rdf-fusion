@@ -11,13 +11,12 @@ use datafusion::{
     },
 };
 use geo::algorithm::unary_union;
-use geo::orient::Direction;
-use geo::{MultiPolygon, Orient};
-use geo_traits::to_geo::ToGeoMultiPolygon;
-use geoarrow::array::{
-    GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, MultiPolygonBuilder,
-};
+use geo::{Geometry, MultiPolygon};
+use geo_traits::to_geo::ToGeoGeometry;
+use geoarrow::array::Geometry as ArrowGeometry;
+use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, MultiPolygonBuilder};
 use geoarrow::datatypes::{Dimension, MultiPolygonType};
+use itertools::izip;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
@@ -29,6 +28,7 @@ use std::sync::Arc;
 
 use crate::aggregates::SpatialAggregate;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
+use crate::scalar::geo::projections::to_wm;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UnionUDAF {
@@ -109,43 +109,34 @@ impl UnionAccumulator {
                 DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, array) => {
                     let geo_family_array =
                         GeometryFamilyArray::from_array_unchecked(array);
-                    let geo_array = geo_family_array.geometries();
-
-                    // We would like to call unary_union with all input polygons at once
-                    // so we use a builder to convert the PolygonArray to a MultiPolygonArray.
-                    let mut builder = MultiPolygonBuilder::new(self.typ.clone());
-                    let polygons = geo_array.polygon_child(self.typ.dimension());
-                    for i in 0..polygons.len() {
-                        let polygon = polygons
-                            .value(i)
-                            .or_else(|err| exec_err!("{}", err.to_string()))?;
-                        builder
-                            .push_polygon(Some(&polygon))
-                            .or_else(|err| exec_err!("{}", err.to_string()))?;
-                    }
-                    let multipolygons =
-                        geo_array.multi_polygon_child(self.typ.dimension());
-
-                    // We merge the arrays, filter out invalid values, and turn the valid ones into geo::MultiPolygons.
-                    // The panic! should never be reached since we filter out anything that would match its pattern.
-                    let geo_polygons = builder
-                        .finish()
-                        .iter()
-                        .chain(multipolygons.iter())
-                        .filter(|x| x.as_ref().is_some_and(|x| x.is_ok()))
-                        .map(|x| match x {
-                            Some(Ok(y)) => {
-                                // TODO: Consider if the user should be responsible for a correct winding order or if RDF Fusion is.
-                                y.to_multi_polygon().orient(Direction::Default)
-                            }
-                            _ => panic!("Argument was not Some(Ok(_))"),
+                    let multipolygons = izip!(
+                        geo_family_array.geometries().iter(),
+                        geo_family_array.crs_array().iter()
+                    )
+                    .map(|p| match p {
+                        (Some(Ok(ArrowGeometry::Polygon(p))), Some(crs)) => {
+                            p.try_to_geometry().map(|g| to_wm(g, crs))
+                        }
+                        (Some(Ok(ArrowGeometry::MultiPolygon(mp))), Some(crs)) => {
+                            mp.try_to_geometry().map(|g| to_wm(g, crs))
+                        }
+                        _ => None,
+                    })
+                    .filter_map(|opt_res| {
+                        opt_res.map(|res| {
+                            res.map(|g| match g {
+                                Geometry::Polygon(p) => MultiPolygon::from(p),
+                                Geometry::MultiPolygon(mp) => mp,
+                                _ => panic!("Expected Polygon or MultiPolygon"),
+                            })
                         })
-                        .collect::<Vec<_>>();
-
+                    })
+                    .collect::<DFResult<Vec<_>>>()?;
                     // We pass the existing union to unary_union in addition to the new MultiPolygons,
                     // which allows this function to be called by both update_batch and merge_batch.
+                    // TODO: Consider if the user should be responsible for a correct winding order or if RDF Fusion is.
                     self.union =
-                        unary_union(once(&self.union).chain(geo_polygons.iter()));
+                        unary_union(once(&self.union).chain(multipolygons.iter()));
                 }
                 _ => exec_err!("Geometric union encountered non-geometric value")?,
             }

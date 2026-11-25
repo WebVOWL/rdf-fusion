@@ -1,9 +1,3 @@
-use std::{
-    f64::consts::PI,
-    fmt::{Display, Formatter},
-    ops::{Add, Div},
-};
-
 use datafusion::{logical_expr::AggregateUDF, scalar::ScalarValue};
 use geo::{Coord, Distance, Euclidean, LineString, Polygon, coord};
 use geoarrow::array::GeometryArray;
@@ -14,6 +8,11 @@ use rdf_fusion_encoding::{
     typed_family::{
         FamilyArray, GeometryFamily, GeometryFamilyArray, TypedFamilyEncodingRef,
     },
+};
+use std::{
+    f64::consts::PI,
+    fmt::{Display, Formatter},
+    ops::{Add, Div},
 };
 
 use crate::aggregates::{

@@ -3,7 +3,7 @@ use datafusion::arrow::buffer::ScalarBuffer;
 use geo::{Euclidean, Geometry, Length, LinesIter, algorithm};
 use geo_traits::to_geo::ToGeoGeometry;
 use geo_traits::{
-    Dimensions, GeometryCollectionTrait, LineStringTrait, MultiLineStringTrait,
+    GeometryCollectionTrait, GeometryTrait, LineStringTrait, MultiLineStringTrait,
     MultiPointTrait, MultiPolygonTrait, PointTrait, PolygonTrait, RectTrait,
 };
 use geoarrow::array::{
@@ -11,13 +11,16 @@ use geoarrow::array::{
     SeparatedCoordBufferBuilder,
 };
 use geoarrow::datatypes::GeometryType;
-use rdf_fusion_common::AResult;
+use itertools::izip;
+use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily, TypedFamilyArray, TypedFamilyEncodingRef,
 };
 use std::iter::FromIterator;
 use std::sync::Arc;
+
+use crate::scalar::geo::projections::{from_wm, to_wm};
 
 pub mod buffer;
 pub mod distance;
@@ -28,6 +31,7 @@ pub mod geometry_to_iri;
 pub mod geometry_to_numeric;
 pub mod non_topological;
 pub mod nth;
+pub mod transform;
 
 /// Turns a [Vec] of [DowncastTypedFamilyArray]s into a [GeometryFamilyArray], assuming its first
 /// element is a [DowncastTypedFamilyArray::Extension] with the ID [GeometryFamily::FAMILY_ID].
@@ -59,56 +63,165 @@ fn get_downcast_to_binary_geo_family_arr(
         _ => None,
     }
 }
-/// Collect the geometries from the given [GeometryFamilyArray] into a [Vec] of [geoarrow::array::Geometry], returning [None] if any geometries are invalid.
+/// Collect the geometries from the given [GeometryFamilyArray]
+/// into an [Iterator] yielding [geoarrow::array::Geometries](ArrowGeometry),
+/// or [None] if a geometry is invalid.
 fn make_unary_arrow_geometry_args(
     downcast_arg: &GeometryFamilyArray,
-) -> Option<Vec<ArrowGeometry<'_>>> {
-    downcast_arg
-        .geometries()
-        .iter()
-        .map(|x| match x {
-            Some(Ok(x)) => Some(x),
-            _ => None,
-        })
-        .collect::<Option<Vec<ArrowGeometry>>>()
-}
-/// Collect the geometries from the given [GeometryFamilyArray] into a [Vec] of [geo::Geometry], returning [None] if any geometries are empty or invalid.
-fn make_unary_geometry_args(downcast_arg: &GeometryFamilyArray) -> Option<Vec<Geometry>> {
-    downcast_arg
-        .geometries()
-        .iter()
-        .map(|x| match x {
-            Some(Ok(x)) => x.try_to_geometry(),
-            _ => None,
-        })
-        .collect::<Option<Vec<Geometry>>>()
-}
-/// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray) into a [Vec] of [geo::Geometry]-pairs, returning [None] if any geometries are empty or invalid.
-fn make_binary_geometry_args(
-    downcast_args: &(GeometryFamilyArray, GeometryFamilyArray),
-) -> Option<Vec<(Geometry, Geometry)>> {
-    let (lhs, rhs) = downcast_args;
-    lhs.geometries()
-        .iter()
-        .zip(rhs.geometries().iter())
-        .map(|p| match p {
-            (Some(Ok(x)), Some(Ok(y))) => x
-                .try_to_geometry()
-                .and_then(|x| y.try_to_geometry().map(|y| (x, y))),
-            _ => None,
-        })
-        .collect::<Option<Vec<(Geometry, Geometry)>>>()
+) -> impl Iterator<Item = Option<ArrowGeometry<'_>>> {
+    downcast_arg.geometries().iter().map(|x| match x {
+        Some(Ok(x)) => Some(x),
+        _ => None,
+    })
 }
 
+/// Collect the geometries from the given [GeometryFamilyArray]
+/// into an [Iterator] yielding pairs of [geoarrow::array::Geometries](ArrowGeometry) and their CRSs,
+/// or [None] if any geometry in a pair is empty or invalid.
+fn make_unary_arrow_geometry_args_with_crs(
+    downcast_arg: &GeometryFamilyArray,
+) -> impl Iterator<Item = Option<(ArrowGeometry<'_>, &str)>> {
+    downcast_arg
+        .geometries()
+        .iter()
+        .zip(downcast_arg.crs_array().iter())
+        .map(|p| match p {
+            (Some(Ok(x)), Some(crs)) => Some((x, crs)),
+            _ => None,
+        })
+}
+
+/// Collect the geometries from the given [GeometryFamilyArray]
+/// into an [Iterator] yielding [geo::Geometries](geo::Geometry) projected to [EPSG:3857](to_wm),
+/// or [None] if a geometry is empty or invalid.
+fn make_unary_wm_geometry_args(
+    downcast_arg: &GeometryFamilyArray,
+) -> impl Iterator<Item = Option<DFResult<Geometry>>> {
+    downcast_arg
+        .geometries()
+        .iter()
+        .zip(downcast_arg.crs_array().iter())
+        .map(|p| match p {
+            (Some(Ok(x)), Some(crs)) => x.try_to_geometry().map(|g| to_wm(g, crs)),
+            _ => None,
+        })
+}
+
+/// Collect the geometries from the given [GeometryFamilyArray]
+/// into an [Iterator] yielding pairs of [geo::Geometries](geo::Geometry) projected to [EPSG:3857](to_wm) and their original CRS,
+/// or [None] if a geometry is empty or invalid.
+fn make_unary_wm_geometry_args_with_crs(
+    downcast_arg: &GeometryFamilyArray,
+) -> impl Iterator<Item = Option<DFResult<(Geometry, &str)>>> {
+    downcast_arg
+        .geometries()
+        .iter()
+        .zip(downcast_arg.crs_array().iter())
+        .map(|p| match p {
+            (Some(Ok(x)), Some(crs)) => {
+                x.try_to_geometry().map(|g| Ok((to_wm(g, crs)?, crs)))
+            }
+            _ => None,
+        })
+}
+
+/// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray)
+/// into an [Iterator] yielding pairs of [geo::Geometries](geo::Geometry) projected to [EPSG:3857](to_wm),
+/// or [None] if any geometry in a pair is empty or invalid.
+fn make_binary_wm_geometry_args(
+    downcast_args: &(GeometryFamilyArray, GeometryFamilyArray),
+) -> impl Iterator<Item = Option<DFResult<(Geometry, Geometry)>>> {
+    let (lhs, rhs) = downcast_args;
+    izip!(
+        lhs.geometries().iter(),
+        lhs.crs_array().iter(),
+        rhs.geometries().iter(),
+        rhs.crs_array().iter()
+    )
+    .map(|t| match t {
+        (Some(Ok(x)), Some(crs_x), Some(Ok(y)), Some(crs_y)) => {
+            x.try_to_geometry().and_then(|x| {
+                y.try_to_geometry()
+                    .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?)))
+            })
+        }
+        _ => None,
+    })
+}
+
+/// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray)
+/// into an [Iterator] yielding triples of [geo::Geometries](geo::Geometry) projected to [EPSG:3857](to_wm) and the original CRS of the first [geo::Geometry],
+/// returning [None] if any geometries are empty or invalid.
+fn make_binary_wm_geometry_args_with_crs(
+    downcast_args: &(GeometryFamilyArray, GeometryFamilyArray),
+) -> impl Iterator<Item = Option<DFResult<(Geometry, Geometry, &str)>>> {
+    let (lhs, rhs) = downcast_args;
+    izip!(
+        lhs.geometries().iter(),
+        lhs.crs_array().iter(),
+        rhs.geometries().iter(),
+        rhs.crs_array().iter(),
+    )
+    .map(|t| match t {
+        (Some(Ok(x)), Some(crs_x), Some(Ok(y)), Some(crs_y)) => {
+            x.try_to_geometry().and_then(|x| {
+                y.try_to_geometry()
+                    .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?, crs_x)))
+            })
+        }
+        _ => None,
+    })
+}
+
+/// Turn a [Vec] of [Optional](Option) [Geometries](Geometry) projected to [EPSG:3857](to_wm) and their [CRSs](str)
+/// into a [GeometryFamilyArray] using the given [TypedFamilyEncodingRef].
 fn results_to_geo_family_arr(
-    results: Vec<Option<Geometry>>,
+    results: Vec<Option<(Geometry, &str)>>,
     tf_encoding: &TypedFamilyEncodingRef,
 ) -> AResult<TypedFamilyArray> {
+    let (geoms, crss): (Vec<_>, Vec<_>) = results.into_iter().map(|p| p.unzip()).unzip();
     let builder = GeometryBuilder::from_nullable_geometries(
-        results.as_slice(),
-        GeometryType::new(Default::default()), //TODO: Capture metadata!
+        geoms.as_slice(),
+        GeometryType::new(Default::default()),
     )?;
-    tf_encoding.create_array_from_family(GeometryFamilyArray::from(builder.finish()))
+    tf_encoding.create_array_from_family(GeometryFamilyArray::from((
+        builder.finish(),
+        crss.into(),
+    )))
+}
+
+/// Given an [IntoIterator] of [Optional](Option) [DFResults](DFResult) collect its items into a [FromIterator] of [Options](Option)
+/// or return a [DataFusionError](datafusion::error::DataFusionError) if any of the results are [Err].
+///
+/// For an example of use, see the implementation of [transposed_results_to_geo_family_arr].
+pub fn transpose_results<T, U, V>(results: U) -> DFResult<V>
+where
+    U: IntoIterator<Item = Option<DFResult<T>>>,
+    V: FromIterator<Option<T>>,
+{
+    results
+        .into_iter()
+        .map(|opt_res: Option<DFResult<T>>| opt_res.transpose())
+        .collect()
+}
+
+/// Turn an [Iterator] of [Optional](Option) [DFResults](DFResult) with [Geometries](Geometry) projected to [EPSG:3857](to_wm) and their [CRSs](str)
+/// into a [GeometryFamilyArray] using the given [TypedFamilyEncodingRef].
+fn wm_results_to_geo_family_arr<'a>(
+    results: impl Iterator<Item = Option<DFResult<(Geometry, &'a str)>>>,
+    tf_encoding: &TypedFamilyEncodingRef,
+) -> AResult<TypedFamilyArray> {
+    results_to_geo_family_arr(transpose_results(results_from_wm(results))?, tf_encoding)
+}
+
+/// Given an [Iterator] of [Optional](Option) [DFResults](DFResult) with [Geometries](Geometry) projected to [EPSG:3857](to_wm) and their [CRSs](str),
+/// [project](from_wm) all the [Geometries](Geometry) to their [CRS](str).
+fn results_from_wm<'a>(
+    results: impl Iterator<Item = Option<DFResult<(Geometry, &'a str)>>>,
+) -> impl Iterator<Item = Option<DFResult<(Geometry, &'a str)>>> {
+    results.map(|opt_res_p| {
+        opt_res_p.map(|res_p| res_p.and_then(|(g, crs)| Ok((from_wm(g, crs)?, crs))))
+    })
 }
 
 /// Return the number of dimensions of the given [Geometry], that is, whether the geometry represents a point (0), a line (1) or an area (2).
@@ -189,10 +302,8 @@ fn push_coords(g: ArrowGeometry, builder: &mut SeparatedCoordBufferBuilder) {
 }
 /// Returns the [ScalarBuffer] holding the values of the coordinate dimension specified by `BUFFER_INDEX`.
 /// If the buffer of the given [Geometry](ArrowGeometry) is not valid for the index, e.g. when using `BUFFER_INDEX = 3` for a 2D-geometry, returns [None].
-fn get_raw<const BUFFER_INDEX: usize>(
-    g: ArrowGeometry,
-    dims: Dimensions,
-) -> Option<ScalarBuffer<f64>> {
+fn get_raw<const BUFFER_INDEX: usize>(g: ArrowGeometry) -> Option<ScalarBuffer<f64>> {
+    let dims = g.dim();
     if BUFFER_INDEX < dims.size()
         && let Ok(dim) = dims.try_into()
     {

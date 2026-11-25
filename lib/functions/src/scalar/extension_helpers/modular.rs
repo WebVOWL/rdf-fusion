@@ -85,10 +85,10 @@ pub trait ModularUDFTrait:
     const ARITY: usize;
     type DowncastArgs;
     type Args<'a>;
-    type Return;
+    type Return<'b>;
 
     /// Return the operation that represents the query function.
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_;
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c>;
 
     /// Turns one or more [downcasts](DowncastTypedFamilyArray) of [TypedFamilyChild](rdf_fusion_encoding::typed_family::TypedFamilyChild) into [DowncastArgs](Self::DowncastArgs).
     /// This step is intended to ensure ownership over a number of concrete typed family arrays such as [NumericFamilyArray](rdf_fusion_encoding::typed_family::NumericFamilyArray) which can then be further processed in [Self::make_args].
@@ -98,12 +98,14 @@ pub trait ModularUDFTrait:
         downcasts: Vec<DowncastTypedFamilyArray>,
     ) -> Option<Self::DowncastArgs>;
 
-    /// Turns the given [DowncastArgs](Self::DowncastArgs) into a [Vec] of valid inputs for the closure.
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>>;
+    /// Turns the given [DowncastArgs](Self::DowncastArgs) into an [Iterator] of valid inputs for the closure.
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>>;
 
     /// Given an iterator of results from the closure, create a TypedFamilyArray to hold them.
-    fn results_to_tf(
-        results: Vec<Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray>;
 
@@ -127,7 +129,6 @@ pub trait ModularUDFTrait:
         tf_args: &TypedFamilyArgs,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> DFResult<ColumnarValue> {
-        let closure = self.get_closure();
         let result = tf_args
             .map_children_tf(|tf_children| {
                 // Attempt to create valid typed families for the function
@@ -140,10 +141,10 @@ pub trait ModularUDFTrait:
                 // Execute the function on all sets of inputs
                 families
                     .as_ref()
-                    .and_then(Self::make_args)
-                    .map(|args| {
+                    .map(|fs| {
+                        let closure = self.get_closure();
                         Self::results_to_tf(
-                            args.into_iter().map(&closure).collect(),
+                            Self::make_args(fs).map(&closure),
                             tf_encoding,
                         )
                     })

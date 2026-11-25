@@ -1,21 +1,28 @@
+use datafusion::common::exec_err;
+
 use crate::plain_term::{PlainTermArray, PlainTermType};
 use crate::typed_family::families::{FamilyArray, TypeClaim, TypedFamily};
 use crate::typed_family::{FamilyComparator, TypedFamilyId, make_null_aware_comparator};
 use datafusion::arrow::array::{
-    Array, ArrayRef, BinaryArray, BooleanArray, GenericBinaryBuilder, StringArray,
+    Array, ArrayRef, AsArray, BinaryArray, BooleanArray, GenericBinaryBuilder,
+    StringArray, StringBuilder, StructArray,
 };
-use datafusion::arrow::datatypes::DataType;
+use datafusion::arrow::buffer::NullBuffer;
+use datafusion::arrow::datatypes::{DataType, Field, Fields};
 use datafusion::arrow::error::ArrowError;
+use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::{
     GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, GeometryBuilder,
 };
 use geoarrow::datatypes::{CoordType, GeometryType};
-use rdf_fusion_common::{AResult, NamedNode};
+use rdf_fusion_common::{AResult, DFResult, Iri, NamedNode};
+use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::{Debug, Formatter};
+use std::iter::repeat_n;
 use std::str::FromStr;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use wkt::Wkt;
 
 /// geo:wktLiteral
@@ -32,7 +39,14 @@ pub enum GeometryFamily {}
 static GEOMETRY_TYPE: LazyLock<GeometryType> =
     LazyLock::new(|| GeometryType::default().with_coord_type(CoordType::Separated));
 
-static DATA_TYPE: LazyLock<DataType> = LazyLock::new(|| GEOMETRY_TYPE.data_type());
+static FIELDS: LazyLock<Fields> = LazyLock::new(|| {
+    Fields::from(vec![
+        Field::new("geometry", GEOMETRY_TYPE.data_type(), true),
+        Field::new("crs", DataType::Utf8, true),
+    ])
+});
+
+static DATA_TYPE: LazyLock<DataType> = LazyLock::new(|| DataType::Struct(FIELDS.clone()));
 
 static CLAIM: LazyLock<TypeClaim> = LazyLock::new(|| {
     let mut types = BTreeSet::new();
@@ -44,6 +58,10 @@ impl GeometryFamily {
     /// The GeoArrow type used for this family.
     pub fn geometry_type() -> &'static GeometryType {
         &GEOMETRY_TYPE
+    }
+
+    pub fn fields() -> &'static Fields {
+        &FIELDS
     }
 }
 
@@ -64,24 +82,31 @@ impl TypedFamily for GeometryFamily {
         validate_input(array)?;
 
         let parts = array.as_parts();
-        let mut builder = GeometryBuilder::new(GEOMETRY_TYPE.clone());
+        let len = parts.struct_array.len();
+        let mut geometries = GeometryBuilder::new(GEOMETRY_TYPE.clone());
+        let mut crss = StringBuilder::with_capacity(len, 0);
 
-        for i in 0..parts.struct_array.len() {
-            match parse_wkt(parts.value.value(i)) {
-                Some(geometry) => {
-                    if builder.push_geometry(Some(&geometry)).is_err() {
-                        builder.push_null();
-                    }
+        for i in 0..len {
+            match parse_wkt_literal(parts.value.value(i))? {
+                WktLiteral {
+                    crs: None,
+                    geometry,
+                } => {
+                    geometries.push_geometry(Some(&geometry))?;
+                    crss.append_option(Some(CRS84));
                 }
-                None => builder.push_null(),
-            }
+                WktLiteral { crs, geometry } => {
+                    geometries.push_geometry(Some(&geometry))?;
+                    crss.append_option(crs);
+                }
+            };
         }
+        let geometry_arr = geometries.finish();
+        let nulls = geometry_arr
+            .logical_nulls() // If there is no NullBuffer then all values are valid
+            .unwrap_or_else(|| NullBuffer::new_valid(geometry_arr.len()));
 
-        let geometries = builder.finish();
-        Ok(GeometryFamilyArray {
-            array: geometries.to_array_ref(),
-            geometries,
-        })
+        GeometryFamilyArray::try_new(geometry_arr, crss.finish(), nulls)
     }
 }
 
@@ -111,19 +136,29 @@ fn validate_input(array: &PlainTermArray) -> Result<(), ArrowError> {
     Ok(())
 }
 
-/// Only accepts the CRS84 coordinate reference system (need fix to support other coordinate systems)
-pub fn parse_wkt(lexical: &str) -> Option<Wkt<f64>> {
+#[derive(Debug)]
+pub struct WktLiteral {
+    pub crs: Option<String>,
+    pub geometry: Wkt<f64>,
+}
+
+pub fn parse_wkt_literal(lexical: &str) -> DFResult<WktLiteral> {
     let mut s = lexical.trim();
 
-    if let Some(rest) = s.strip_prefix('<') {
-        let (iri, rest) = rest.split_once('>')?;
-        if iri != CRS84 {
-            return None;
-        }
-        s = rest.trim_start();
-    }
+    let crs = s
+        .strip_prefix('<')
+        .and_then(|rest| rest.split_once('>'))
+        .map(|(iri, rest)| {
+            s = rest.trim_start();
+            Iri::parse(iri)
+        })
+        .transpose()
+        .or_else(|err| exec_err!("{err}"))?
+        .map(|iri| iri.as_str().to_string());
 
-    Wkt::from_str(s).ok()
+    Wkt::from_str(s)
+        .map(|geometry| WktLiteral { crs, geometry })
+        .or_else(|err| exec_err!("{err}"))
 }
 
 impl Debug for GeometryFamily {
@@ -139,16 +174,69 @@ pub struct GeometryFamilyArray {
 }
 
 impl GeometryFamilyArray {
+    pub fn try_new(
+        geometries: GeometryArray,
+        crss: StringArray,
+        nulls: NullBuffer,
+    ) -> AResult<Self> {
+        let array = StructArray::try_new(
+            FIELDS.clone(),
+            vec![geometries.to_array_ref(), Arc::new(crss) as ArrayRef],
+            (nulls.null_count() > 0).then_some(nulls),
+        )?;
+        Ok(Self {
+            array: Arc::new(array),
+            geometries,
+        })
+    }
+
     pub fn geometries(&self) -> &GeometryArray {
         &self.geometries
     }
 
+    pub fn crs_array(&self) -> &StringArray {
+        self.array.as_struct().column(1).as_string()
+    }
+
+    pub fn crs(&self, index: usize) -> &str {
+        let crs = self.crs_array();
+        if crs.is_null(index) {
+            CRS84
+        } else {
+            crs.value(index)
+        }
+    }
+
+    pub fn is_valid(&self, index: usize) -> bool {
+        self.array.is_valid(index)
+    }
+
     /// Turns geometries into WKT text
-    pub fn wkt(&self, index: usize) -> Option<String> {
-        let geometry = self.geometries.get(index).ok()??;
-        let mut out = String::new();
-        wkt::to_wkt::write_geometry(&mut out, &geometry).ok()?;
-        Some(out)
+    pub fn wkt_literal(&self, index: usize) -> DFResult<Option<String>> {
+        if self.is_valid(index)
+            && let Some(geometry) = self
+                .geometries
+                .get(index)
+                .or_else(|err| exec_err!("{err}"))?
+                .and_then(|g| g.try_to_geometry())
+        {
+            let mut out = String::new();
+            if self.crs_array().is_null(index) {
+                wkt::to_wkt::write_geometry(&mut out, &geometry)
+                    .or_else(|err| exec_err!("{err}"))?;
+            } else {
+                if self.crs_array().is_valid(index) {
+                    out.push('<');
+                    out.push_str(self.crs_array().value(index));
+                    out.push_str("> ");
+                }
+                wkt::to_wkt::write_geometry(&mut out, &geometry)
+                    .or_else(|err| exec_err!("{err}"))?;
+            }
+            Ok(Some(out))
+        } else {
+            Ok(None)
+        }
     }
 }
 
@@ -156,8 +244,14 @@ impl FamilyArray for GeometryFamilyArray {
     type Family = GeometryFamily;
 
     fn from_array_unchecked(array: ArrayRef) -> Self {
-        let geometries = GeometryArray::try_from((array.as_ref(), GEOMETRY_TYPE.clone()))
+        /*let geometries = GeometryArray::try_from((array.as_ref(), GEOMETRY_TYPE.clone()))
             .expect("Array of the geometry family must be a GeoArrow geometry array");
+        Self { array, geometries }*/
+        let geometries = GeometryArray::try_from((
+            array.as_struct().column(0).as_ref(),
+            GEOMETRY_TYPE.clone(),
+        ))
+        .expect("Array of the geometry family must be a GeoArrow geometry array");
         Self { array, geometries }
     }
 
@@ -170,7 +264,9 @@ impl FamilyArray for GeometryFamilyArray {
     }
 
     fn pretty_print(&self) -> Result<StringArray, ArrowError> {
-        Ok((0..self.array.len()).map(|i| self.wkt(i)).collect())
+        Ok((0..self.array.len())
+            .map(|i| self.wkt_literal(i))
+            .collect::<DFResult<_>>()?)
     }
 
     fn effective_boolean_value(&self) -> Result<BooleanArray, ArrowError> {
@@ -199,7 +295,7 @@ impl FamilyArray for GeometryFamilyArray {
         let len = self.array.len();
         let mut builder = GenericBinaryBuilder::<i32>::with_capacity(len, len * 16);
         for i in 0..len {
-            match self.wkt(i) {
+            match self.wkt_literal(i)? {
                 Some(wkt) => builder.append_value(wkt.as_bytes()),
                 None => builder.append_null(),
             }
@@ -235,9 +331,39 @@ impl FamilyArray for GeometryFamilyArray {
 
 impl From<GeometryArray> for GeometryFamilyArray {
     fn from(value: GeometryArray) -> Self {
-        GeometryFamilyArray {
-            array: value.to_array_ref(),
+        let crss = StringArray::from_iter_values(repeat_n(
+            value
+                .data_type()
+                .metadata()
+                .crs()
+                .crs_value()
+                .and_then(|v| match v {
+                    Value::String(s) => Some(s.as_str()),
+                    _ => None,
+                })
+                .unwrap_or(CRS84),
+            value.len(),
+        ));
+        Self {
+            array: Arc::new(StructArray::new(
+                FIELDS.clone(),
+                vec![value.to_array_ref(), Arc::new(crss) as ArrayRef],
+                value.logical_nulls(),
+            )),
             geometries: value,
+        }
+    }
+}
+
+impl From<(GeometryArray, StringArray)> for GeometryFamilyArray {
+    fn from((geo_arr, str_arr): (GeometryArray, StringArray)) -> Self {
+        Self {
+            array: Arc::new(StructArray::new(
+                FIELDS.clone(),
+                vec![geo_arr.to_array_ref(), Arc::new(str_arr) as ArrayRef],
+                geo_arr.logical_nulls(),
+            )),
+            geometries: geo_arr,
         }
     }
 }
@@ -246,6 +372,9 @@ impl From<GeometryArray> for GeometryFamilyArray {
 mod tests {
     use super::*;
     use geo_traits::{CoordTrait, GeometryTrait, GeometryType as Kind, PointTrait};
+
+    const EPSG_4326: &str = "http://www.opengis.net/def/crs/EPSG/0/4326";
+    const EPSG_25832: &str = "http://www.opengis.net/def/crs/EPSG/0/25832";
 
     fn wkt_terms(values: &[&str]) -> PlainTermArray {
         PlainTermArray::try_new_literals(
@@ -262,21 +391,53 @@ mod tests {
         strip(actual) == strip(expected)
     }
 
-    #[test]
-    fn parses_wkt() {
-        assert!(parse_wkt("POINT(10 20)").is_some());
-        assert!(parse_wkt("POLYGON ((0 0, 10 0, 10 10, 0 0))").is_some());
-        assert!(parse_wkt(&format!("<{CRS84}> POINT(1 2)")).is_some());
+    fn stored_point(array: &GeometryFamilyArray, index: usize) -> (f64, f64) {
+        let geometry = array.geometries().value(index).unwrap();
+        let Kind::Point(point) = geometry.as_type() else {
+            panic!("Expected a point");
+        };
+        let coord = point.coord().unwrap();
+        (coord.x(), coord.y())
+    }
+
+    fn parse_point(lexical: &str) -> (Option<String>, f64, f64) {
+        let literal = parse_wkt_literal(lexical).unwrap();
+        let Kind::Point(point) = literal.geometry.as_type() else {
+            panic!("Expected a point");
+        };
+        let coord = point.coord().unwrap();
+        (literal.crs, coord.x(), coord.y())
+    }
+
+    fn assert_close(actual: (f64, f64), expected: (f64, f64), tolerance: f64) {
+        assert!(
+            (actual.0 - expected.0).abs() < tolerance
+                && (actual.1 - expected.1).abs() < tolerance,
+            "{actual:?} is not within {tolerance} of {expected:?}"
+        );
     }
 
     #[test]
-    fn rejects_unsupported() {
-        assert!(parse_wkt("POINT(a b)").is_none());
-        assert!(parse_wkt("NOT WKT").is_none());
-        assert!(
-            parse_wkt("<http://www.opengis.net/def/crs/EPSG/0/4326> POINT(1 2)")
-                .is_none()
-        );
+    fn parses_wkt_literals() {
+        let plain = parse_wkt_literal("POINT(10 20)").unwrap();
+        assert_eq!(plain.crs, None);
+
+        let crs84 = parse_wkt_literal(&format!("<{CRS84}> POINT(1 2)")).unwrap();
+        assert_eq!(crs84.crs.as_deref(), Some(CRS84));
+
+        let epsg = parse_wkt_literal(&format!("<{EPSG_4326}> POINT(55.7 12.6)")).unwrap();
+        assert_eq!(epsg.crs.as_deref(), Some(EPSG_4326));
+
+        assert!(parse_wkt_literal("POLYGON ((0 0, 10 0, 10 10, 0 0))").is_ok());
+    }
+
+    #[test]
+    fn rejects_invaid() {
+        assert!(parse_wkt_literal("POINT(a b)").is_err());
+        assert!(parse_wkt_literal("NOT WKT").is_err());
+        assert!(parse_wkt_literal("<unterminated POINT(1 2)").is_err());
+        assert!(parse_wkt_literal("<> POINT(1 2)").is_err());
+        assert!(parse_wkt_literal(&format!("<{EPSG_4326}> NOT WKT")).is_err());
     }
 
     #[test]
@@ -285,20 +446,12 @@ mod tests {
             "POINT (10 20)",
             "POLYGON ((0 0, 10 0, 10 10, 0 0))",
             "LINESTRING (0 0, 1 1)",
-            "garbage",
         ]))
         .unwrap();
 
         assert_eq!(array.inner_ref().data_type(), GeometryFamily::data_type());
-        assert_eq!(array.geometries().len(), 4);
-
-        let point = array.geometries().value(0).unwrap();
-        let Kind::Point(point) = point.as_type() else {
-            panic!("Expected a point");
-        };
-        let coord = point.coord().unwrap();
-        assert_eq!((coord.x(), coord.y()), (10.0, 20.0));
-
+        assert_eq!(array.geometries().len(), 3);
+        assert_eq!(stored_point(&array, 0), (10.0, 20.0));
         assert!(matches!(
             array.geometries().value(1).unwrap().as_type(),
             Kind::Polygon(_)
@@ -307,18 +460,20 @@ mod tests {
             array.geometries().value(2).unwrap().as_type(),
             Kind::LineString(_)
         ));
-        assert!(array.geometries().is_null(3));
-        assert_eq!(array.null_buffer().null_count(), 1);
+        assert_eq!(array.null_buffer().null_count(), 0);
     }
 
     #[test]
     fn survives_from_array_unchecked() {
         let array =
-            GeometryFamily::create_array_from_plain_term(&wkt_terms(&["POINT (1 2)"]))
-                .unwrap();
+            GeometryFamily::create_array_from_plain_term(&wkt_terms(&[&format!(
+                "<{EPSG_4326}> POINT(1 2)"
+            )]))
+            .expect("Literal should be valid");
 
         let rebuilt = GeometryFamilyArray::from_array_unchecked(array.into_array_ref());
-        assert!(same_wkt(&rebuilt.wkt(0).unwrap(), "POINT (1 2)"));
+        assert_eq!(rebuilt.crs(0), EPSG_4326);
+        assert_close(stored_point(&rebuilt, 0), (1., 2.), 1e-9);
     }
 
     #[test]
@@ -335,10 +490,14 @@ mod tests {
 
     #[test]
     fn roundtrips_to_plain_terms() {
+        // FIXME: This test fails because the current implementation will insert a CRS into any literal that does not have one.
+        // The implementation should be changed such that an invalid/null value in the CRS array is interpreted as the default CRS.
         let array = GeometryFamily::create_array_from_plain_term(&wkt_terms(&[
             "Point(10.0 20)",
             "POLYGON ((0 0, 10 0, 10 10, 0 0))",
-            "garbage",
+            &format!("<{CRS84}> POINT(1 2)"),
+            &format!("<{EPSG_4326}> POINT(55.7 12.6)"),
+            &format!("<{EPSG_25832}> POINT(724000 6176000)"),
         ]))
         .unwrap();
         let plain = array.cast_to_plain_term_array().unwrap();
@@ -349,7 +508,15 @@ mod tests {
             parts.value.value(1),
             "POLYGON ((0 0, 10 0, 10 10, 0 0))"
         ));
+        assert!(same_wkt(parts.value.value(2), "POINT(1 2)"));
         assert_eq!(parts.data_type.value(0), GEO_WKT_LITERAL);
-        assert!(parts.struct_array.is_null(2));
+
+        let (crs, x, y) = parse_point(parts.value.value(3));
+        assert_eq!(crs.as_deref(), Some(EPSG_4326));
+        assert_close((x, y), (55.7, 12.6), 1e-9);
+
+        let (crs, x, y) = parse_point(parts.value.value(4));
+        assert_eq!(crs.as_deref(), Some(EPSG_25832));
+        assert_close((x, y), (724_000.0, 6_176_000.0), 1e-3);
     }
 }

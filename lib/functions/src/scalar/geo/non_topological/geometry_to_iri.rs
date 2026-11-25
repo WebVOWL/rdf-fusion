@@ -1,80 +1,123 @@
-use crate::scalar::extension_helpers::modular::ModularUDFTrait;
+use crate::scalar::error::SparqlUDFCreationError;
+use crate::scalar::extension_helpers::modular::{ModularScalarUDF, ModularUDFTrait};
+use crate::scalar::geo::non_topological::get_downcast_to_geo_family_arr;
 use crate::scalar::geo::non_topological::non_topological::NonTopological;
-use crate::scalar::geo::non_topological::{
-    get_downcast_to_geo_family_arr, make_unary_arrow_geometry_args,
-};
 use std::fmt::{Display, Formatter};
 
-use geo::Geometry;
-use geo_traits::to_geo::ToGeoGeometry;
-use geoarrow::array::Geometry as ArrowGeometry;
+use datafusion::logical_expr::ScalarUDF;
+use geoarrow::array::GeoArrowArray;
 use rdf_fusion_common::AResult;
-use rdf_fusion_encoding::typed_family::{GeometryFamilyArray, StringFamilyArray};
+use rdf_fusion_encoding::RdfFusionEncodings;
+use rdf_fusion_encoding::typed_family::{
+    DowncastTypedFamilyArray, GeometryFamilyArray, IriFamilyArray,
+};
 use rdf_fusion_encoding::typed_family::{TypedFamilyArray, TypedFamilyEncodingRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum GeometryToIri {
-    /// Returns the IRI corresponding to the SRS of the given geometry
-    GetSRID,
-    /// Returns the IRI corresponding to the type of the geometry
-    ///
-    /// Could work with plain term *and* typed value encoding
-    GeometryType,
-}
+struct GetSrid;
 
-impl Display for GeometryToIri {
+impl Display for GetSrid {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&NonTopological::GeometryToIri(*self).to_string())
+        f.write_str(&NonTopological::GetSRID.to_string())
     }
 }
 
-impl ModularUDFTrait for GeometryToIri {
+impl ModularUDFTrait for GetSrid {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
-    type Args<'a> = ArrowGeometry<'a>;
-    type Return = Option<&'static str>;
+    type Args<'a> = Option<&'a str>;
+    type Return<'b> = Option<&'b str>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        match self {
-            Self::GetSRID => todo!(),
-            Self::GeometryType => |g: ArrowGeometry<'_>| {
-                Some(match g.try_to_geometry()? {
-                    Geometry::Point(_) => "http://www.opengis.net/ont/sf#Point",
-                    Geometry::Line(_) => "http://www.opengis.net/ont/sf#Line",
-                    Geometry::LineString(_) => "http://www.opengis.net/ont/sf#LineString",
-                    Geometry::Polygon(_) => "http://www.opengis.net/ont/sf#Polygon",
-                    Geometry::MultiPoint(_) => "http://www.opengis.net/ont/sf#MultiPoint",
-                    Geometry::MultiLineString(_) => {
-                        "http://www.opengis.net/ont/sf#MultiLineString"
-                    }
-                    Geometry::MultiPolygon(_) => {
-                        "http://www.opengis.net/ont/sf#MultiPolygon"
-                    }
-                    Geometry::GeometryCollection(_) => {
-                        "http://www.opengis.net/ont/sf#GeometryCollection"
-                    }
-                    Geometry::Rect(_) => "http://www.opengis.net/ont/sf#Polygon",
-                    Geometry::Triangle(_) => "http://www.opengis.net/ont/sf#Triangle",
-                })
-            },
-        }
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
+        |x| x
     }
 
-    fn results_to_tf(
-        results: Vec<Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        tf_encoding
-            .create_array_from_family(StringFamilyArray::new_simple(results.into()))
+        tf_encoding.create_array_from_family(IriFamilyArray::new(results.collect()))
     }
 
     fn get_downcast_args(
-        downcasts: Vec<rdf_fusion_encoding::typed_family::DowncastTypedFamilyArray>,
+        downcasts: Vec<DowncastTypedFamilyArray>,
     ) -> Option<Self::DowncastArgs> {
         get_downcast_to_geo_family_arr(downcasts)
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
-        make_unary_arrow_geometry_args(downcast_args)
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
+        (0..downcast_args.geometries().len()).map(|i| {
+            if downcast_args.is_valid(i) {
+                Some(downcast_args.crs(i))
+            } else {
+                None
+            }
+        })
+    }
+}
+
+pub fn get_srid_udf(
+    encodings: RdfFusionEncodings,
+) -> Result<ScalarUDF, SparqlUDFCreationError> {
+    Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
+        encodings,
+        GetSrid,
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_utils::{create_default_encodings, evaluate_function_for_test};
+    use datafusion::arrow::array::{Array, StringArray};
+    use rdf_fusion_encoding::{
+        EncodingArray,
+        plain_term::PlainTermArray,
+        typed_family::{CRS84, GEO_WKT_LITERAL, TypedFamilyArray},
+    };
+    use std::sync::Arc;
+
+    const EPSG_25832: &str = "http://www.opengis.net/def/crs/EPSG/0/25832";
+    const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
+
+    #[tokio::test]
+    async fn test_get_srid() {
+        let encodings = create_default_encodings();
+        let tf_encoding = Arc::clone(encodings.typed_family());
+
+        let input = PlainTermArray::try_new_literals(
+            StringArray::from(vec![
+                "POINT (10 20)".to_owned(),
+                format!("<{EPSG_25832}> POINT (724000 6176000)"),
+                "5".to_owned(),
+            ]),
+            StringArray::from(vec![GEO_WKT_LITERAL, GEO_WKT_LITERAL, XSD_INTEGER]),
+            StringArray::new_null(3),
+            None,
+        )
+        .unwrap();
+        let input = tf_encoding
+            .cast_from_plain_term_array(&input)
+            .unwrap()
+            .into_array_ref();
+
+        let udf = get_srid_udf(encodings).unwrap();
+        assert_eq!(udf.name(), GetSrid {}.to_string());
+        let batches = evaluate_function_for_test(input, Arc::new(udf))
+            .collect()
+            .await
+            .unwrap();
+        let output =
+            TypedFamilyArray::try_new(tf_encoding, Arc::clone(batches[0].column(1)))
+                .unwrap()
+                .as_plain_term_array()
+                .unwrap();
+        let parts = output.as_parts();
+
+        assert_eq!(parts.value.value(0), CRS84);
+        assert_eq!(parts.value.value(1), EPSG_25832);
+        assert!(parts.struct_array.is_null(2));
     }
 }

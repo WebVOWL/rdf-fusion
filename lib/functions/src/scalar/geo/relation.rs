@@ -1,5 +1,7 @@
 use crate::scalar::args::ScalarSparqlFunctionArgs;
 use crate::scalar::extension_helpers::modular::{ModularScalarUDF, ModularUDFTrait};
+use crate::scalar::geo::non_topological::transpose_results;
+use crate::scalar::geo::projections::to_wm;
 use crate::scalar::signature::SparqlUDFTypeSignatureBuilder;
 use datafusion::arrow::array::{Array, BooleanArray};
 use datafusion::arrow::datatypes::DataType;
@@ -10,10 +12,12 @@ use datafusion::logical_expr::{
 use geo::{CoordNum, GeoFloat, Geometry, Relate};
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::{GeoArrowArray, GeoArrowArrayAccessor};
+use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     BooleanFamilyArray, DowncastTypedFamilyArray, FamilyArray, GeometryFamily,
-    GeometryFamilyArray, StringFamilyArray, TypedFamily, TypedFamilyChild,
+    GeometryFamilyArray, StringFamilyArray, TypedFamily, TypedFamilyArray,
+    TypedFamilyChild, TypedFamilyEncodingRef,
 };
 use rdf_fusion_encoding::{
     DowncastEncodingArgs, EncodingArray, EncodingName, RdfFusionEncodings, TermEncoding,
@@ -227,11 +231,19 @@ impl Display for RelateOp {
 impl ModularUDFTrait for RelateOp {
     const ARITY: usize = 3;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray, StringFamilyArray);
-    type Args<'a> = (Geometry, Geometry, &'a str);
-    type Return = Option<bool>;
+    type Args<'a> = Option<DFResult<(Geometry, Geometry, &'a str)>>;
+    type Return<'b> = Option<DFResult<bool>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        |(lhs, rhs, spec)| lhs.relate(&rhs).matches(spec).ok()
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
+        |args| {
+            args.map(|res| {
+                res.and_then(|(lhs, rhs, spec)| {
+                    lhs.relate(&rhs)
+                        .matches(spec)
+                        .or_else(|err| exec_err!("Invalid input: {err}")?)
+                })
+            })
+        }
     }
 
     fn get_downcast_args(
@@ -251,24 +263,34 @@ impl ModularUDFTrait for RelateOp {
         }
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs, spec_array) = downcast_args;
-        lhs.geometries()
-            .iter()
-            .zip(rhs.geometries().iter().zip(spec_array.value_array().iter()))
-            .map(|t| match t {
-                (Some(Ok(a)), (Some(Ok(b)), Some(spec))) => {
-                    Some((a.try_to_geometry()?, b.try_to_geometry()?, spec))
-                }
-                _ => None,
-            })
-            .collect()
+        izip!(
+            lhs.geometries().iter(),
+            lhs.crs_array().iter(),
+            rhs.geometries().iter(),
+            rhs.crs_array().iter(),
+            spec_array.value_array().iter()
+        )
+        .map(|t| match t {
+            (Some(Ok(a)), Some(crs_a), Some(Ok(b)), Some(crs_b), Some(spec)) => {
+                a.try_to_geometry().and_then(|a| {
+                    b.try_to_geometry()
+                        .map(|b| Ok((to_wm(a, crs_a)?, to_wm(b, crs_b)?, spec)))
+                })
+            }
+            _ => None,
+        })
     }
 
-    fn results_to_tf(
-        results: Vec<Self::Return>,
-        tf_encoding: &rdf_fusion_encoding::typed_family::TypedFamilyEncodingRef,
-    ) -> AResult<rdf_fusion_encoding::typed_family::TypedFamilyArray> {
-        tf_encoding.create_array_from_family(BooleanFamilyArray::new(results.into()))
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
+        tf_encoding: &TypedFamilyEncodingRef,
+    ) -> AResult<TypedFamilyArray> {
+        tf_encoding.create_array_from_family(BooleanFamilyArray::new(transpose_results(
+            results,
+        )?))
     }
 }

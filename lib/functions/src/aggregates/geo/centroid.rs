@@ -11,9 +11,11 @@ use datafusion::{
         Accumulator, AggregateUDFImpl, Signature, Volatility, function::AccumulatorArgs,
     },
 };
-use geo::point;
-use geo_traits::CoordTrait;
-use geoarrow::array::{Coord, GeoArrowArray, GeometryArray, PointBuilder};
+use geo::{CoordsIter, point};
+use geo_traits::to_geo::ToGeoGeometry;
+use geoarrow::array::{
+    GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, PointBuilder,
+};
 use geoarrow::datatypes::{Dimension, PointType};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
@@ -26,6 +28,7 @@ use std::sync::Arc;
 
 use crate::aggregates::SpatialAggregate;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
+use crate::scalar::geo::projections::to_wm;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CentroidUDAF {
@@ -124,13 +127,18 @@ impl Accumulator for CentroidAccumulator {
                     let geo_family_array =
                         GeometryFamilyArray::from_array_unchecked(array);
                     let geo_array = geo_family_array.geometries();
-                    self.count += geo_array.len() as u64;
-                    map_coords(geo_array, self.typ.dimension(), |c| c.x_y())
-                        .iter()
-                        .for_each(|(x, y)| {
-                            self.xs += x;
-                            self.ys += y;
-                        });
+                    let crs_array = geo_family_array.crs_array();
+                    for i in 0..geo_array.len() {
+                        if let (Ok(g), crs) = (geo_array.value(i), crs_array.value(i))
+                            && let Some(g) = g.try_to_geometry()
+                        {
+                            to_wm(g, crs)?.coords_iter().for_each(|c| {
+                                self.xs += c.x;
+                                self.ys += c.y;
+                                self.count += 1;
+                            });
+                        }
+                    }
                 }
                 _ => exec_err!("Geometric centroid encountered non-geometric value")?,
             }
@@ -179,22 +187,4 @@ impl Accumulator for CentroidAccumulator {
         }
         Ok(())
     }
-}
-
-pub fn map_coords<T, U: Fn(Coord<'_>) -> T>(
-    geos: &GeometryArray,
-    dim: Dimension,
-    f: U,
-) -> Vec<T> {
-    [
-        geos.point_child(dim).coords(),
-        geos.line_string_child(dim).coords(),
-        geos.polygon_child(dim).coords(),
-        geos.multi_point_child(dim).coords(),
-        geos.multi_line_string_child(dim).coords(),
-        geos.multi_polygon_child(dim).coords(),
-    ]
-    .iter()
-    .flat_map(|buffer| (0..buffer.len()).map(|i| f(buffer.value(i))))
-    .collect()
 }

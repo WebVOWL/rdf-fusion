@@ -4,17 +4,19 @@ use geo::HasDimensions;
 use geo_traits::to_geo::ToGeoGeometry;
 use geo_traits::{Dimensions, GeometryTrait};
 use geoarrow::array::Geometry as ArrowGeometry;
-use rdf_fusion_common::AResult;
+use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{BooleanFamilyArray, GeometryFamilyArray};
 use rdf_fusion_encoding::typed_family::{TypedFamilyArray, TypedFamilyEncodingRef};
 
 use crate::scalar::extension_helpers::modular::ModularUDFTrait;
 use crate::scalar::geo::non_topological::{
-    get_downcast_to_geo_family_arr, make_unary_arrow_geometry_args,
+    get_downcast_to_geo_family_arr, make_unary_arrow_geometry_args_with_crs,
+    transpose_results,
 };
 use crate::scalar::geo::non_topological::{
     has_interiors, non_topological::NonTopological, self_intersects,
 };
+use crate::scalar::geo::projections::to_wm;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 
@@ -37,34 +39,41 @@ impl Display for GeometryToBoolean {
 impl ModularUDFTrait for GeometryToBoolean {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
-    type Args<'a> = ArrowGeometry<'a>;
-    type Return = Option<bool>;
+    type Args<'a> = Option<(ArrowGeometry<'a>, &'a str)>;
+    type Return<'b> = Option<DFResult<bool>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
-        match self {
-            Self::Is3D => |g: ArrowGeometry| {
-                Some(match g.dim() {
-                    Dimensions::Xy | Dimensions::Xym => false,
-                    Dimensions::Xyz | Dimensions::Xyzm => true,
-                    Dimensions::Unknown(n) => n > 2,
-                })
-            },
-            Self::IsEmpty => |g: ArrowGeometry| g.try_to_geometry().map(|g| g.is_empty()),
-            Self::IsMeasured => |g: ArrowGeometry| {
-                Some(matches!(g.dim(), Dimensions::Xym | Dimensions::Xyzm))
-            },
-            Self::IsSimple => |g: ArrowGeometry| {
-                g.try_to_geometry()
-                    .map(|g| !has_interiors(&g) && !self_intersects(&g))
-            },
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
+        |args| {
+            args.and_then(match self {
+                Self::Is3D => |(g, _crs): (ArrowGeometry<'_>, &str)| {
+                    Some(Ok(match g.dim() {
+                        Dimensions::Xy | Dimensions::Xym => false,
+                        Dimensions::Xyz | Dimensions::Xyzm => true,
+                        Dimensions::Unknown(n) => n > 2,
+                    }))
+                },
+                Self::IsEmpty => |(g, _crs): (ArrowGeometry<'_>, &str)| {
+                    Some(Ok(g.try_to_geometry().is_none_or(|g| g.is_empty()))) // try_to_geometry returns None for empty geometries!
+                },
+                Self::IsMeasured => |(g, _crs): (ArrowGeometry<'_>, &str)| {
+                    Some(Ok(matches!(g.dim(), Dimensions::Xym | Dimensions::Xyzm)))
+                },
+                Self::IsSimple => |(g, crs): (ArrowGeometry<'_>, &str)| {
+                    g.try_to_geometry().map(|g| {
+                        to_wm(g, crs).map(|g| !has_interiors(&g) && !self_intersects(&g))
+                    })
+                },
+            })
         }
     }
 
-    fn results_to_tf(
-        results: Vec<Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        tf_encoding.create_array_from_family(BooleanFamilyArray::new(results.into()))
+        tf_encoding.create_array_from_family(BooleanFamilyArray::new(transpose_results(
+            results,
+        )?))
     }
 
     fn get_downcast_args(
@@ -73,7 +82,9 @@ impl ModularUDFTrait for GeometryToBoolean {
         get_downcast_to_geo_family_arr(downcasts)
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
-        make_unary_arrow_geometry_args(downcast_args)
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
+        make_unary_arrow_geometry_args_with_crs(downcast_args)
     }
 }

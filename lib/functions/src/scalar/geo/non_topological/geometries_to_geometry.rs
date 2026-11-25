@@ -1,7 +1,7 @@
 use geo::Geometry;
 use geo::algorithm::bool_ops::BooleanOps;
 use geo_traits::to_geo::ToGeoGeometry;
-use rdf_fusion_common::AResult;
+use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, GeometryFamilyArray, TypedFamilyArray,
     TypedFamilyEncodingRef,
@@ -10,8 +10,8 @@ use rdf_fusion_encoding::typed_family::{
 use crate::scalar::{
     extension_helpers::modular::ModularUDFTrait,
     geo::non_topological::{
-        get_downcast_to_binary_geo_family_arr, make_binary_geometry_args,
-        non_topological::NonTopological, results_to_geo_family_arr,
+        get_downcast_to_binary_geo_family_arr, make_binary_wm_geometry_args_with_crs,
+        non_topological::NonTopological, wm_results_to_geo_family_arr,
     },
 };
 use std::fmt::{Debug, Display, Formatter};
@@ -35,49 +35,51 @@ impl Display for GeometriesToGeometry {
 impl ModularUDFTrait for GeometriesToGeometry {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, GeometryFamilyArray);
-    type Args<'a> = (Geometry, Geometry);
-    type Return = Option<Geometry>;
+    type Args<'a> = Option<DFResult<(Geometry, Geometry, &'a str)>>;
+    type Return<'b> = Option<DFResult<(Geometry, &'b str)>>;
 
-    fn get_closure(&self) -> impl Fn(Self::Args<'_>) -> Self::Return + '_ {
+    fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         use Geometry::MultiPolygon as MP;
         use Geometry::Polygon as P;
-        match self {
-            Self::Difference => |gs| {
-                (match gs {
+        |args| match args {
+            Some(Ok((x, y, crs))) => match self {
+                Self::Difference => (match (x, y) {
                     (P(a), P(b)) => a.difference(&b),
                     (P(a), MP(b)) | (MP(b), P(a)) => a.difference(&b),
                     (MP(a), MP(b)) => a.difference(&b),
                     _ => None?,
                 })
                 .try_to_geometry()
-            },
-            Self::Intersection => |gs| {
-                (match gs {
+                .map(|g| Ok((g, crs))),
+
+                Self::Intersection => (match (x, y) {
                     (P(a), P(b)) => a.intersection(&b),
                     (P(a), MP(b)) | (MP(b), P(a)) => a.intersection(&b),
                     (MP(a), MP(b)) => a.intersection(&b),
                     _ => None?,
                 })
                 .try_to_geometry()
-            },
-            Self::SymDifference => |gs| {
-                (match gs {
+                .map(|g| Ok((g, crs))),
+
+                Self::SymDifference => (match (x, y) {
                     (P(a), P(b)) => a.xor(&b),
                     (P(a), MP(b)) | (MP(b), P(a)) => a.xor(&b),
                     (MP(a), MP(b)) => a.xor(&b),
                     _ => None?,
                 })
                 .try_to_geometry()
-            },
-            Self::Union => |gs| {
-                (match gs {
+                .map(|g| Ok((g, crs))),
+
+                Self::Union => (match (x, y) {
                     (P(a), P(b)) => a.union(&b),
                     (P(a), MP(b)) | (MP(b), P(a)) => a.union(&b),
                     (MP(a), MP(b)) => a.union(&b),
                     _ => None?,
                 })
                 .try_to_geometry()
+                .map(|g| Ok((g, crs))),
             },
+            _ => None,
         }
     }
 
@@ -87,14 +89,16 @@ impl ModularUDFTrait for GeometriesToGeometry {
         get_downcast_to_binary_geo_family_arr(downcasts)
     }
 
-    fn make_args(downcast_args: &Self::DowncastArgs) -> Option<Vec<Self::Args<'_>>> {
-        make_binary_geometry_args(downcast_args)
+    fn make_args(
+        downcast_args: &Self::DowncastArgs,
+    ) -> impl Iterator<Item = Self::Args<'_>> {
+        make_binary_wm_geometry_args_with_crs(downcast_args)
     }
 
-    fn results_to_tf(
-        results: Vec<Self::Return>,
+    fn results_to_tf<'d>(
+        results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        results_to_geo_family_arr(results, tf_encoding)
+        wm_results_to_geo_family_arr(results, tf_encoding)
     }
 }

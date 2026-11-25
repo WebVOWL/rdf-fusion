@@ -78,6 +78,9 @@
     geo-traits="0.3"
     geoarrow="0.9"
     wkt="0.14"
+    proj={version="0.32", features=["bundled_proj","bundled_proj_sqlite"]}
+    uom="0.38.0"
+    crs-definitions="0.6"
 
     # Logging / Tracing
 
