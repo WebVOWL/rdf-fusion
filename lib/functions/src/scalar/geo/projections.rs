@@ -32,7 +32,7 @@ pub fn from_wm(g: Geometry, crs_to: &str) -> DFResult<Geometry> {
     transform_crs(g, EPSG3857, crs_to)
 }
 
-// Converts a geometry from a given CRS to Web Mercator
+/// Converts a geometry from a given CRS to Web Mercator
 pub fn to_wm(g: Geometry, crs_from: &str) -> DFResult<Geometry> {
     transform_crs(g, crs_from, EPSG3857)
 }
