@@ -17,14 +17,14 @@ use std::{
 
 use crate::aggregates::{
     bounding_box::BoundingBoxUDAF, bounding_circle::BoundingCircleUDAF,
-    centroid::CentroidUDAF, concave_hull::ConcaveHullUDAF, hull::ConvexHullUDAF,
+    centroid::CentroidUDAF, concave_hull::ConcaveHullUDAF, convex_hull::ConvexHullUDAF,
     spatial::UnionUDAF,
 };
 pub mod bounding_box;
 pub mod bounding_circle;
 pub mod centroid;
 pub mod concave_hull;
-pub mod hull;
+pub mod convex_hull;
 pub mod spatial;
 
 pub fn geo_union_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
