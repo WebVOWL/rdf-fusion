@@ -24,7 +24,7 @@ and/or the spatial position of the measured distance.
 For that reason, we disregard quantity-conversions. For now, at least.
 */
 
-// Supports almost all of the units found at http://qudt.org/vocab/quantitykind/Length
+/// Supports almost all of the units found at http://qudt.org/vocab/quantitykind/Length
 pub fn length_to_uom(l: Length, iri: &str) -> DFResult<f64> {
     Ok(match iri {
         "http://qudt.org/vocab/unit/ANGSTROM" => l.get::<length::angstrom>(),
