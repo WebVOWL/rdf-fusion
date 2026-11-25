@@ -26,10 +26,10 @@ impl ModularUDFTrait for GetSrid {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = Option<&'a str>;
-    type Return<'b> = Option<String>;
+    type Return<'b> = Option<&'b str>;
 
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
-        |x| x.map(|x| x.to_string())
+        |x| x
     }
 
     fn results_to_tf<'d>(
