@@ -113,7 +113,7 @@ pub fn as_length(value: f64, iri: &str) -> DFResult<Length> {
     })
 }
 
-// Supports almost all of the units found at http://qudt.org/vocab/quantitykind/Area
+/// Supports almost all of the units found at http://qudt.org/vocab/quantitykind/Area
 pub fn area_to_uom(a: Area, iri: &str) -> DFResult<f64> {
     Ok(match iri {
         "http://qudt.org/vocab/unit/AC" => a.get::<area::acre>(),
