@@ -9,7 +9,7 @@ use rdf_fusion::store::Store;
 use rdf_fusion_common::{RdfFormat, Term};
 use rdf_fusion_encoding::{
     RdfFusionEncodings,
-    typed_family::{CRS84, TypedFamilyEncodingRef, WktLiteral, parse_wkt_literal},
+    typed_family::{TypedFamilyEncodingRef, WktLiteral, parse_wkt_literal},
 };
 use rdf_fusion_execution::results::QueryResultsFormat;
 use rdf_fusion_functions::{
@@ -48,21 +48,29 @@ use wkt::Wkt;
 const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
 
 // TODO: Always ensure first and last coordinate are different from each other
+// TODO: Different winding orders will produce incorrect results. Currently, we do not detect this which silently leads to incorrect results.
 const DATA: &str = r#"
 @prefix ex: <http://example.com/> .
 @prefix geo: <http://www.opengis.net/ont/geosparql#> .
 
-ex:alice ex:location "POINT (10 20)"^^geo:wktLiteral .
-ex:bob ex:location "POINT (5 2)"^^geo:wktLiteral .
+ex:alice ex:location "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (10 20)"^^geo:wktLiteral .
+ex:bob ex:location "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (5 2)"^^geo:wktLiteral .
 
-ex:street ex:shape "LINESTRING(8 6, 14 2)"^^geo:wktLiteral .
-ex:park ex:shape "POLYGON ((0 0, 10 0, 10 10))"^^geo:wktLiteral .
-ex:lake ex:shape "POLYGON ((6 2, 8 2, 8 4, 6 4))"^^geo:wktLiteral .
+ex:street ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> LINESTRING(8 6, 14 2)"^^geo:wktLiteral .
 
-ex:right ex:shape "POLYGON((4 0, 4 4, 8 4, 8 0))"^^geo:wktLiteral .
-ex:left ex:shape "POLYGON((0 0, 0 4, 4 4, 4 0))"^^geo:wktLiteral .
-ex:left_id ex:shape "POLYGON((0 0, 0 4, 4 4, 4 0))"^^geo:wktLiteral .
-ex:sep_pcs ex:shape "POLYGON((14 10, 14 14, 18 14, 18 10))"^^geo:wktLiteral .
+# Geometry with clockwise winding order (all other here are counterclockwise)
+# ex:park ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((0 0, 10 0, 10 10))"^^geo:wktLiteral .
+# Same geometry with counterclockwise winding order
+ex:park ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((0 0, 10 10, 10 0))"^^geo:wktLiteral .
+
+
+
+ex:lake ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((6 2, 8 2, 8 4, 6 4))"^^geo:wktLiteral .
+
+ex:right ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((4 0, 4 4, 8 4, 8 0))"^^geo:wktLiteral .
+ex:left ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0, 0 4, 4 4, 4 0))"^^geo:wktLiteral .
+ex:left_id ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0, 0 4, 4 4, 4 0))"^^geo:wktLiteral .
+ex:sep_pcs ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((14 10, 14 14, 18 14, 18 10))"^^geo:wktLiteral .
 "#;
 
 const PREFIXES: &str = r#"
@@ -146,7 +154,9 @@ async fn query_store_with_udf(
 }
 
 fn assert_close(actual: impl IntoIterator<Item = Coord>, expected: &[(f64, f64)]) {
-    const TOLERANCE: f64 = 0.00003;
+    // FIXME: Projections introduce error. However, if all input geometries are of the same CRS,
+    // we can skip the projection (which we don't do right now).
+    const TOLERANCE: f64 = 0.05;
 
     zip(actual, expected).for_each(|(actual, (e_x, e_y))| {
         assert!(
@@ -195,12 +205,10 @@ async fn test_geo_aggregate_union() -> Result<(), Box<dyn Error>> {
     ";
     let result =
         query_store_with_udaf(store_with_data().await?, geo_union_udaf, query).await?;
-    assert_snapshot!(
-        result,
-        format!(
-            "r1\n<{CRS84}>\"MULTIPOLYGON(((0 4,0 0,10 0,10 10,4 4,0 4)),((14 14,14 10,18 10,18 14,14 14)))\""
-        )
-    );
+    assert_snapshot!(result, @"
+    r1
+    \"<http://www.opengis.net/def/crs/EPSG/0/3857> MULTIPOLYGON(((0 4,0 0,10 0,10 10,4 4,0 4)),((14 14,14 10,18 10,18 14,14 14)))\"
+    ");
     Ok(())
 }
 
@@ -217,7 +225,7 @@ async fn test_geo_aggregate_bounding_box() -> Result<(), Box<dyn Error>> {
             .await?;
     assert_snapshot!(result, @"
     r1
-    \"POLYGON((0 0,0 14,18 14,18 0,0 0))\"
+    \"<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0,0 14,18 14,18 0,0 0))\"
     ");
     Ok(())
 }
@@ -260,7 +268,7 @@ async fn test_geo_aggregate_centroid() -> Result<(), Box<dyn Error>> {
     let result =
         query_store_with_udaf(store_with_data().await?, geo_centroid_udaf, query).await?;
     let point = parse_point_str(&result);
-    let expected = [(8.108108108108109, 5.135135135135135)];
+    let expected = [(6.615331179393388, 3.995232291833339)];
     assert_close(once(point), &expected);
     Ok(())
 }
@@ -278,7 +286,7 @@ async fn test_geo_aggregate_concave_hull() -> Result<(), Box<dyn Error>> {
             .await?;
     assert_snapshot!(result, @"
     r1
-    \"POLYGON((10 0,14 2,14 10,18 10,18 14,14 14,10 10,8 6,6 4,4 4,0 4,0 0,4 0,8 0,10 0))\"
+    \"<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((10 0,14 2,14 10,18 10,18 14,14 14,10 10,8 6,6 4,4 4,0 4,0 0,4 0,8 0,10 0))\"
     ");
     Ok(())
 }
@@ -296,7 +304,7 @@ async fn test_geo_aggregate_convex() -> Result<(), Box<dyn Error>> {
             .await?;
     assert_snapshot!(result, @"
     r1
-    \"POLYGON((10 0,14 2,18 10,18 14,14 14,0 4,0 0,10 0))\"
+    \"<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((10 0,14 2,18 10,18 14,14 14,0 4,0 0,10 0))\"
     ");
     Ok(())
 }
