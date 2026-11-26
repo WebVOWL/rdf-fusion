@@ -74,7 +74,7 @@
     tokio={version="1.52", features=["rt", "sync", "macros"]}
 
     # GeoSPARQL (uses Arrow v59)
-    geo="0.33"
+    geo={git="https://github.com/WebVOWL/geo", branch="geo-0.33.2", version="0.33.2"}
     geo-traits="0.3"
     geoarrow="0.9"
     wkt="0.14"
@@ -105,14 +105,14 @@
 
     # Testing / Benchmarking dependencies
 
-    assert_cmd = "2.2"
-    criterion = { version = "0.8", features = ["async_tokio"] }
-    insta = { version = "1.48", features = ["filters"] }
-    prettytable-rs = "0.10"
-    quick-xml = "0.37"
-    text-diff = "0.4"
-    tempfile = "3.27"
-    tokio-test = "0.4"
+    assert_cmd="2.2"
+    criterion={version="0.8", features=["async_tokio"]}
+    insta={version="1.48", features=["filters"]}
+    prettytable-rs="0.10"
+    quick-xml="0.37"
+    tempfile="3.27"
+    text-diff="0.4"
+    tokio-test="0.4"
 
     # Parsing
 

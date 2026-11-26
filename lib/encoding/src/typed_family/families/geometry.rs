@@ -16,11 +16,9 @@ use geoarrow::array::{
 };
 use geoarrow::datatypes::{CoordType, GeometryType};
 use rdf_fusion_common::{AResult, DFResult, Iri, NamedNode};
-use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::{Debug, Formatter};
-use std::iter::repeat_n;
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock};
 use wkt::Wkt;
@@ -30,6 +28,9 @@ pub const GEO_WKT_LITERAL: &str = "http://www.opengis.net/ont/geosparql#wktLiter
 
 /// The default coordinate reference system (CRS84)
 pub const CRS84: &str = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
+
+/// The coordinate reference system used in most algorithms (Web Mercator)
+pub const EPSG3857: &str = "http://www.opengis.net/def/crs/EPSG/0/3857";
 
 /// Family for GeoSPARQL geometries of any type.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -87,19 +88,9 @@ impl TypedFamily for GeometryFamily {
         let mut crss = StringBuilder::with_capacity(len, 0);
 
         for i in 0..len {
-            match parse_wkt_literal(parts.value.value(i))? {
-                WktLiteral {
-                    crs: None,
-                    geometry,
-                } => {
-                    geometries.push_geometry(Some(&geometry))?;
-                    crss.append_option(Some(CRS84));
-                }
-                WktLiteral { crs, geometry } => {
-                    geometries.push_geometry(Some(&geometry))?;
-                    crss.append_option(crs);
-                }
-            };
+            let literal = parse_wkt_literal(parts.value.value(i))?;
+            geometries.push_geometry(Some(&literal.geometry))?;
+            crss.append_option(literal.crs);
         }
         let geometry_arr = geometries.finish();
         let nulls = geometry_arr
@@ -198,13 +189,11 @@ impl GeometryFamilyArray {
         self.array.as_struct().column(1).as_string()
     }
 
-    pub fn crs(&self, index: usize) -> &str {
-        let crs = self.crs_array();
-        if crs.is_null(index) {
-            CRS84
-        } else {
-            crs.value(index)
-        }
+    /// Iterate over the CRSs of the GeometryFamilyArray, returning [CRS84] if no CRS is specified for a given index.
+    pub fn crs_iter(&self) -> impl Iterator<Item = &str> {
+        self.crs_array()
+            .iter()
+            .map(|opt_crs| opt_crs.unwrap_or(CRS84))
     }
 
     pub fn is_valid(&self, index: usize) -> bool {
@@ -329,21 +318,10 @@ impl FamilyArray for GeometryFamilyArray {
     }
 }
 
+/// Create a [GeometryFamilyArray] containing geometries from the given [GeometryArray] with the default CRS for all items.
 impl From<GeometryArray> for GeometryFamilyArray {
     fn from(value: GeometryArray) -> Self {
-        let crss = StringArray::from_iter_values(repeat_n(
-            value
-                .data_type()
-                .metadata()
-                .crs()
-                .crs_value()
-                .and_then(|v| match v {
-                    Value::String(s) => Some(s.as_str()),
-                    _ => None,
-                })
-                .unwrap_or(CRS84),
-            value.len(),
-        ));
+        let crss = StringArray::new_null(value.len());
         Self {
             array: Arc::new(StructArray::new(
                 FIELDS.clone(),
@@ -355,6 +333,7 @@ impl From<GeometryArray> for GeometryFamilyArray {
     }
 }
 
+/// Create a [GeometryFamilyArray] containing geometries from the given [GeometryArray] with the CRSs of the given [StringArray].
 impl From<(GeometryArray, StringArray)> for GeometryFamilyArray {
     fn from((geo_arr, str_arr): (GeometryArray, StringArray)) -> Self {
         Self {
@@ -472,7 +451,7 @@ mod tests {
             .expect("Literal should be valid");
 
         let rebuilt = GeometryFamilyArray::from_array_unchecked(array.into_array_ref());
-        assert_eq!(rebuilt.crs(0), EPSG_4326);
+        assert_eq!(rebuilt.crs_array().value(0), EPSG_4326);
         assert_close(stored_point(&rebuilt, 0), (1., 2.), 1e-9);
     }
 
@@ -490,8 +469,6 @@ mod tests {
 
     #[test]
     fn roundtrips_to_plain_terms() {
-        // FIXME: This test fails because the current implementation will insert a CRS into any literal that does not have one.
-        // The implementation should be changed such that an invalid/null value in the CRS array is interpreted as the default CRS.
         let array = GeometryFamily::create_array_from_plain_term(&wkt_terms(&[
             "Point(10.0 20)",
             "POLYGON ((0 0, 10 0, 10 10, 0 0))",
@@ -503,12 +480,16 @@ mod tests {
         let plain = array.cast_to_plain_term_array().unwrap();
         let parts = plain.as_parts();
 
-        assert!(same_wkt(parts.value.value(0), "POINT (10 20)"));
+        assert!(same_wkt(parts.value.value(0), "POINT (10 20)"),);
         assert!(same_wkt(
             parts.value.value(1),
             "POLYGON ((0 0, 10 0, 10 10, 0 0))"
         ));
-        assert!(same_wkt(parts.value.value(2), "POINT(1 2)"));
+
+        assert!(same_wkt(
+            parts.value.value(2),
+            &format!("<{CRS84}> POINT(1 2)")
+        ),);
         assert_eq!(parts.data_type.value(0), GEO_WKT_LITERAL);
 
         let (crs, x, y) = parse_point(parts.value.value(3));

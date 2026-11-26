@@ -43,11 +43,12 @@ use std::sync::Arc;
 /// ```
 /// pub fn sf_within_udf(
 ///    encodings: RdfFusionEncodings,
-/// ) -> Result<ScalarUDF, SparqlUDFCreationError> {
-///    Ok(ScalarUDF::new_from_impl(GeoSparqlRelationUDF::new(
+/// ) -> Result<Arc<ScalarUDF>, SparqlUDFCreationError> {
+///    let udf = ScalarUDF::new_from_impl(GeoSparqlRelationUDF::new(
 ///        encodings,
 ///        SimpleFeatures::Within,
-///    )))
+///    ));
+///     Ok(Arc::new(udf))
 /// }
 /// ```
 #[macro_export]
@@ -187,11 +188,15 @@ impl<T: GeoRelationOp> ScalarUDFImpl for GeoSparqlRelationUDF<T> {
                             rhs.as_downcast_array(),
                         ) {
                             (
-                                DowncastTypedFamilyArray::Extension(lhs_id, lhs_array),
-                                DowncastTypedFamilyArray::Extension(rhs_id, rhs_array),
-                            ) if lhs_id == GeometryFamily::FAMILY_ID
-                                && rhs_id == GeometryFamily::FAMILY_ID =>
-                            {
+                                DowncastTypedFamilyArray::Extension(
+                                    GeometryFamily::FAMILY_ID,
+                                    lhs_array,
+                                ),
+                                DowncastTypedFamilyArray::Extension(
+                                    GeometryFamily::FAMILY_ID,
+                                    rhs_array,
+                                ),
+                            ) => {
                                 let lhs =
                                     GeometryFamilyArray::from_array_unchecked(lhs_array);
                                 let rhs =
@@ -269,13 +274,13 @@ impl ModularUDFTrait for RelateOp {
         let (lhs, rhs, spec_array) = downcast_args;
         izip!(
             lhs.geometries().iter(),
-            lhs.crs_array().iter(),
+            lhs.crs_iter(),
             rhs.geometries().iter(),
-            rhs.crs_array().iter(),
+            rhs.crs_iter(),
             spec_array.value_array().iter()
         )
         .map(|t| match t {
-            (Some(Ok(a)), Some(crs_a), Some(Ok(b)), Some(crs_b), Some(spec)) => {
+            (Some(Ok(a)), crs_a, Some(Ok(b)), crs_b, Some(spec)) => {
                 a.try_to_geometry().and_then(|a| {
                     b.try_to_geometry()
                         .map(|b| Ok((to_wm(a, crs_a)?, to_wm(b, crs_b)?, spec)))

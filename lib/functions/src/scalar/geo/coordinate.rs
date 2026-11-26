@@ -130,9 +130,10 @@ impl ScalarUDFImpl for CoordinateSparqlUDF {
                 let tf_encoding = self.encodings.typed_family();
                 tf_args
                     .map_children_tf_unary(|child| match child.as_downcast_array() {
-                        DowncastTypedFamilyArray::Extension(id, array)
-                            if id == GeometryFamily::FAMILY_ID =>
-                        {
+                        DowncastTypedFamilyArray::Extension(
+                            GeometryFamily::FAMILY_ID,
+                            array,
+                        ) => {
                             let geometries =
                                 GeometryFamilyArray::from_array_unchecked(array);
                             let coords = self.axis.values(&geometries);

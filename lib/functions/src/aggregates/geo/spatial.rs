@@ -1,4 +1,4 @@
-use datafusion::arrow::array::ArrayRef;
+use datafusion::arrow::array::{ArrayRef, StringArray};
 use datafusion::arrow::datatypes::{Field, FieldRef};
 use datafusion::common::exec_err;
 use datafusion::logical_expr::function::StateFieldsArgs;
@@ -19,7 +19,7 @@ use geoarrow::datatypes::{Dimension, MultiPolygonType};
 use itertools::izip;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    DowncastTypedFamilyArray, EPSG3857, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
@@ -45,7 +45,7 @@ impl UnionUDAF {
             encoding,
             name: SpatialAggregate::Union.to_string(),
             signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
-            typ: MultiPolygonType::new(Dimension::XY, Default::default()), //TODO: Capture metadata!
+            typ: MultiPolygonType::new(Dimension::XY, Default::default()),
         }
     }
 }
@@ -111,13 +111,13 @@ impl UnionAccumulator {
                         GeometryFamilyArray::from_array_unchecked(array);
                     let multipolygons = izip!(
                         geo_family_array.geometries().iter(),
-                        geo_family_array.crs_array().iter()
+                        geo_family_array.crs_iter()
                     )
                     .map(|p| match p {
-                        (Some(Ok(ArrowGeometry::Polygon(p))), Some(crs)) => {
+                        (Some(Ok(ArrowGeometry::Polygon(p))), crs) => {
                             p.try_to_geometry().map(|g| to_wm(g, crs))
                         }
-                        (Some(Ok(ArrowGeometry::MultiPolygon(mp))), Some(crs)) => {
+                        (Some(Ok(ArrowGeometry::MultiPolygon(mp))), crs) => {
                             mp.try_to_geometry().map(|g| to_wm(g, crs))
                         }
                         _ => None,
@@ -166,6 +166,7 @@ impl Accumulator for UnionAccumulator {
         let arr: GeometryArray = builder.finish().into();
         Ok(vec![create_scalar_from_geometry_array(
             arr,
+            StringArray::from(vec![EPSG3857]),
             &self.encoding,
         )?])
     }

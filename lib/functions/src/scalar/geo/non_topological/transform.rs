@@ -2,13 +2,14 @@ use crate::scalar::error::SparqlUDFCreationError;
 use crate::scalar::extension_helpers::modular::{ModularScalarUDF, ModularUDFTrait};
 use crate::scalar::geo::non_topological::non_topological::NonTopological;
 use crate::scalar::geo::non_topological::wm_results_to_geo_family_arr;
-use crate::scalar::geo::projections::transform_crs;
-use datafusion::arrow::array::{Array, StringArray};
+use crate::scalar::geo::projections::{iri_to_proj, transform_crs};
+use datafusion::arrow::array::StringArray;
 
 use datafusion::logical_expr::ScalarUDF;
 use geo::Geometry;
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::GeoArrowArrayAccessor;
+use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::typed_family::{
@@ -37,7 +38,8 @@ impl ModularUDFTrait for Transform {
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.map(|(g, crs_from, crs_to)| {
-                transform_crs(g, crs_from, crs_to).map(|g| (g, crs_to))
+                transform_crs(g, iri_to_proj(crs_from)?, iri_to_proj(crs_to)?)
+                    .map(|g| (g, crs_to))
             })
         }
     }
@@ -68,17 +70,17 @@ impl ModularUDFTrait for Transform {
     fn make_args(
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
-        let (geo_family, iris) = downcast_args;
-        let geos = geo_family.geometries();
-        (0..iris.len()).map(|i| {
-            if geo_family.is_valid(i) && iris.is_valid(i) {
-                geos.value(i)
-                    .ok()
-                    .and_then(|g| g.try_to_geometry())
-                    .map(|g| (g, geo_family.crs(i), iris.value(i)))
-            } else {
-                None
+        let (geo_family_arr, iris) = downcast_args;
+        izip!(
+            geo_family_arr.geometries().iter(),
+            geo_family_arr.crs_iter(),
+            iris.iter()
+        )
+        .map(|p| match p {
+            (Some(Ok(g)), crs_from, Some(crs_to)) => {
+                Some((g.try_to_geometry()?, crs_from, crs_to))
             }
+            _ => None,
         })
     }
 }
@@ -87,8 +89,7 @@ pub fn transform_udf(
     encodings: RdfFusionEncodings,
 ) -> Result<ScalarUDF, SparqlUDFCreationError> {
     Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
-        encodings,
-        Transform,
+        encodings, Transform,
     )))
 }
 
@@ -98,7 +99,7 @@ mod tests {
     use crate::test_utils::{
         create_default_encodings, evaluate_binary_function_for_test,
     };
-    use datafusion::arrow::array::{ArrayRef, StringArray};
+    use datafusion::arrow::array::{Array, ArrayRef, StringArray};
     use rdf_fusion_encoding::EncodingArray;
     use rdf_fusion_encoding::plain_term::PlainTermArray;
     use rdf_fusion_encoding::typed_family::{

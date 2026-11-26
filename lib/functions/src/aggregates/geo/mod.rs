@@ -1,4 +1,6 @@
-use datafusion::{logical_expr::AggregateUDF, scalar::ScalarValue};
+use datafusion::{
+    arrow::array::StringArray, logical_expr::AggregateUDF, scalar::ScalarValue,
+};
 use geo::{Coord, Distance, Euclidean, LineString, Polygon, coord};
 use geoarrow::array::GeometryArray;
 use rand::{rngs::ThreadRng, seq::SliceRandom};
@@ -16,36 +18,27 @@ use std::{
 };
 
 use crate::aggregates::{
-    bounding_box::BoundingBoxUDAF, centroid::CentroidUDAF, spatial::UnionUDAF,
-    unionmap::UnionMapUDAF,
+    bounding_box::BoundingBoxUDAF, bounding_circle::BoundingCircleUDAF,
+    centroid::CentroidUDAF, concave_hull::ConcaveHullUDAF, convex_hull::ConvexHullUDAF,
+    spatial::UnionUDAF,
 };
 pub mod bounding_box;
+pub mod bounding_circle;
 pub mod centroid;
+pub mod concave_hull;
+pub mod convex_hull;
 pub mod spatial;
-pub mod unionmap;
 
 pub fn geo_union_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     AggregateUDF::new_from_impl(UnionUDAF::new(encoding))
 }
 
-// Maybe faster than other boundingbox udaf
 pub fn geo_bounding_box_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
     AggregateUDF::new_from_impl(BoundingBoxUDAF::new(encoding))
 }
 
-// Maybe slower than other boundingbox udaf
-pub fn geo_boundin_box_udaf2(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(UnionMapUDAF::new(
-        encoding,
-        SpatialAggregate::BoundingBox,
-    ))
-}
-
-pub fn geo_boundin_circle_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(UnionMapUDAF::new(
-        encoding,
-        SpatialAggregate::BoundingCircle,
-    ))
+pub fn geo_bounding_circle_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
+    AggregateUDF::new_from_impl(BoundingCircleUDAF::new(encoding))
 }
 
 pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
@@ -53,13 +46,10 @@ pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
 }
 
 pub fn geo_concave_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(UnionMapUDAF::new(
-        encoding,
-        SpatialAggregate::ConcaveHull,
-    ))
+    AggregateUDF::new_from_impl(ConcaveHullUDAF::new(encoding))
 }
 pub fn geo_convex_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(UnionMapUDAF::new(encoding, SpatialAggregate::ConvexHull))
+    AggregateUDF::new_from_impl(ConvexHullUDAF::new(encoding))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -94,14 +84,17 @@ impl Display for SpatialAggregate {
     }
 }
 
+#[derive(Debug)]
 struct Circle {
     center: Coord<f64>,
     radius: f64,
 }
 
 impl Circle {
-    /// Given a non-empty vector of [Coords](Coord), returns a minimum bounding circle under the assumption that the problem is trivial,
+    /// Given a vector of [Coords](Coord), returns a minimum bounding circle under the assumption that the problem is trivial,
     /// that is, the given vector only contains points known to be on the boundary of the circle.
+    ///
+    /// Passing an empty vector results in a circle with negative radius which cannot contain any points.
     fn new_from_trivial(r: &[Coord<f64>]) -> Self {
         match r {
             // An empty circle is indicated by a negative radius, making it impossible for it to contain anything
@@ -149,8 +142,27 @@ impl Circle {
     }
 
     /// Consumes self and returns an approximate [Polygon] with VERTEX_COUNT vertices.
-    fn into_polygon<const VERTEX_COUNT: i32>(self) -> Polygon {
+    fn into_polygon<const VERTEX_COUNT: i32>(mut self) -> Polygon {
+        const { assert!(VERTEX_COUNT > 2) }
         let angle_increment = 2.0 * PI / VERTEX_COUNT as f64;
+
+        // Points inside the circle's radius may fall outside of the approximation,
+        // so we push the radius outwards such that the approximation fully contains the circle.
+        // We only expand circles that encompass two or more points.
+        if self.radius > 0.0 {
+            let v0 = coord! {
+                x: f64::cos(0.)*self.radius + self.center.x,
+                y: f64::sin(0.)*self.radius + self.center.y
+            };
+            let v1 = coord! {
+                x: f64::cos(angle_increment)*self.radius + self.center.x,
+                y: f64::sin(angle_increment)*self.radius + self.center.y
+            };
+            self.radius += self.radius
+                - f64::sqrt(
+                    self.radius.powi(2) - (Euclidean.distance(v0, v1) / 2.).powi(2),
+                );
+        }
         Polygon::new(
             LineString::from(
                 (0..VERTEX_COUNT)
@@ -173,10 +185,11 @@ impl Circle {
 }
 
 fn create_scalar_from_geometry_array(
-    arr: GeometryArray,
+    gs: GeometryArray,
+    crss: StringArray,
     encoding: &TypedFamilyEncodingRef,
 ) -> DFResult<ScalarValue> {
-    let family: GeometryFamilyArray = arr.into();
+    let family: GeometryFamilyArray = (gs, crss).into();
     let s = ScalarValue::try_from_array(&family.into_array_ref(), 0)?;
     let p = encoding
         .create_scalar_from_family::<GeometryFamily>(s)?

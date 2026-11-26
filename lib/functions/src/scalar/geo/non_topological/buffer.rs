@@ -63,13 +63,8 @@ impl ModularUDFTrait for MetricBuffer {
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
         let (lhs, rhs) = downcast_args;
-        izip!(
-            lhs.geometries().iter(),
-            0..rhs.len(),
-            lhs.crs_array().iter()
-        )
-        .map(|p| match p {
-            (Some(Ok(g)), u, Some(crs)) => g.try_to_geometry().and_then(|g| {
+        izip!(lhs.geometries().iter(), 0..rhs.len(), lhs.crs_iter()).map(|p| match p {
+            (Some(Ok(g)), u, crs) => g.try_to_geometry().and_then(|g| {
                 rhs.get_numeric_opt(u).map(|n| {
                     to_wm(g, crs).map(|g| match n {
                         Numeric::Int(i) => (g, Into::<i32>::into(i) as f64, crs),
@@ -152,10 +147,10 @@ impl ModularUDFTrait for Buffer {
             lhs.geometries().iter(),
             0..rhs.len(),
             uom.inner().iter(),
-            lhs.crs_array().iter()
+            lhs.crs_iter()
         )
         .map(|t| match t {
-            (Some(Ok(g)), u, Some(uom), Some(crs)) => g.try_to_geometry().and_then(|g| {
+            (Some(Ok(g)), u, Some(uom), crs) => g.try_to_geometry().and_then(|g| {
                 rhs.get_numeric_opt(u).map(|n| {
                     to_wm(g, crs).map(|g| match n {
                         Numeric::Int(i) => (g, Into::<i32>::into(i) as f64, uom, crs),

@@ -214,17 +214,14 @@ impl ModularUDFTrait for GeometryAndUnitToFloat {
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
         let (geo, uom) = downcast_args;
-        izip!(
-            geo.geometries().iter(),
-            uom.inner().iter(),
-            geo.crs_array().iter()
+        izip!(geo.geometries().iter(), uom.inner().iter(), geo.crs_iter()).map(
+            |t| match t {
+                (Some(Ok(g)), Some(u), crs) => {
+                    g.try_to_geometry().map(|g| Ok((to_wm(g, crs)?, u)))
+                }
+                _ => None,
+            },
         )
-        .map(|t| match t {
-            (Some(Ok(g)), Some(u), Some(crs)) => {
-                g.try_to_geometry().map(|g| Ok((to_wm(g, crs)?, u)))
-            }
-            _ => None,
-        })
     }
 
     fn results_to_tf<'d>(

@@ -5,7 +5,6 @@ use crate::scalar::geo::non_topological::non_topological::NonTopological;
 use std::fmt::{Display, Formatter};
 
 use datafusion::logical_expr::ScalarUDF;
-use geoarrow::array::GeoArrowArray;
 use rdf_fusion_common::AResult;
 use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::typed_family::{
@@ -48,13 +47,7 @@ impl ModularUDFTrait for GetSrid {
     fn make_args(
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
-        (0..downcast_args.geometries().len()).map(|i| {
-            if downcast_args.is_valid(i) {
-                Some(downcast_args.crs(i))
-            } else {
-                None
-            }
-        })
+        downcast_args.crs_array().iter()
     }
 }
 
@@ -62,8 +55,7 @@ pub fn get_srid_udf(
     encodings: RdfFusionEncodings,
 ) -> Result<ScalarUDF, SparqlUDFCreationError> {
     Ok(ScalarUDF::new_from_impl(ModularScalarUDF::new(
-        encodings,
-        GetSrid,
+        encodings, GetSrid,
     )))
 }
 

@@ -1,4 +1,4 @@
-use datafusion::arrow::array::{ArrayRef, Float64Array};
+use datafusion::arrow::array::{ArrayRef, Float64Array, StringArray};
 use datafusion::arrow::compute;
 use datafusion::arrow::datatypes::{Field, FieldRef};
 use datafusion::common::{downcast_value, exec_err};
@@ -13,17 +13,14 @@ use datafusion::{
 };
 use geo::{CoordsIter, coord};
 use geo_traits::to_geo::ToGeoGeometry;
-use geoarrow::array::{
-    GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, PolygonArray, RectBuilder,
-};
+use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, PolygonArray, RectBuilder};
 use geoarrow::datatypes::{BoxType, Dimension};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    DowncastTypedFamilyArray, EPSG3857, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
-
 use std::sync::Arc;
 
 use crate::aggregates::SpatialAggregate;
@@ -45,7 +42,7 @@ impl BoundingBoxUDAF {
             encoding,
             name: SpatialAggregate::BoundingBox.to_string(),
             signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
-            typ: BoxType::new(Dimension::XY, Default::default()), //TODO: Capture metadata!
+            typ: BoxType::new(Dimension::XY, Default::default()),
         }
     }
 }
@@ -128,20 +125,25 @@ impl Accumulator for BoundingBoxAccumulator {
             match child.as_downcast_array() {
                 DowncastTypedFamilyArray::Null(_) => continue,
                 DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, array) => {
-                    let geo_family_array =
-                        GeometryFamilyArray::from_array_unchecked(array);
-                    let geo_array = geo_family_array.geometries();
-                    let crs_array = geo_family_array.crs_array();
-                    for i in 0..geo_array.len() {
-                        if let (Ok(g), crs) = (geo_array.value(i), crs_array.value(i))
-                            && let Some(g) = g.try_to_geometry()
-                        {
-                            to_wm(g, crs)?.coords_iter().for_each(|c| {
-                                self.max_x = self.max_x.max(c.x);
-                                self.min_x = self.min_x.min(c.x);
-                                self.max_y = self.max_y.max(c.y);
-                                self.min_y = self.min_y.min(c.y);
-                            });
+                    let geo_family_arr = GeometryFamilyArray::from_array_unchecked(array);
+                    for (opt_res, crs) in geo_family_arr
+                        .geometries()
+                        .iter()
+                        .zip(geo_family_arr.crs_iter())
+                    {
+                        match opt_res {
+                            Some(Ok(g)) => {
+                                if let Some(g) = g.try_to_geometry() {
+                                    to_wm(g, crs)?.coords_iter().for_each(|c| {
+                                        self.max_x = self.max_x.max(c.x);
+                                        self.min_x = self.min_x.min(c.x);
+                                        self.max_y = self.max_y.max(c.y);
+                                        self.min_y = self.min_y.min(c.y);
+                                    });
+                                }
+                            }
+                            Some(Err(e)) => return exec_err!("{e}"),
+                            _ => continue,
                         }
                     }
                 }
@@ -159,7 +161,11 @@ impl Accumulator for BoundingBoxAccumulator {
         );
         let polygon_array: PolygonArray = builder.finish().into();
         let result_array: GeometryArray = polygon_array.into();
-        create_scalar_from_geometry_array(result_array, &self.encoding)
+        create_scalar_from_geometry_array(
+            result_array,
+            StringArray::from(vec![EPSG3857]),
+            &self.encoding,
+        )
     }
 
     fn size(&self) -> usize {
