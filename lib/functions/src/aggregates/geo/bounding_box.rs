@@ -13,9 +13,7 @@ use datafusion::{
 };
 use geo::{CoordsIter, coord};
 use geo_traits::to_geo::ToGeoGeometry;
-use geoarrow::array::{
-    Coord, GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, PolygonArray, RectBuilder,
-};
+use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, PolygonArray, RectBuilder};
 use geoarrow::datatypes::{BoxType, Dimension};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
@@ -23,7 +21,6 @@ use rdf_fusion_encoding::typed_family::{
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
-
 use std::sync::Arc;
 
 use crate::aggregates::SpatialAggregate;
@@ -128,20 +125,25 @@ impl Accumulator for BoundingBoxAccumulator {
             match child.as_downcast_array() {
                 DowncastTypedFamilyArray::Null(_) => continue,
                 DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, array) => {
-                    let geo_family_array =
-                        GeometryFamilyArray::from_array_unchecked(array);
-                    let geo_array = geo_family_array.geometries();
-                    let crs_array = geo_family_array.crs_array();
-                    for i in 0..geo_array.len() {
-                        if let (Ok(g), crs) = (geo_array.value(i), crs_array.value(i))
-                            && let Some(g) = g.try_to_geometry()
-                        {
-                            to_wm(g, crs)?.coords_iter().for_each(|c| {
-                                self.max_x = self.max_x.max(c.x);
-                                self.min_x = self.min_x.min(c.x);
-                                self.max_y = self.max_y.max(c.y);
-                                self.min_y = self.min_y.min(c.y);
-                            });
+                    let geo_family_arr = GeometryFamilyArray::from_array_unchecked(array);
+                    for (opt_res, crs) in geo_family_arr
+                        .geometries()
+                        .iter()
+                        .zip(geo_family_arr.crs_iter())
+                    {
+                        match opt_res {
+                            Some(Ok(g)) => {
+                                if let Some(g) = g.try_to_geometry() {
+                                    to_wm(g, crs)?.coords_iter().for_each(|c| {
+                                        self.max_x = self.max_x.max(c.x);
+                                        self.min_x = self.min_x.min(c.x);
+                                        self.max_y = self.max_y.max(c.y);
+                                        self.min_y = self.min_y.min(c.y);
+                                    });
+                                }
+                            }
+                            Some(Err(e)) => return exec_err!("{e}"),
+                            _ => continue,
                         }
                     }
                 }
@@ -198,22 +200,4 @@ impl Accumulator for BoundingBoxAccumulator {
         }
         Ok(())
     }
-}
-
-pub fn map_coords<T, U: Fn(Coord<'_>) -> T>(
-    geos: &GeometryArray,
-    dim: Dimension,
-    f: U,
-) -> Vec<T> {
-    [
-        geos.point_child(dim).coords(),
-        geos.line_string_child(dim).coords(),
-        geos.polygon_child(dim).coords(),
-        geos.multi_point_child(dim).coords(),
-        geos.multi_line_string_child(dim).coords(),
-        geos.multi_polygon_child(dim).coords(),
-    ]
-    .iter()
-    .flat_map(|buffer| (0..buffer.len()).map(|i| f(buffer.value(i))))
-    .collect()
 }
