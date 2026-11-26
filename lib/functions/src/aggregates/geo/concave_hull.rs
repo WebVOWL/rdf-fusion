@@ -126,8 +126,7 @@ impl ConcaveHullAccumulator {
                             .map(|(g, crs)| to_wm(g, crs))
                             .collect::<DFResult<Vec<_>>>()?
                             .iter()
-                            .map(|g| g.coords_iter().map(|c| Point::from(c)))
-                            .flatten(),
+                            .flat_map(|g| g.coords_iter().map(Point::from)),
                     );
                 }
                 _ => exec_err!("Geometric hull encountered non-geometric value")?,

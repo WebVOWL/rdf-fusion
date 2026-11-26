@@ -28,7 +28,6 @@ use crate::aggregates::geo::create_scalar_from_geometry_array;
 use crate::aggregates::{SpatialAggregate, geo_convex_hull_udaf, welzl};
 
 // NOTE: The approach in this file is based on https://doi.org/10.15388/22-INFOR477
-// TODO: Modernize UDAF for convex hull
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BoundingCircleUDAF {
     encoding: TypedFamilyEncodingRef,
@@ -42,11 +41,11 @@ impl BoundingCircleUDAF {
     pub fn new(encoding: TypedFamilyEncodingRef) -> Self {
         let data_type = encoding.data_type().clone();
         Self {
-            encoding: encoding.clone(),
+            encoding: Arc::clone(&encoding),
             name: SpatialAggregate::BoundingCircle.to_string(),
             signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
             typ: PolygonType::new(Dimension::XY, Default::default()),
-            inner: Arc::new(geo_convex_hull_udaf(encoding.clone())),
+            inner: Arc::new(geo_convex_hull_udaf(Arc::clone(&encoding))),
         }
     }
 }
@@ -64,11 +63,11 @@ impl AggregateUDFImpl for BoundingCircleUDAF {
         Ok(self.encoding.data_type().clone())
     }
 
-    fn accumulator(&self, _acc_args: AccumulatorArgs) -> DFResult<Box<dyn Accumulator>> {
+    fn accumulator(&self, acc_args: AccumulatorArgs) -> DFResult<Box<dyn Accumulator>> {
         Ok(Box::new(BoundingCircleAccumulator::new(
             Arc::clone(&self.encoding),
             self.typ.clone(),
-            self.inner.accumulator(_acc_args)?,
+            self.inner.accumulator(acc_args)?,
         )))
     }
 
