@@ -5,7 +5,7 @@ use rdf_fusion_common::DFResult;
 
 const EPSG4979: &str = "EPSG:4979";
 const EPSG4326: &str = "EPSG:4326";
-const EPSG25832: &str = "EPSG25832";
+const EPSG25832: &str = "EPSG:25832";
 const EPSG3857: &str = "EPSG:3857";
 
 pub fn iri_to_proj(iri: &str) -> DFResult<&str> {
