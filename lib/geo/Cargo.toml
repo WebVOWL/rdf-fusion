@@ -18,11 +18,11 @@ RDF Fusion GeoSPARQL Extension
 
 [dependencies]
     # REVIEW: Remember to align the Arrow version of this crate with the 
-    # main RDF Fusion crate when updating dependices.
+    # main RDF Fusion crate when updating dependencies.
     datafusion.workspace=true
-    geo="0.33"
+    geo={git="https://github.com/WebVOWL/geo", branch="geo-0.33.2", version="0.33.2"}
     geo-traits={version="0.3", features=["geo-types"]}
-    geoarrow="0.9"                                     # uses Arrow v59
+    geoarrow="0.9"                                                                    # uses Arrow v59
     rdf-fusion.workspace=true
     rdf-fusion-common.workspace=true
     rdf-fusion-encoding.workspace=true
