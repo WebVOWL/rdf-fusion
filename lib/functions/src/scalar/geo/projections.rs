@@ -18,12 +18,17 @@ pub fn iri_to_proj(iri: &str) -> DFResult<&str> {
     })
 }
 
-pub fn transform_crs(g: Geometry, crs_from: &str, crs_to: &str) -> DFResult<Geometry> {
+pub fn transform_crs(
+    mut g: Geometry,
+    crs_from: &str,
+    crs_to: &str,
+) -> DFResult<Geometry> {
     if crs_from == crs_to {
         Ok(g)
     } else {
-        g.transformed_crs_to_crs(crs_from, crs_to)
-            .or_else(|err| exec_err!("CRS conversion failed: {err}"))
+        g.transform_crs_to_crs(crs_from, crs_to)
+            .or_else(|err| exec_err!("CRS conversion failed: {err}"))?;
+        Ok(g)
     }
 }
 
