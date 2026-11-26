@@ -15,9 +15,6 @@ RDF Fusion Functions
     base16ct.workspace=true
     datafusion.workspace=true
     futures.workspace=true
-    geo.workspace=true
-    geo-traits={workspace=true, features=["geo-types"]}
-    geoarrow.workspace=true
     itertools.workspace=true
     md-5.workspace=true
     rand.workspace=true
@@ -31,9 +28,6 @@ RDF Fusion Functions
     thiserror.workspace=true
     tokio={workspace=true, features=["rt"]}
     uuid={workspace=true, features=["v4"]}
-    proj.workspace=true
-    uom.workspace=true
-    crs-definitions.workspace=true
 
 [dev-dependencies]
     criterion={workspace=true, features=["async_tokio"]}

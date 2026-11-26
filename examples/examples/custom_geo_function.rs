@@ -40,7 +40,6 @@ pub async fn main() -> anyhow::Result<()> {
         FILTER(ex:within(?loc, ?shape))
     }
     ";
-    println!("{query}");
     let result = store.query(query).await?;
 
     // Serialize the result
@@ -51,8 +50,7 @@ pub async fn main() -> anyhow::Result<()> {
     let result = String::from_utf8(result_buffer)?;
 
     // Print the results.
-    println!("People in the park:");
-    print!("{result}");
+    println!("People in the park:\n\t{result}");
 
     Ok(())
 }
