@@ -14,7 +14,7 @@
 
 use super::xml::Element;
 use super::{
-    GeometryFormat, common_dimension, coord, is_crs84, wkt_dimension, write_number,
+    CRS84, GeometryFormat, common_dimension, coord, crs_iri, wkt_dimension, write_number,
 };
 use geo_traits::{
     CoordTrait, Dimensions, GeometryCollectionTrait, GeometryTrait, GeometryType,
@@ -59,28 +59,27 @@ const GML_OBJECT_PROPERTIES: [&str; 5] = [
 ///
 /// Literals whose arcs would be linearized into more than [`MAX_ARC_POINTS`] points are rejected.
 ///
-/// TODO: Only accepts the CRS84 coordinate reference system (need fix to support other coordinate
-/// systems). A missing `srsName` defaults to CRS84.
+/// The coordinate reference system is given by the `srsName` of the root element, and defaults to
+/// CRS84. The positions are in the order of its axes (e.g., latitude, longitude for EPSG:4326).
+/// Other elements may only repeat it, as a literal has a single coordinate reference system.
 pub fn parse_gml(lexical: &str) -> Option<Wkt<f64>> {
     GeometryFormat::Gml.parse(lexical)
 }
 
 /// Parses the lexical form of a `geo:gmlLiteral` like [`parse_gml`], without normalizing the
-/// geometry.
-pub(super) fn parse(lexical: &str) -> Option<Wkt<f64>> {
+/// geometry, and returns the IRI of its coordinate reference system, or `None` for CRS84.
+pub(super) fn parse(lexical: &str) -> Option<(Wkt<f64>, Option<String>)> {
     let lexical = lexical.trim();
     if lexical.is_empty() {
-        return Some(Wkt::GeometryCollection(GeometryCollection::empty(
-            Dimension::XY,
-        )));
+        let empty = GeometryCollection::empty(Dimension::XY);
+        return Some((Wkt::GeometryCollection(empty), None));
     }
 
     let root = Element::parse(lexical)?;
-    if !root.uses_only_crs84() {
-        return None;
-    }
+    let crs = root.coordinate_reference_system()?;
     let mut budget = MAX_ARC_POINTS;
-    parse_geometry(&root, None, &mut budget)
+    let geometry = parse_geometry(&root, None, &mut budget)?;
+    Some((geometry, (crs != CRS84).then(|| crs.to_owned())))
 }
 
 /// Writes the geometry as a GML 3.2 element in the given coordinate reference system.
@@ -179,12 +178,26 @@ fn is_nc_name(value: &str) -> bool {
 }
 
 impl Element {
-    /// Returns false if the element or one of its descendants references a CRS other than CRS84.
-    fn uses_only_crs84(&self) -> bool {
-        // Surrounding whitespace is not part of a URI attribute.
+    /// Returns the IRI of the coordinate reference system of a root element: its `srsName`, or
+    /// [`CRS84`] if it has none. Returns `None` if the `srsName` is not an IRI, or if a descendant
+    /// names another coordinate reference system.
+    fn coordinate_reference_system(&self) -> Option<&str> {
+        let crs = match self.attribute("srsName") {
+            Some(srs_name) => crs_iri(srs_name)?,
+            None => CRS84,
+        };
+        self.children
+            .iter()
+            .all(|child| child.uses_only_crs(crs))
+            .then_some(crs)
+    }
+
+    /// Returns false if the element or one of its descendants names a coordinate reference
+    /// system other than `crs`.
+    fn uses_only_crs(&self, crs: &str) -> bool {
         self.attribute("srsName")
-            .is_none_or(|srs_name| is_crs84(srs_name.trim()))
-            && self.children.iter().all(Element::uses_only_crs84)
+            .is_none_or(|srs_name| crs_iri(srs_name) == Some(crs))
+            && self.children.iter().all(|child| child.uses_only_crs(crs))
     }
 
     /// Returns the declared `srsDimension` of the element, or the `inherited` one if it has none.
@@ -1182,11 +1195,6 @@ mod tests {
 
     #[test]
     fn rejects_unsupported() {
-        // Other coordinate reference systems
-        assert!(
-            parse_gml(r#"<Point srsName="http://www.opengis.net/def/crs/EPSG/0/4326"><pos>31.95 -88.38</pos></Point>"#)
-                .is_none()
-        );
         // Unsupported or unknown elements
         assert!(parse_gml("<Solid><exterior/></Solid>").is_none());
         assert!(parse_gml("<OrientableCurve/>").is_none());
@@ -1260,12 +1268,52 @@ mod tests {
             " http://www.opengis.net/def/crs/OGC/1.3/CRS84 ",
         ] {
             let point = format!(r#"<Point srsName="{srs_name}"><pos>1 2</pos></Point>"#);
-            assert_eq!(parse_gml(&point), Some(wkt("POINT (1 2)")), "{srs_name}");
+            assert_eq!(
+                parse(&point),
+                Some((wkt("POINT (1 2)"), None)),
+                "{srs_name}"
+            );
         }
-        // EPSG:4326 orders the axes latitude, longitude.
-        assert!(
-            parse_gml(r#"<Point srsName="EPSG:4326"><pos>31.95 -88.38</pos></Point>"#)
-                .is_none()
+    }
+
+    #[test]
+    fn parses_the_coordinate_reference_system() {
+        const EPSG_4326: &str = "http://www.opengis.net/def/crs/EPSG/0/4326";
+        // The positions are in the order of the axes of the coordinate reference system.
+        let point =
+            format!(r#"<Point srsName=" {EPSG_4326} "><pos>31.95 -88.38</pos></Point>"#);
+        assert_eq!(
+            parse(&point),
+            Some((wkt("POINT (31.95 -88.38)"), Some(EPSG_4326.to_owned())))
+        );
+        // Other identifiers are kept as they are.
+        assert_eq!(
+            parse(r#"<Point srsName="EPSG:4326"><pos>31.95 -88.38</pos></Point>"#),
+            Some((wkt("POINT (31.95 -88.38)"), Some("EPSG:4326".to_owned())))
+        );
+        // Descendants may repeat the coordinate reference system, or name CRS84 in another way.
+        let multi_point = |root: &str, member: &str| {
+            format!(
+                r#"<MultiPoint {root}><pointMember><Point {member}><pos>1 2</pos></Point></pointMember></MultiPoint>"#
+            )
+        };
+        let epsg = format!(r#"srsName="{EPSG_4326}""#);
+        assert!(parse(&multi_point(&epsg, &epsg)).is_some());
+        assert_eq!(
+            parse(&multi_point("", r#"srsName="urn:ogc:def:crs:OGC::CRS84""#)),
+            Some((wkt("MULTIPOINT ((1 2))"), None))
+        );
+        // A literal has a single coordinate reference system.
+        assert_eq!(parse(&multi_point("", &epsg)), None);
+        assert_eq!(
+            parse(&multi_point(&epsg, "")),
+            Some((wkt("MULTIPOINT ((1 2))"), Some(EPSG_4326.to_owned())))
+        );
+        assert_eq!(parse(&multi_point(&epsg, r#"srsName="EPSG:3857""#)), None);
+        // The srsName must be an IRI.
+        assert_eq!(
+            parse(r#"<Point srsName="not an IRI"><pos>1 2</pos></Point>"#),
+            None
         );
     }
 

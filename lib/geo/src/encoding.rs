@@ -1,8 +1,3 @@
-use datafusion::common::exec_err;
-
-use crate::plain_term::{PlainTermArray, PlainTermType};
-use crate::typed_family::families::{FamilyArray, TypeClaim, TypedFamily};
-use crate::typed_family::{FamilyComparator, TypedFamilyId, make_null_aware_comparator};
 use datafusion::arrow::array::{
     Array, ArrayRef, AsArray, BinaryArray, BooleanArray, BooleanBuilder,
     GenericBinaryBuilder, StringArray, StringBuilder, StructArray, UInt8Array,
@@ -11,12 +6,24 @@ use datafusion::arrow::array::{
 use datafusion::arrow::buffer::NullBuffer;
 use datafusion::arrow::datatypes::{DataType, Field, Fields, UInt8Type};
 use datafusion::arrow::error::ArrowError;
-use geo_traits::{GeometryTrait, GeometryType as Kind};
+use datafusion::common::exec_err;
+use geo::Geometry;
+use geo_traits::to_geo::ToGeoGeometry;
+use geo_traits::{
+    CoordTrait, Dimensions, GeometryCollectionTrait, GeometryTrait, GeometryType as Kind,
+    LineStringTrait, MultiLineStringTrait, MultiPointTrait, MultiPolygonTrait,
+    PointTrait, PolygonTrait,
+};
 use geoarrow::array::{
     GeoArrowArray, GeoArrowArrayAccessor, GeometryArray, GeometryBuilder,
 };
 use geoarrow::datatypes::{CoordType, GeometryType};
 use rdf_fusion_common::{AResult, DFResult, Iri, NamedNode};
+use rdf_fusion_encoding::plain_term::{PlainTermArray, PlainTermType};
+use rdf_fusion_encoding::typed_family::{FamilyArray, TypeClaim, TypedFamily};
+use rdf_fusion_encoding::typed_family::{
+    FamilyComparator, TypedFamilyId, make_null_aware_comparator,
+};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug, Formatter};
@@ -26,6 +33,11 @@ use wkt::Wkt;
 use wkt::types::{
     Coord, Dimension, GeometryCollection, LineString, MultiLineString, MultiPoint,
     MultiPolygon, Point, Polygon,
+};
+
+use crate::constants::crs::CRS84;
+use crate::constants::{
+    GEO_GEOJSON_LITERAL, GEO_GML_LITERAL, GEO_KML_LITERAL, GEO_WKT_LITERAL,
 };
 
 mod geo_json;
@@ -38,25 +50,6 @@ pub use geo_json::parse_geojson;
 pub use gml::parse_gml;
 pub use kml::parse_kml;
 
-/// geo:wktLiteral
-pub const GEO_WKT_LITERAL: &str = "http://www.opengis.net/ont/geosparql#wktLiteral";
-
-/// geo:gmlLiteral
-pub const GEO_GML_LITERAL: &str = "http://www.opengis.net/ont/geosparql#gmlLiteral";
-
-/// geo:geoJSONLiteral
-pub const GEO_GEOJSON_LITERAL: &str =
-    "http://www.opengis.net/ont/geosparql#geoJSONLiteral";
-
-/// geo:kmlLiteral
-pub const GEO_KML_LITERAL: &str = "http://www.opengis.net/ont/geosparql#kmlLiteral";
-
-/// The default coordinate reference system (CRS84)
-pub const CRS84: &str = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
-
-/// The coordinate reference system used in most algorithms (Web Mercator)
-pub const EPSG3857: &str = "http://www.opengis.net/def/crs/EPSG/0/3857";
-
 /// The identifiers of CRS84 that are accepted in WKT and GML literals.
 const CRS84_NAMES: [&str; 3] = [
     CRS84,
@@ -68,6 +61,17 @@ const CRS84_NAMES: [&str; 3] = [
 fn is_crs84(iri: &str) -> bool {
     CRS84_NAMES.contains(&iri)
 }
+
+/// Returns the IRI that a literal gives for its coordinate reference system, without surrounding
+/// whitespace. The identifiers of CRS84 become [`CRS84`]. Returns `None` if it is not an IRI.
+fn crs_iri(iri: &str) -> Option<&str> {
+    let iri = Iri::parse(iri.trim()).ok()?.into_inner();
+    Some(if is_crs84(iri) { CRS84 } else { iri })
+}
+
+/// Reprojects a two-dimensional geometry from the coordinate reference system with the given IRI
+/// to CRS84, see [`GeometryFamilyArray::to_format_reprojected`]. Returns `None` if it cannot.
+pub type ReprojectToCrs84<'a> = dyn Fn(Geometry<f64>, &str) -> Option<Geometry<f64>> + 'a;
 
 /// The serialization of a geometry literal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -121,7 +125,7 @@ impl GeometryFormat {
                 let literal = read_wkt(lexical)?;
                 (literal.geometry, literal.crs)
             }
-            Self::Gml => (gml::parse(lexical)?, None),
+            Self::Gml => gml::parse(lexical)?,
             Self::GeoJson => (geo_json::parse(lexical)?, None),
             Self::Kml => (kml::parse(lexical)?, None),
         };
@@ -147,15 +151,14 @@ impl GeometryFormat {
     /// as the lexical form of a literal in this format.
     ///
     /// Fails if the format cannot represent the geometry: only WKT has M values, and GeoJSON has
-    /// no empty points in multi points. GeoJSON and KML are always in CRS84, and the GML parser
-    /// only accepts CRS84, so these formats fail for other coordinate reference systems.
+    /// no empty points in multi points. GeoJSON and KML are always in CRS84, so they fail for
+    /// other coordinate reference systems.
     fn write(
         self,
         out: &mut impl fmt::Write,
         geometry: &impl GeometryTrait<T = f64>,
         crs: Option<&str>,
     ) -> fmt::Result {
-        let is_crs84 = crs.is_none_or(is_crs84);
         match self {
             Self::Wkt => {
                 if let Some(crs) = crs {
@@ -163,11 +166,16 @@ impl GeometryFormat {
                 }
                 wkt_writer::write_wkt(out, geometry)
             }
-            Self::Gml if is_crs84 => gml::write_gml(out, geometry, CRS84),
-            Self::GeoJson if is_crs84 => geo_json::write_geojson(out, geometry),
-            Self::Kml if is_crs84 => kml::write_kml(out, geometry),
-            Self::Gml | Self::GeoJson | Self::Kml => Err(fmt::Error),
+            Self::Gml => gml::write_gml(out, geometry, crs.unwrap_or(CRS84)),
+            Self::GeoJson | Self::Kml if !crs.is_none_or(is_crs84) => Err(fmt::Error),
+            Self::GeoJson => geo_json::write_geojson(out, geometry),
+            Self::Kml => kml::write_kml(out, geometry),
         }
+    }
+
+    /// Returns whether the literals of this format are always in CRS84.
+    fn is_in_crs84_only(self) -> bool {
+        matches!(self, Self::GeoJson | Self::Kml)
     }
 
     /// Returns the id that is stored in the `format` field of the [`GeometryFamily`].
@@ -502,8 +510,7 @@ fn read_wkt(lexical: &str) -> Option<WktLiteral> {
     let mut crs = None;
     if let Some(rest) = s.strip_prefix('<') {
         let (iri, rest) = rest.split_once('>')?;
-        let iri = Iri::parse(iri).ok()?.into_inner();
-        crs = Some(if is_crs84(iri) { CRS84 } else { iri }.to_owned());
+        crs = Some(crs_iri(iri)?.to_owned());
         s = rest.trim_start();
     }
 
@@ -699,6 +706,73 @@ fn with_common_altitude(geometry: Wkt<f64>) -> Wkt<f64> {
         z: Some(coord.z.unwrap_or(0.0)),
         ..coord
     })
+}
+
+/// Converts a two-dimensional geometry to a `geo` geometry, e.g., to reproject it. Returns `None`
+/// for geometries with Z or M values, which `geo` drops, and for geometries with empty points,
+/// which `geo` cannot represent.
+fn two_dimensional_geo(geometry: &impl GeometryTrait<T = f64>) -> Option<Geometry<f64>> {
+    match geometry.dim() {
+        Dimensions::Xy => geometry.try_to_geometry(),
+        _ => None,
+    }
+}
+
+/// Converts a two-dimensional geometry (e.g., a reprojected `geo` geometry) to a WKT geometry.
+/// Returns `None` for rectangles, triangles, and lines, which the parsers do not produce.
+fn two_dimensional_wkt(geometry: &impl GeometryTrait<T = f64>) -> Option<Wkt<f64>> {
+    let dim = Dimension::XY;
+    Some(match geometry.as_type() {
+        Kind::Point(point) => Wkt::Point(xy_point(point)),
+        Kind::LineString(line_string) => Wkt::LineString(xy_line_string(line_string)),
+        Kind::Polygon(polygon) => Wkt::Polygon(xy_polygon(polygon)),
+        Kind::MultiPoint(multi_point) => {
+            let points = multi_point.points().map(|point| xy_point(&point));
+            Wkt::MultiPoint(MultiPoint::new(points.collect(), dim))
+        }
+        Kind::MultiLineString(multi_line_string) => {
+            let lines = multi_line_string.line_strings();
+            let lines = lines.map(|line_string| xy_line_string(&line_string));
+            Wkt::MultiLineString(MultiLineString::new(lines.collect(), dim))
+        }
+        Kind::MultiPolygon(multi_polygon) => {
+            let polygons = multi_polygon.polygons().map(|polygon| xy_polygon(&polygon));
+            Wkt::MultiPolygon(MultiPolygon::new(polygons.collect(), dim))
+        }
+        Kind::GeometryCollection(collection) => {
+            let members = collection.geometries();
+            let members = members.map(|member| two_dimensional_wkt(&member));
+            Wkt::GeometryCollection(GeometryCollection::new(
+                members.collect::<Option<_>>()?,
+                dim,
+            ))
+        }
+        Kind::Rect(_) | Kind::Triangle(_) | Kind::Line(_) => return None,
+    })
+}
+
+fn xy_coord(coord: &impl CoordTrait<T = f64>) -> Coord<f64> {
+    Coord {
+        x: coord.x(),
+        y: coord.y(),
+        z: None,
+        m: None,
+    }
+}
+
+fn xy_point(point: &impl PointTrait<T = f64>) -> Point<f64> {
+    Point::new(point.coord().map(|coord| xy_coord(&coord)), Dimension::XY)
+}
+
+fn xy_line_string(line_string: &impl LineStringTrait<T = f64>) -> LineString<f64> {
+    let coords = line_string.coords().map(|coord| xy_coord(&coord));
+    LineString::new(coords.collect(), Dimension::XY)
+}
+
+fn xy_polygon(polygon: &impl PolygonTrait<T = f64>) -> Polygon<f64> {
+    let rings = polygon.exterior().into_iter().chain(polygon.interiors());
+    let rings = rings.map(|ring| xy_line_string(&ring));
+    Polygon::new(rings.collect(), Dimension::XY)
 }
 
 /// Returns whether GeoArrow panics on or cannot represent the normalized geometry, which
@@ -903,11 +977,27 @@ impl GeometryFamilyArray {
     /// standard. Others are written anew, e.g., GML literals that do not conform to GML 3.2 (such
     /// as GML 2 literals or literals without `gml:id`s), GeoJSON features, or KML placemarks.
     /// Null rows stay null, and rows whose geometry the format cannot represent (e.g., GML has no
-    /// M values, and GeoJSON and KML are always in CRS84) become null.
+    /// M values) become null. As GeoJSON and KML are always in CRS84, rows in other coordinate
+    /// reference systems become null as well, unless they are reprojected, see
+    /// [`Self::to_format_reprojected`].
     pub fn to_format(&self, format: GeometryFormat) -> AResult<Self> {
+        self.to_format_reprojected(format, &|_, _| None)
+    }
+
+    /// Converts the literals to the given format like [`Self::to_format`]. If the format is always
+    /// in CRS84 (GeoJSON and KML), geometries in other coordinate reference systems are reprojected
+    /// to CRS84 by `reproject`. Rows that cannot be reprojected become null: the reprojection is
+    /// two-dimensional, so geometries with Z or M values are not reprojected, like geometries that
+    /// `geo` cannot represent (with empty points).
+    pub fn to_format_reprojected(
+        &self,
+        format: GeometryFormat,
+        reproject: &ReprojectToCrs84<'_>,
+    ) -> AResult<Self> {
         let len = self.geometries.len();
         let mut kinds = UInt8Builder::with_capacity(len);
         let mut exact = BooleanBuilder::with_capacity(len);
+        let mut reprojected = Vec::new();
         let lexicals = write_lexicals(len, |index, out| {
             let Some(lexical) = self.lexical(index) else {
                 kinds.append_value(0);
@@ -925,20 +1015,84 @@ impl GeometryFamilyArray {
             // GeoJSON and KML lose details, e.g., the dimension of empty geometries, and KML has
             // no multi geometries. The written literal is parsed again if it is converted
             // further, so that it gives the same geometry as if it was stored.
-            let loses_details =
-                matches!(format, GeometryFormat::GeoJson | GeometryFormat::Kml);
-            exact.append_value(self.exact.value(index) && !loses_details);
-            self.write_anew(index, lexical, format, out)
+            exact.append_value(self.exact.value(index) && !format.is_in_crs84_only());
+
+            let crs = self.crs(index).filter(|crs| !is_crs84(crs));
+            match crs.filter(|_| format.is_in_crs84_only()) {
+                Some(crs) => {
+                    let geometry = self
+                        .reprojected(index, lexical, crs, reproject)
+                        .ok_or(fmt::Error)?;
+                    format.write(out, &geometry, None)?;
+                    reprojected.push((index, geometry));
+                    Ok(())
+                }
+                None => self.write_anew(index, lexical, format, out),
+            }
         });
 
+        let (geometries, crss) = if reprojected.is_empty() {
+            (self.geometries.clone(), self.crss.clone())
+        } else {
+            self.with_reprojected(reprojected)?
+        };
         Self::from_columns(
-            self.geometries.clone(),
-            self.crss.clone(),
+            geometries,
+            crss,
             UInt8Array::from(vec![format.id(); len]),
             lexicals,
             kinds.finish(),
             exact.finish(),
         )
+    }
+
+    /// Returns the geometry of the row reprojected to CRS84 from `crs`, see
+    /// [`Self::to_format_reprojected`].
+    fn reprojected(
+        &self,
+        index: usize,
+        lexical: &str,
+        crs: &str,
+        reproject: &ReprojectToCrs84<'_>,
+    ) -> Option<Wkt<f64>> {
+        let geometry = if self.exact.value(index) {
+            two_dimensional_geo(&self.geometries.value(index).ok()?)
+        } else {
+            two_dimensional_geo(&self.format(index).parse(lexical)?)
+        }?;
+        // For example, coordinates outside of the area of the coordinate reference system may
+        // become infinite.
+        normalize(two_dimensional_wkt(&reproject(geometry, crs)?)?)
+    }
+
+    /// Returns the geometries and the coordinate reference systems with the reprojected geometries
+    /// (which are in CRS84) in their rows.
+    fn with_reprojected(
+        &self,
+        reprojected: Vec<(usize, Wkt<f64>)>,
+    ) -> AResult<(GeometryArray, StringArray)> {
+        let len = self.geometries.len();
+        let mut builder = GeometryBuilder::new(GEOMETRY_TYPE.clone());
+        let mut crss = StringBuilder::with_capacity(len, 0);
+        let mut reprojected = reprojected.into_iter().peekable();
+        for index in 0..len {
+            if let Some((_, geometry)) = reprojected.next_if(|(row, _)| *row == index) {
+                let geometry = if needs_preparation(&geometry) {
+                    prepare(geometry)
+                } else {
+                    geometry
+                };
+                builder.push_geometry(Some(&geometry))?;
+                crss.append_null();
+                continue;
+            }
+            match self.geometries.get(index) {
+                Ok(Some(geometry)) => builder.push_geometry(Some(&geometry))?,
+                _ => builder.push_null(),
+            }
+            crss.append_option(self.crs(index));
+        }
+        Ok((builder.finish(), crss.finish()))
     }
 
     /// Writes the literal at `index`, whose lexical form is given, anew in the format.
@@ -1316,12 +1470,22 @@ mod tests {
         let epsg = format!("<{EPSG_25832}> POINT(724000 6176000)");
         let array = create(&[(&epsg, GEO_WKT_LITERAL), ("POINT(1 2)", GEO_WKT_LITERAL)]);
 
+        // GML keeps the coordinate reference system as the srsName.
         let gml = array.to_format(GeometryFormat::Gml).unwrap();
-        // The GML parser only accepts CRS84.
-        assert_eq!(gml.lexical(0), None);
-        assert!(gml.lexical(1).is_some());
+        let gml_literal = gml.lexical(0).unwrap();
+        assert!(
+            gml_literal.contains(&format!(r#"srsName="{EPSG_25832}""#)),
+            "{gml_literal}"
+        );
+        let reparsed = create(&[(gml_literal, GEO_GML_LITERAL)]);
+        assert_eq!(reparsed.crs_array().value(0), EPSG_25832);
+        assert_eq!(stored_point(&reparsed, 0), (724_000.0, 6_176_000.0));
+        assert_eq!(
+            reparsed.to_format(GeometryFormat::Wkt).unwrap().lexical(0),
+            Some(format!("<{EPSG_25832}> POINT(724000 6176000)").as_str())
+        );
         for format in [GeometryFormat::GeoJson, GeometryFormat::Kml] {
-            // GeoJSON and KML are always in CRS84.
+            // GeoJSON and KML are always in CRS84, so the geometries must be reprojected.
             let converted = array.to_format(format).unwrap();
             assert_eq!(converted.lexical(0), None, "{format:?}");
             assert!(converted.lexical(1).is_some(), "{format:?}");
@@ -2234,5 +2398,91 @@ mod tests {
         assert_eq!(parse_gml(line), parse_wkt("LINESTRING (0 0, 1 1, 2 2)"));
         let point = r#"<gml:Point x:srsName="http://www.opengis.net/def/crs/EPSG/0/4326" srsName="http://www.opengis.net/def/crs/OGC/1.3/CRS84"><gml:pos>1 2</gml:pos></gml:Point>"#;
         assert_eq!(parse_gml(point), parse_wkt("POINT (1 2)"));
+    }
+
+    /// Reprojects geometries in EPSG:25832 by dividing their coordinates by 1000.
+    fn reproject_by_division(
+        geometry: Geometry<f64>,
+        crs: &str,
+    ) -> Option<Geometry<f64>> {
+        use geo::MapCoords;
+        (crs == EPSG_25832).then(|| {
+            geometry.map_coords(
+                |coord| geo::coord! { x: coord.x / 1000.0, y: coord.y / 1000.0 },
+            )
+        })
+    }
+
+    #[test]
+    fn reprojects_geometries_for_geojson_and_kml() {
+        let epsg = |wkt: &str| format!("<{EPSG_25832}> {wkt}");
+        let values = [
+            epsg("POINT(724000 6176000)"),
+            "POINT(1 2)".to_owned(),
+            // Collections that GeoArrow does not store as they are
+            epsg("GEOMETRYCOLLECTION(POINT(1000 2000))"),
+            epsg("MULTIPOLYGON(((0 0,1000 0,1000 1000,0 0)),EMPTY)"),
+            // The reprojection is two-dimensional, and `geo` has no empty points.
+            epsg("POINT Z(1000 2000 3000)"),
+            epsg("MULTIPOINT((1000 2000),EMPTY)"),
+            // The coordinate reference system is not supported.
+            format!("<{EPSG_4326}> POINT(1 2)"),
+        ];
+        let array = create(
+            &values
+                .iter()
+                .map(|value| (value.as_str(), GEO_WKT_LITERAL))
+                .collect::<Vec<_>>(),
+        );
+
+        let geojson = array
+            .to_format_reprojected(GeometryFormat::GeoJson, &reproject_by_division)
+            .unwrap();
+        let lexicals = (0..values.len())
+            .map(|i| geojson.lexical(i))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            lexicals,
+            [
+                Some(r#"{"type":"Point","coordinates":[724,6176]}"#),
+                Some(r#"{"type":"Point","coordinates":[1,2]}"#),
+                Some(
+                    r#"{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[1,2]}]}"#
+                ),
+                Some(
+                    r#"{"type":"MultiPolygon","coordinates":[[[[0,0],[1,0],[1,1],[0,0]]],[]]}"#
+                ),
+                None,
+                None,
+                None,
+            ]
+        );
+        // The reprojected geometries are stored in CRS84.
+        assert_eq!(stored_point(&geojson, 0), (724.0, 6176.0));
+        assert!(geojson.crs_array().is_null(0));
+        assert_eq!(geojson.kind(2), Some(GeometryKind::GeometryCollection));
+        let wkt = geojson.to_format(GeometryFormat::Wkt).unwrap();
+        assert_eq!(wkt.lexical(0), Some("POINT(724 6176)"));
+        assert_eq!(
+            wkt.lexical(3),
+            Some("MULTIPOLYGON(((0 0,1 0,1 1,0 0)),EMPTY)")
+        );
+
+        let kml = array
+            .to_format_reprojected(GeometryFormat::Kml, &reproject_by_division)
+            .unwrap();
+        assert_eq!(
+            kml.lexical(0),
+            Some(
+                r#"<Point xmlns="http://www.opengis.net/kml/2.2"><coordinates>724,6176</coordinates></Point>"#
+            )
+        );
+
+        // Other formats keep the coordinate reference system.
+        let wkt = array
+            .to_format_reprojected(GeometryFormat::Wkt, &reproject_by_division)
+            .unwrap();
+        assert_eq!(wkt.lexical(0), Some(values[0].as_str()));
+        assert_eq!(wkt.crs_array().value(0), EPSG_25832);
     }
 }

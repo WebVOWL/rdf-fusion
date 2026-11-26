@@ -1,9 +1,12 @@
 #![cfg(test)]
 
+use futures::StreamExt;
 use geo::{Coord, CoordsIter, Polygon, coord};
 use insta::assert_snapshot;
+use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::store::{Store, StoreBuilder};
-use rdf_fusion_common::RdfFormat;
+use rdf_fusion_common::vocab::xsd;
+use rdf_fusion_common::{RdfFormat, Term};
 use rdf_fusion_execution::results::QueryResultsFormat;
 use rdf_fusion_geo::{RdfFusionGeoExt, WktLiteral, parse_wkt_literal};
 use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
@@ -16,6 +19,13 @@ use wkt::Wkt;
 
 // TODO: Always ensure first and last coordinate are different from each other
 // TODO: Different winding orders will produce incorrect results. Currently, we do not detect this which silently leads to incorrect results.
+const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
+
+const GEO_WKT_LITERAL: &str = "http://www.opengis.net/ont/geosparql#wktLiteral";
+const GEO_GML_LITERAL: &str = "http://www.opengis.net/ont/geosparql#gmlLiteral";
+const GEO_GEOJSON_LITERAL: &str = "http://www.opengis.net/ont/geosparql#geoJSONLiteral";
+const GEO_KML_LITERAL: &str = "http://www.opengis.net/ont/geosparql#kmlLiteral";
+
 const DATA: &str = r#"
 @prefix ex: <http://example.com/> .
 @prefix geo: <http://www.opengis.net/ont/geosparql#> .
@@ -157,6 +167,11 @@ PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 "#;
 
 async fn store_with_data() -> Result<Store, Box<dyn Error>> {
+    store_with(DATA).await
+}
+
+/// Creates a store with the GeoSPARQL extension and the given Turtle data.
+async fn store_with(data: &str) -> Result<Store, Box<dyn Error>> {
     let store = StoreBuilder::new()
         .in_memory()
         .with_extension(RdfFusionGeoExt)
@@ -168,6 +183,34 @@ async fn store_with_data() -> Result<Store, Box<dyn Error>> {
         )
         .await?;
     Ok(store)
+}
+
+/// Returns the bindings of the variables for each solution of the query.
+async fn select(
+    store: &Store,
+    query: &str,
+    vars: &[&str],
+) -> Result<Vec<Vec<Option<Term>>>, Box<dyn Error>> {
+    let QueryResults::Solutions(mut solutions) =
+        store.query(&format!("{PREFIXES}{query}")).await?
+    else {
+        panic!("Expected QueryResults::Solutions");
+    };
+
+    let mut rows = Vec::new();
+    while let Some(solution) = solutions.next().await {
+        let solution = solution?;
+        rows.push(vars.iter().map(|v| solution.get(*v).cloned()).collect());
+    }
+    Ok(rows)
+}
+
+fn assert_double(term: &Option<Term>, expected: f64) {
+    let Some(Term::Literal(literal)) = term else {
+        panic!("Expected a literal, got {term:?}");
+    };
+    assert_eq!(literal.datatype().as_str(), XSD_DOUBLE);
+    assert_eq!(literal.value().parse::<f64>().unwrap(), expected);
 }
 
 async fn query_store(store: Store, query: &str) -> Result<String, Box<dyn Error>> {
@@ -860,10 +903,6 @@ async fn test_geo_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_gml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
     let store = store_with_data().await?;
-    let context = store.context();
-    let registry = context.functions();
-    registry.register_udf(Arc::new(get_x_udf(context.encodings().clone())?))?;
-    registry.register_udf(sf_within_udf(context.encodings().clone())?)?;
 
     let rows = select(
         &store,
@@ -937,18 +976,6 @@ async fn test_distinct_keeps_different_lexical_forms() -> Result<(), Box<dyn Err
     Ok(())
 }
 
-/// Registers `geof:asWKT`, `geof:asGML`, `geof:asGeoJSON`, and `geof:asKML`.
-fn register_serialization_functions(store: &Store) -> Result<(), Box<dyn Error>> {
-    let context = store.context();
-    let registry = context.functions();
-    let encodings = context.encodings();
-    registry.register_udf(Arc::new(geo_as_wkt_udf(encodings.clone())))?;
-    registry.register_udf(Arc::new(geo_as_gml_udf(encodings.clone())))?;
-    registry.register_udf(Arc::new(geo_as_geojson_udf(encodings.clone())))?;
-    registry.register_udf(Arc::new(geo_as_kml_udf(encodings.clone())))?;
-    Ok(())
-}
-
 /// Returns the value of the literal and checks its datatype.
 fn literal_value<'a>(term: &'a Option<Term>, datatype: &str) -> &'a str {
     let Some(Term::Literal(literal)) = term else {
@@ -969,7 +996,6 @@ async fn test_converts_the_values_of_as_gml() -> Result<(), Box<dyn Error>> {
         ex:arc geo:asGML "{arc}"^^geo:gmlLiteral ."#
     ))
     .await?;
-    register_serialization_functions(&store)?;
 
     let rows = select(
         &store,
@@ -996,7 +1022,6 @@ async fn test_converts_the_values_of_as_gml() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_as_gml_function() -> Result<(), Box<dyn Error>> {
     let store = store_with_data().await?;
-    register_serialization_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1017,15 +1042,17 @@ async fn test_as_gml_function() -> Result<(), Box<dyn Error>> {
     assert_eq!(literal_value(&rows[0][0], GEO_GML_LITERAL), expected);
     assert_eq!(literal_value(&rows[0][1], GEO_GML_LITERAL), expected);
     assert_eq!(rows[0][2], None);
-    // The GML parser only accepts CRS84, so other coordinate reference systems are not written.
-    assert_eq!(rows[0][3], None);
+    // The coordinate reference system is kept.
+    assert_eq!(
+        literal_value(&rows[0][3], GEO_GML_LITERAL),
+        r#"<gml:Point gml:id="g0" xmlns:gml="http://www.opengis.net/gml/3.2" srsName="http://www.opengis.net/def/crs/EPSG/0/3857"><gml:pos>10 20</gml:pos></gml:Point>"#
+    );
     Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_as_wkt_function() -> Result<(), Box<dyn Error>> {
     let store = store_with_data().await?;
-    register_serialization_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1062,7 +1089,6 @@ async fn test_as_geojson_and_as_kml_functions() -> Result<(), Box<dyn Error>> {
         ex:d ex:shape "POINT M (1 2 3)"^^geo:wktLiteral ."#,
     )
     .await?;
-    register_serialization_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1101,20 +1127,9 @@ async fn test_as_geojson_and_as_kml_functions() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Registers `geof:getX`, `geof:getY`, and `geof:sfWithin`.
-fn register_geo_functions(store: &Store) -> Result<(), Box<dyn Error>> {
-    let context = store.context();
-    let registry = context.functions();
-    registry.register_udf(Arc::new(get_x_udf(context.encodings().clone())?))?;
-    registry.register_udf(Arc::new(get_y_udf(context.encodings().clone())?))?;
-    registry.register_udf(sf_within_udf(context.encodings().clone())?)?;
-    Ok(())
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_get_x_from_geojson_point() -> Result<(), Box<dyn Error>> {
     let store = store_with(GEOJSON_DATA).await?;
-    register_geo_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1135,7 +1150,6 @@ async fn test_get_x_from_geojson_point() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_get_x_from_geojson_feature() -> Result<(), Box<dyn Error>> {
     let store = store_with(FEATURE_DATA).await?;
-    register_geo_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1156,7 +1170,6 @@ async fn test_get_x_from_geojson_feature() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_mixed_wkt_and_geojson_points() -> Result<(), Box<dyn Error>> {
     let store = store_with(&format!("{DATA}{GEOJSON_DATA}")).await?;
-    register_geo_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1184,7 +1197,6 @@ async fn test_mixed_wkt_and_geojson_points() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_geojson_point_within_geojson_polygon() -> Result<(), Box<dyn Error>> {
     let store = store_with(GEOJSON_DATA).await?;
-    register_geo_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1211,7 +1223,6 @@ async fn test_geojson_point_within_geojson_polygon() -> Result<(), Box<dyn Error
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_get_x_from_kml_point() -> Result<(), Box<dyn Error>> {
     let store = store_with(KML_POINT_DATA).await?;
-    register_geo_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1232,7 +1243,6 @@ async fn test_get_x_from_kml_point() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_kml_point_within_kml_polygon() -> Result<(), Box<dyn Error>> {
     let store = store_with(KML_WITHIN_DATA).await?;
-    register_geo_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1259,7 +1269,6 @@ async fn test_kml_point_within_kml_polygon() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_kml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
     let store = store_with(KML_POINT_WKT_PARK_DATA).await?;
-    register_geo_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1286,7 +1295,6 @@ async fn test_kml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_mixed_wkt_geojson_and_kml_points() -> Result<(), Box<dyn Error>> {
     let store = store_with(MIXED_POINT_DATA).await?;
-    register_geo_functions(&store)?;
 
     let rows = select(
         &store,
@@ -1328,10 +1336,6 @@ async fn test_geometry_type_is_parsed_from_the_literal() -> Result<(), Box<dyn E
         ex:empty ex:shape "POINT EMPTY"^^geo:wktLiteral ."#,
     )
     .await?;
-    let context = store.context();
-    context
-        .functions()
-        .register_udf(Arc::new(geo_geometry_type_udf(context.encodings().clone())))?;
 
     let rows = select(
         &store,
@@ -1372,12 +1376,6 @@ async fn test_invalid_geojson_and_kml_literals_are_unbound() -> Result<(), Box<d
         ex:f ex:shape "<MultiGeometry><Point><coordinates>1,2,3</coordinates></Point></MultiGeometry>"^^geo:kmlLiteral ."#,
     )
     .await?;
-    register_geo_functions(&store)?;
-    register_serialization_functions(&store)?;
-    let context = store.context();
-    context
-        .functions()
-        .register_udf(Arc::new(geo_geometry_type_udf(context.encodings().clone())))?;
 
     let rows = select(
         &store,

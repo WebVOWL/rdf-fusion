@@ -25,6 +25,8 @@ use crate::{
     },
 };
 
+pub use geometry_to_iri::geo_geometry_type_udf;
+
 geo_modular_udf!(geo_metric_buffer_udf, MetricBuffer);
 geo_modular_udf!(geo_buffer_udf, Buffer);
 geo_modular_udf!(geo_metric_distance_udf, MetricDistance);

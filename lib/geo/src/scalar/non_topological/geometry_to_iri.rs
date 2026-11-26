@@ -21,7 +21,9 @@ use rdf_fusion_functions::scalar::{
 use std::fmt::{Debug, Display, Formatter};
 use std::sync::Arc;
 
-use crate::encoding::{GeometryFamily, GeometryFamilyArray, GeometryFormat, GeometryKind};
+use crate::encoding::{
+    GeometryFamily, GeometryFamilyArray, GeometryFormat, GeometryKind,
+};
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
 use crate::util::functions::get_downcast_to_geo_family_arr;
@@ -77,7 +79,9 @@ impl ModularUDFImpl for GetSrid {
 /// terms are parsed directly, without creating GeoArrow geometries. Both accept the same literals.
 /// Arguments that are not geometries yield an unbound result.
 pub fn geo_geometry_type_udf(encodings: RdfFusionEncodings) -> Arc<ScalarUDF> {
-    Arc::new(ScalarUDF::new_from_impl(GeometryTypeSparqlUDF::new(encodings)))
+    Arc::new(ScalarUDF::new_from_impl(GeometryTypeSparqlUDF::new(
+        encodings,
+    )))
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
