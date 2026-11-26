@@ -1,4 +1,4 @@
-use datafusion::arrow::array::ArrayRef;
+use datafusion::arrow::array::{ArrayRef, StringArray};
 use datafusion::arrow::datatypes::{Field, FieldRef};
 use datafusion::common::exec_err;
 use datafusion::logical_expr::function::StateFieldsArgs;
@@ -18,7 +18,7 @@ use geoarrow::array::{
 use geoarrow::datatypes::{Dimension, GeometryType, MultiPointType, PolygonType};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
-    CRS84, DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    DowncastTypedFamilyArray, EPSG3857, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use crate::aggregates::SpatialAggregate;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
-use crate::scalar::geo::projections::{from_wm, to_wm};
+use crate::scalar::geo::projections::to_wm;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ConcaveHullUDAF {
@@ -144,17 +144,16 @@ impl Accumulator for ConcaveHullAccumulator {
 
     fn evaluate(&mut self) -> DFResult<ScalarValue> {
         let arr = GeometryBuilder::from_nullable_geometries(
-            &[self
-                .mp
-                .concave_hull()
-                .try_to_geometry()
-                .map(|g| from_wm(g, CRS84))
-                .transpose()?],
+            &[self.mp.concave_hull().try_to_geometry()],
             GeometryType::new(Default::default()),
         )
         .or_else(|err| exec_err!("{err}"))?
         .finish();
-        create_scalar_from_geometry_array(arr, &self.encoding)
+        create_scalar_from_geometry_array(
+            arr,
+            StringArray::from(vec![EPSG3857]),
+            &self.encoding,
+        )
     }
 
     fn size(&self) -> usize {
@@ -172,6 +171,7 @@ impl Accumulator for ConcaveHullAccumulator {
         let arr: GeometryArray = builder.finish().into();
         Ok(vec![create_scalar_from_geometry_array(
             arr,
+            StringArray::from(vec![EPSG3857]),
             &self.encoding,
         )?])
     }

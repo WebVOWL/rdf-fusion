@@ -1,4 +1,4 @@
-use datafusion::arrow::array::ArrayRef;
+use datafusion::arrow::array::{ArrayRef, StringArray};
 use datafusion::arrow::datatypes::{Field, FieldRef};
 use datafusion::common::exec_err;
 use datafusion::logical_expr::function::StateFieldsArgs;
@@ -16,7 +16,7 @@ use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, PolygonBuilder};
 use geoarrow::datatypes::{Dimension, PolygonType};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    DowncastTypedFamilyArray, EPSG3857, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 use crate::aggregates::SpatialAggregate;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
+use crate::scalar::geo::projections::to_wm;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ConvexHullUDAF {
@@ -109,12 +110,10 @@ impl HullAccumulator {
                         geo_family_arr
                             .geometries()
                             .iter()
-                            .filter_map(|opt_res| {
-                                opt_res.and_then(|res| {
-                                    res.map(|g| g.try_to_geometry())
-                                        .or_else(|err| exec_err!("{err}"))
-                                        .transpose()
-                                })
+                            .zip(geo_family_arr.crs_iter())
+                            .filter_map(|(opt_res, crs)| match opt_res {
+                                Some(Ok(g)) => g.try_to_geometry().map(|g| to_wm(g, crs)),
+                                _ => None,
                             })
                             .chain(once(Ok(self.hull.to_geometry())))
                             .collect::<DFResult<Vec<_>>>()?,
@@ -149,6 +148,7 @@ impl Accumulator for HullAccumulator {
         let arr: GeometryArray = builder.finish().into();
         Ok(vec![create_scalar_from_geometry_array(
             arr,
+            StringArray::from(vec![EPSG3857]),
             &self.encoding,
         )?])
     }

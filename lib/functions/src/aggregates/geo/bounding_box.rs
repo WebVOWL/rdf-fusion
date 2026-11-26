@@ -1,4 +1,4 @@
-use datafusion::arrow::array::{ArrayRef, Float64Array};
+use datafusion::arrow::array::{ArrayRef, Float64Array, StringArray};
 use datafusion::arrow::compute;
 use datafusion::arrow::datatypes::{Field, FieldRef};
 use datafusion::common::{downcast_value, exec_err};
@@ -19,7 +19,7 @@ use geoarrow::array::{
 use geoarrow::datatypes::{BoxType, Dimension};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    DowncastTypedFamilyArray, EPSG3857, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
@@ -45,7 +45,7 @@ impl BoundingBoxUDAF {
             encoding,
             name: SpatialAggregate::BoundingBox.to_string(),
             signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
-            typ: BoxType::new(Dimension::XY, Default::default()), //TODO: Capture metadata!
+            typ: BoxType::new(Dimension::XY, Default::default()),
         }
     }
 }
@@ -159,7 +159,11 @@ impl Accumulator for BoundingBoxAccumulator {
         );
         let polygon_array: PolygonArray = builder.finish().into();
         let result_array: GeometryArray = polygon_array.into();
-        create_scalar_from_geometry_array(result_array, &self.encoding)
+        create_scalar_from_geometry_array(
+            result_array,
+            StringArray::from(vec![EPSG3857]),
+            &self.encoding,
+        )
     }
 
     fn size(&self) -> usize {

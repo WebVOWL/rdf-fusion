@@ -1,4 +1,6 @@
-use datafusion::{logical_expr::AggregateUDF, scalar::ScalarValue};
+use datafusion::{
+    arrow::array::StringArray, logical_expr::AggregateUDF, scalar::ScalarValue,
+};
 use geo::{Coord, Distance, Euclidean, LineString, Polygon, coord};
 use geoarrow::array::GeometryArray;
 use rand::{rngs::ThreadRng, seq::SliceRandom};
@@ -183,10 +185,11 @@ impl Circle {
 }
 
 fn create_scalar_from_geometry_array(
-    arr: GeometryArray,
+    gs: GeometryArray,
+    crss: StringArray,
     encoding: &TypedFamilyEncodingRef,
 ) -> DFResult<ScalarValue> {
-    let family: GeometryFamilyArray = arr.into();
+    let family: GeometryFamilyArray = (gs, crss).into();
     let s = ScalarValue::try_from_array(&family.into_array_ref(), 0)?;
     let p = encoding
         .create_scalar_from_family::<GeometryFamily>(s)?

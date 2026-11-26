@@ -1,4 +1,4 @@
-use datafusion::arrow::array::{ArrayRef, Float64Array, Int32Array};
+use datafusion::arrow::array::{ArrayRef, Float64Array, Int32Array, StringArray};
 use datafusion::arrow::datatypes::{Field, FieldRef};
 use datafusion::common::{downcast_value, exec_err};
 use datafusion::logical_expr::function::StateFieldsArgs;
@@ -19,7 +19,7 @@ use geoarrow::datatypes::{Dimension, PointType};
 use itertools::izip;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
-    CRS84, DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    DowncastTypedFamilyArray, EPSG3857, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use crate::aggregates::SpatialAggregate;
 use crate::aggregates::geo::create_scalar_from_geometry_array;
-use crate::scalar::geo::projections::{from_wm, to_wm};
+use crate::scalar::geo::projections::to_wm;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CentroidUDAF {
@@ -46,7 +46,7 @@ impl CentroidUDAF {
             encoding,
             name: SpatialAggregate::Centroid.to_string(),
             signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
-            typ: PointType::new(Dimension::XY, Default::default()), //TODO: Capture metadata!
+            typ: PointType::new(Dimension::XY, Default::default()),
         }
     }
 }
@@ -167,21 +167,23 @@ impl Accumulator for CentroidAccumulator {
     }
 
     fn evaluate(&mut self) -> DFResult<ScalarValue> {
-        match self
-            .centroid_op
-            .centroid()
-            .and_then(|g| g.try_to_geometry())
-        {
-            Some(centroid) => {
-                let mut builder = PointBuilder::new(self.typ.clone());
-                builder
-                    .push_geometry(Some(&from_wm(centroid, CRS84)?))
-                    .or_else(|_| exec_err!("Centroid expected a point in evaluate"))?;
-                let result_array: GeometryArray = builder.finish().into();
-                create_scalar_from_geometry_array(result_array, &self.encoding)
-            }
-            None => Ok(ScalarValue::Null),
-        }
+        self.centroid_op.centroid().map_or_else(
+            || Ok(ScalarValue::Null),
+            |centroid| {
+                let arr: GeometryArray = PointBuilder::from_nullable_geometries(
+                    &[Some(centroid)],
+                    self.typ.clone(),
+                )
+                .or_else(|err| exec_err!("{err}"))?
+                .finish()
+                .into();
+                create_scalar_from_geometry_array(
+                    arr,
+                    StringArray::from(vec![EPSG3857]),
+                    &self.encoding,
+                )
+            },
+        )
     }
 
     fn size(&self) -> usize {

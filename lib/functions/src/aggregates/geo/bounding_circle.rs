@@ -1,4 +1,4 @@
-use datafusion::arrow::array::ArrayRef;
+use datafusion::arrow::array::{ArrayRef, StringArray};
 use datafusion::arrow::datatypes::{Field, FieldRef};
 use datafusion::logical_expr::AggregateUDF;
 use datafusion::logical_expr::function::StateFieldsArgs;
@@ -17,7 +17,7 @@ use geoarrow::datatypes::{Dimension, PolygonType};
 
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
+    DowncastTypedFamilyArray, EPSG3857, FamilyArray, GeometryFamily, GeometryFamilyArray,
     TypedFamily,
 };
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
@@ -159,6 +159,7 @@ impl Accumulator for BoundingCircleAccumulator {
                             )
                             .finish(),
                         ),
+                        StringArray::from(vec![EPSG3857]),
                         &self.encoding,
                     )
                 },
