@@ -2,8 +2,10 @@ use crate::parquet::{ParquetTestConfig, setup_test_store};
 use datafusion::logical_expr::{Extension, LogicalPlan};
 use datafusion::physical_plan::metrics::MetricValue;
 use datafusion::physical_plan::{ExecutionPlan, StatisticsArgs, StatisticsContext};
+use datafusion::prelude::SessionConfig;
 use futures::StreamExt;
 use prettytable::{Row, Table, cell};
+use rdf_fusion::common::config::RdfFusionOptions;
 use rdf_fusion::common::sparql::{QueryVariant, RdfFusionQuery};
 use rdf_fusion::common::{
     NamedNode, NamedNodePattern, QuadComponent, RdfDumpFormat, RdfSortOrder, TermPattern,
@@ -16,14 +18,62 @@ use rdf_fusion::execution::{RdfFusionContext, RdfFusionContextBuilder};
 use rdf_fusion::logical::ActiveGraph;
 use rdf_fusion::logical::quad_pattern::QuadPatternNode;
 use rdf_fusion::store::{DumpEncoding, RdfDumpOptions};
-use rdf_fusion_storage::parquet::ParquetQuadStorage;
+use rdf_fusion_storage_parquet::ParquetQuadStorage;
 use std::sync::Arc;
 use url::Url;
 
-/// Asserts that the estimated scanned bytes produced by the estimator are consistent with the
-/// bytes actually scanned during execution for a selection of triple patterns.
+/// Compares the estimated scanned bytes with the bytes actually scanned during execution for a
+/// selection of triple patterns, without using Bloom filters (`bloom_filter_on_read = false`).
+///
+/// Bound columns that are not part of the sort order prefix (here, the subject and the object) are
+/// barely pruned by the row group statistics. Hence, their estimates are high, but so are the
+/// actual bytes, as nothing else prunes these row groups.
 #[tokio::test]
-async fn test_estimated_bytes_match_actual_scanned_bytes() {
+async fn test_estimated_bytes_without_bloom_filters() {
+    let table = estimated_vs_actual_table(false).await;
+    insta::assert_snapshot!(table, @"
+    +-----------------------+-----------+-----------+---------+----------+
+    | Pattern               | Row Count | Estimated | Actual  | Ratio    |
+    +-----------------------+-----------+-----------+---------+----------+
+    | bound-subject         | 10        | 2882052   | 1567757 | 183.83%  |
+    +-----------------------+-----------+-----------+---------+----------+
+    | bound-predicate       | 5930      | 693756    | 693488  | 100.04%  |
+    +-----------------------+-----------+-----------+---------+----------+
+    | bound-object          | 47        | 1590121   | 1549947 | 102.59%  |
+    +-----------------------+-----------+-----------+---------+----------+
+    | subject-and-predicate | 0         | 677878    | 28979   | 2339.20% |
+    +-----------------------+-----------+-----------+---------+----------+
+    | free                  | 374911    | 8275644   | 8262523 | 100.16%  |
+    +-----------------------+-----------+-----------+---------+----------+
+    ");
+}
+
+/// Same as [`test_estimated_bytes_without_bloom_filters`] but with Bloom filters. Eager pruning
+/// uses them during planning. The row groups that are pruned by the Bloom filters are not part of
+/// the estimate, which brings the estimate close to the actual bytes.
+#[tokio::test]
+async fn test_estimated_bytes_with_bloom_filters() {
+    let table = estimated_vs_actual_table(true).await;
+    insta::assert_snapshot!(table, @"
+    +-----------------------+-----------+-----------+---------+---------+
+    | Pattern               | Row Count | Estimated | Actual  | Ratio   |
+    +-----------------------+-----------+-----------+---------+---------+
+    | bound-subject         | 10        | 1545129   | 1475461 | 104.72% |
+    +-----------------------+-----------+-----------+---------+---------+
+    | bound-predicate       | 5930      | 693756    | 693488  | 100.04% |
+    +-----------------------+-----------+-----------+---------+---------+
+    | bound-object          | 47        | 84060     | 73300   | 114.68% |
+    +-----------------------+-----------+-----------+---------+---------+
+    | subject-and-predicate | 0         | 0         | 0       | -       |
+    +-----------------------+-----------+-----------+---------+---------+
+    | free                  | 374911    | 8275644   | 8262523 | 100.16% |
+    +-----------------------+-----------+-----------+---------+---------+
+    ");
+}
+
+/// Returns a table that compares the estimated with the actual scanned bytes for a selection of
+/// triple patterns on a POS-sorted file.
+async fn estimated_vs_actual_table(bloom_filters: bool) -> String {
     let base_store = setup_test_store().await;
 
     let config = ParquetTestConfig::new(
@@ -99,23 +149,33 @@ async fn test_estimated_bytes_match_actual_scanned_bytes() {
         .await
         .unwrap();
 
-    let registry = Arc::clone(
-        &base_store
-            .context()
-            .session_context()
-            .runtime_env()
-            .object_store_registry,
-    );
-    let storage = ParquetQuadStorage::try_load(
-        Url::parse(test_url).unwrap(),
-        config.config.encoding().into(),
-        Arc::as_ref(&registry),
-    )
-    .await
-    .unwrap();
+    let state = base_store.context().session_context().state();
+    let storage = ParquetQuadStorage::builder(Url::parse(test_url).unwrap())
+        .with_encoding(config.config.encoding().into())
+        .build(&state)
+        .await
+        .unwrap();
+
+    let mut session_config = SessionConfig::new()
+        .with_batch_size(8192)
+        .with_target_partitions(1);
+    session_config
+        .options_mut()
+        .execution
+        .parquet
+        .pushdown_filters = true;
+    session_config
+        .options_mut()
+        .execution
+        .parquet
+        .bloom_filter_on_read = bloom_filters;
+    session_config
+        .options_mut()
+        .extensions
+        .insert(RdfFusionOptions::default());
 
     let context = RdfFusionContextBuilder::new(Arc::new(storage))
-        .with_single_partition_session_config()
+        .with_session_config(Some(session_config))
         .with_runtime_env(Some(Arc::clone(
             &base_store.context().session_context().runtime_env(),
         )))
@@ -138,21 +198,7 @@ async fn test_estimated_bytes_match_actual_scanned_bytes() {
         ]));
     }
 
-    insta::assert_snapshot!(table.to_string(), @"
-    +-----------------------+-----------+-----------+---------+---------+
-    | Pattern               | Row Count | Estimated | Actual  | Ratio   |
-    +-----------------------+-----------+-----------+---------+---------+
-    | bound-subject         | 10        | 1969894   | 1907839 | 103.25% |
-    +-----------------------+-----------+-----------+---------+---------+
-    | bound-predicate       | 5930      | 812875    | 812875  | 100.00% |
-    +-----------------------+-----------+-----------+---------+---------+
-    | bound-object          | 47        | 171556    | 161637  | 106.14% |
-    +-----------------------+-----------+-----------+---------+---------+
-    | subject-and-predicate | 0         | 0         | 0       | -       |
-    +-----------------------+-----------+-----------+---------+---------+
-    | free                  | 374911    | 9663754   | 9663754 | 100.00% |
-    +-----------------------+-----------+-----------+---------+---------+
-    ");
+    table.to_string()
 }
 
 /// Returns the estimated number of bytes scanned, obtained from the statistics.

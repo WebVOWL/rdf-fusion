@@ -79,7 +79,8 @@ pub async fn main() -> anyhow::Result<()> {
                     let context = create_context_for_parquet_load(&args).await?;
                     let session_context = context.session_context().clone();
                     let context_view = context.create_view();
-                    let sort_order = context.options().storage.parquet.sort_order.clone();
+                    let sort_orders =
+                        context.options().storage.parquet.sort_orders.clone();
                     let encoding =
                         QuadStorageEncodingName::from_str(&args.storage.encoding)?;
 
@@ -88,7 +89,7 @@ pub async fn main() -> anyhow::Result<()> {
                             session_context,
                             context_view,
                             encoding,
-                            sort_order,
+                            sort_orders,
                         },
                         &inputs,
                         location_url,
@@ -144,7 +145,9 @@ pub async fn main() -> anyhow::Result<()> {
 
 /// Creates a [`Store`] instance from the given arguments.
 async fn create_store(args: &Args) -> anyhow::Result<Store> {
-    let session_config = create_cli_session_config()?;
+    let location = Url::parse(&resolve_location(&args.storage.location)?)
+        .context("Invalid object store URL")?;
+    let session_config = create_cli_session_config(&location)?;
     let rdf_fusion_options = session_config
         .rdf_fusion_options()
         .expect("RDF fusion options must be set")
@@ -153,8 +156,6 @@ async fn create_store(args: &Args) -> anyhow::Result<Store> {
     let runtime_env = build_runtime_env(args)?;
 
     let encoding = QuadStorageEncodingName::from_str(&args.storage.encoding)?;
-    let location = Url::parse(&resolve_location(&args.storage.location)?)
-        .context("Invalid object store URL")?;
 
     let storage: Arc<dyn QuadStorage> = match args.storage.storage_type {
         cli::QuadStorageType::DeltaQuads => {
@@ -172,15 +173,19 @@ async fn create_store(args: &Args) -> anyhow::Result<Store> {
                 bail!("ObjectId encoding is not supported for Parquet storage");
             }
 
+            // Use the same runtime environment as the query engine, such that the eagerly loaded
+            // Parquet footers are cached for querying.
+            let loading_state = SessionStateBuilder::new()
+                .with_runtime_env(Arc::clone(&runtime_env))
+                .with_config(session_config.clone())
+                .build();
             Arc::new(
-                ParquetQuadStorage::try_load_with_options(
-                    location,
-                    encoding,
-                    runtime_env.object_store_registry.as_ref(),
-                    rdf_fusion_options.storage.parquet.clone(),
-                )
-                .await
-                .context("Failed to create Parquet storage")?,
+                ParquetQuadStorage::builder(location)
+                    .with_encoding(encoding)
+                    .with_options(rdf_fusion_options.storage.parquet.clone())
+                    .build(&loading_state)
+                    .await
+                    .context("Failed to create Parquet storage")?,
             )
         }
     };
@@ -193,15 +198,39 @@ async fn create_store(args: &Args) -> anyhow::Result<Store> {
     Ok(Store::new(context))
 }
 
-fn create_cli_session_config() -> anyhow::Result<SessionConfig> {
+/// Creates the session config of the CLI for a store at `location`.
+fn create_cli_session_config(location: &Url) -> anyhow::Result<SessionConfig> {
     let mut config = session_config_from_env_for_rdf_fusion()?;
 
     // CLI-specific overrides
-    if env::var("RDF_FUSION_EXECUTION_SMALL_SCAN_BUFFERING_THRESHOLD").is_err() {
-        config = config.set_str(
-            "rdf_fusion.execution.small_scan_buffering_threshold",
-            "512K",
-        )
+    //
+    // A single partition avoids the repartitioning overhead, which dominates for the selective
+    // queries that are typical for SPARQL workloads.
+    if env::var("DATAFUSION_EXECUTION_TARGET_PARTITIONS").is_err() {
+        config = config.with_target_partitions(1);
+    }
+
+    //
+    // Executing small scans during planning overlaps their latency, which only pays off for
+    // remote stores. Larger thresholds also execute broad patterns (e.g., all labels) that dynamic
+    // filters would prune during execution.
+    if env::var("RDF_FUSION_EXECUTION_SMALL_SCAN_THRESHOLD").is_err()
+        && is_remote_location(location)
+    {
+        config = config.set_str("rdf_fusion.execution.small_scan_threshold", "256K")
+    }
+
+    // Switching quad tables plans an alternative scan at execution time. For local stores, this
+    // costs more than reading the planned quad table.
+    if env::var("RDF_FUSION_EXECUTION_QUAD_TABLE_SWITCHING").is_err()
+        && !is_remote_location(location)
+    {
+        config = config.set_bool("rdf_fusion.execution.quad_table_switching", false)
+    }
+
+    // Bloom filters of Parquet storages are only cached in the data cache.
+    if env::var("RDF_FUSION_STORAGE_PARQUET_DATA_CACHE_ENABLED").is_err() {
+        config = config.set_str("rdf_fusion.storage.parquet.data_cache_enabled", "true")
     }
 
     Ok(config)
@@ -283,6 +312,11 @@ async fn create_context_for_parquet_load(
     Ok(context)
 }
 
+/// Returns whether the store at `location` is accessed over the network (e.g., `s3a://`).
+fn is_remote_location(location: &Url) -> bool {
+    !matches!(location.scheme(), "file" | "memory")
+}
+
 /// Resolves a location string to a uniform absolute URL string.
 ///
 /// If the location is a URL (other than `file://`), it is returned as is.
@@ -298,10 +332,47 @@ fn resolve_location(location: &str) -> anyhow::Result<String> {
         } else {
             env::current_dir()?.join(path)
         };
-        Ok(Url::from_file_path(absolute_path)
+        let mut url = Url::from_file_path(absolute_path)
             .map_err(|_| anyhow::anyhow!("Failed to convert path to URL: {location}"))?
-            .to_string())
+            .to_string();
+        // A trailing `/` denotes a directory, which `Url::from_file_path` drops.
+        if location.ends_with('/') && !url.ends_with('/') {
+            url.push('/');
+        }
+        Ok(url)
     }
+}
+
+/// The fraction of the system memory that is used as the default memory limit.
+///
+/// The memory pool only tracks large allocations of operators (e.g., hash tables, sort buffers).
+/// The remaining memory is left for untracked allocations (e.g., caches, record batches in flight)
+/// and other processes.
+const DEFAULT_MEMORY_LIMIT_FRACTION: f64 = 0.7;
+
+/// Returns the default memory limit, a fraction of the total memory of the system.
+///
+/// If the process runs in a cgroup with a memory limit (e.g., a container), the limit of the
+/// cgroup is used instead of the system's memory. Returns [`None`] if the memory cannot be
+/// determined.
+fn default_memory_limit() -> Option<usize> {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+
+    let system_memory = system.total_memory();
+    let total_memory = system
+        .cgroup_limits()
+        .map(|limits| limits.total_memory)
+        .filter(|&memory| memory > 0)
+        .map_or(system_memory, |memory| memory.min(system_memory));
+    if total_memory == 0 {
+        warn!("Could not determine the system memory. Running without a memory limit.");
+        return None;
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let limit = (total_memory as f64 * DEFAULT_MEMORY_LIMIT_FRACTION) as usize;
+    Some(limit)
 }
 
 /// Builds the runtime environment from the given arguments.
@@ -311,11 +382,14 @@ fn build_runtime_env(args: &Args) -> anyhow::Result<Arc<RuntimeEnv>> {
         .with_disk_manager_builder(DiskManagerBuilder::default())
         .with_cache_manager(cache_config);
 
-    if let Ok(limit_str) = env::var("DATAFUSION_RUNTIME_MEMORY_LIMIT") {
-        let memory_limit = SessionContext::parse_capacity_limit(
+    let memory_limit = match env::var("DATAFUSION_RUNTIME_MEMORY_LIMIT") {
+        Ok(limit_str) => Some(SessionContext::parse_capacity_limit(
             "DATAFUSION_RUNTIME_MEMORY_LIMIT",
             &limit_str,
-        )?;
+        )?),
+        Err(_) => default_memory_limit(),
+    };
+    if let Some(memory_limit) = memory_limit {
         builder = builder.with_memory_pool(Arc::new(TrackConsumersPool::new(
             FairSpillPool::new(memory_limit),
             NonZeroUsize::new(5).unwrap(),
@@ -351,6 +425,9 @@ fn build_runtime_env(args: &Args) -> anyhow::Result<Arc<RuntimeEnv>> {
             "s3a" => {
                 register_s3_store(&registry, &url)?;
             }
+            "memory" => {
+                registry.register_store(&url, Arc::new(InMemory::new()));
+            }
             _ => {
                 warn!(
                     "Unknown location type: {}. Check usage information for supported storage locations",
@@ -358,15 +435,6 @@ fn build_runtime_env(args: &Args) -> anyhow::Result<Arc<RuntimeEnv>> {
                 )
             }
         }
-    }
-
-    // If no locations are provided, register memory store.
-    // Note: This matches the old behavior but might be redundant if datafusion already does it.
-    if locations.is_empty() {
-        registry.register_store(
-            &Url::parse("memory:///").unwrap(),
-            Arc::new(InMemory::new()),
-        );
     }
 
     builder = builder.with_object_store_registry(registry);
@@ -416,4 +484,38 @@ fn register_s3_store(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_location_keeps_trailing_slash_of_directories() {
+        assert!(
+            resolve_location("/tmp/dataset/")
+                .unwrap()
+                .ends_with("/tmp/dataset/")
+        );
+        assert!(
+            resolve_location("/tmp/dataset.parquet")
+                .unwrap()
+                .ends_with("/tmp/dataset.parquet")
+        );
+        assert_eq!(
+            resolve_location("s3a://bucket/dataset/").unwrap(),
+            "s3a://bucket/dataset/"
+        );
+    }
+
+    #[test]
+    fn only_object_stores_accessed_over_the_network_are_remote() {
+        let is_remote = |location: &str| {
+            is_remote_location(&Url::parse(&resolve_location(location).unwrap()).unwrap())
+        };
+        assert!(!is_remote("/tmp/dataset/"));
+        assert!(!is_remote("file:///tmp/dataset/"));
+        assert!(!is_remote("memory:///"));
+        assert!(is_remote("s3a://bucket.endpoint/dataset/"));
+    }
 }

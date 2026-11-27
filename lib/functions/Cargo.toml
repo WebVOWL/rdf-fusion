@@ -1,11 +1,11 @@
 [package]
     authors.workspace=true
-    description="""
-RDF Fusion Functions
-"""
+    description="SPARQL function implementations for RDF Fusion"
     edition.workspace=true
+    homepage.workspace=true
     license.workspace=true
     name="rdf-fusion-functions"
+    repository.workspace=true
     rust-version.workspace=true
     version.workspace=true
 

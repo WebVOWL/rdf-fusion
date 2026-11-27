@@ -1,16 +1,25 @@
+use datafusion::execution::runtime_env::RuntimeEnvBuilder;
+use deltalake::logstore::{IORuntime, StorageConfig, logstore_with};
+use futures::StreamExt;
+use object_store::ObjectStore;
+use object_store::memory::InMemory;
 use rdf_fusion::common::{GraphNameRef, NamedNode, Quad, RdfFormat};
+use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::execution::sparql::{QueryExplanation, QueryOptions};
 use rdf_fusion::store::Store;
 use rdf_fusion_encoding::QuadStorageEncodingName;
 use rdf_fusion_execution::RdfFusionContextBuilder;
-use rdf_fusion_storage::delta::DeltaQuadsStorage;
 use rdf_fusion_storage::quad_tables::QuadTableName;
 use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
+use rdf_fusion_storage_deltalake::DeltaQuadsStorageBuilder;
 use std::sync::Arc;
 use tokio::fs::File;
+use tokio::runtime::Handle;
+use url::Url;
 
 mod bgp;
 mod exists;
+mod memory;
 
 /// Encapsulates all setup and data manipulation via the public `Store` API.
 pub struct StoreTestContext {
@@ -20,14 +29,31 @@ pub struct StoreTestContext {
 impl StoreTestContext {
     /// Bootstraps a fresh, empty in-memory Store.
     pub async fn new() -> Self {
-        let storage = DeltaQuadsStorage::new_in_memory(
-            QuadStorageEncodingName::ObjectId,
-            vec![QuadTableName::GPOS],
+        // The storage and the query engine must share the object store, as planning reads the
+        // Parquet metadata of the storage's files.
+        let memory_store = Arc::new(InMemory::new()) as Arc<dyn ObjectStore>;
+        let runtime_env = RuntimeEnvBuilder::default().build_arc().unwrap();
+        runtime_env.register_object_store(
+            &Url::parse("memory:///").unwrap(),
+            Arc::clone(&memory_store),
+        );
+        let log_store = logstore_with(
+            memory_store,
+            &Url::parse("memory:///").unwrap(),
+            StorageConfig::default().with_io_runtime(IORuntime::RT(Handle::current())),
         )
-        .await;
+        .unwrap();
+
+        let storage = DeltaQuadsStorageBuilder::new()
+            .with_log_store(log_store)
+            .with_encoding(QuadStorageEncodingName::ObjectId)
+            .with_quad_tables(vec![QuadTableName::GPOS])
+            .build()
+            .await
+            .unwrap();
 
         let ctx = RdfFusionContextBuilder::new(Arc::new(storage))
-            .with_register_in_memory_store(true)
+            .with_runtime_env(Some(runtime_env))
             .with_single_partition_session_config()
             .build()
             .unwrap();
@@ -37,7 +63,23 @@ impl StoreTestContext {
         }
     }
 
-    /// Inserts a slice of quads into the store.
+    /// Bootstraps a fresh, empty Store with the simple in-memory storage.
+    pub fn new_in_memory() -> Self {
+        Self {
+            store: Store::new_in_memory(),
+        }
+    }
+
+    /// Inserts a slice of quads into the store in a single transaction.
+    pub async fn extend(&self, quads: &[Quad]) -> &Self {
+        self.store
+            .extend(quads.iter().map(Quad::as_ref))
+            .await
+            .unwrap();
+        self
+    }
+
+    /// Inserts a slice of quads into the store, one transaction per quad.
     pub async fn insert(&self, quads: &[Quad]) -> &Self {
         for quad in quads {
             self.store.insert(quad.as_ref()).await.unwrap();
@@ -95,6 +137,20 @@ impl StoreTestContext {
         explanation
     }
 
+    /// Returns the number of solutions of the SELECT `query`.
+    pub async fn count_solutions(&self, query: &str) -> usize {
+        let QueryResults::Solutions(solutions) = self.store.query(query).await.unwrap()
+        else {
+            panic!("Expected solutions for {query}");
+        };
+        solutions
+            .into_record_batch_stream()
+            .unwrap()
+            .map(|batch| batch.unwrap().num_rows())
+            .fold(0, |acc, rows| async move { acc + rows })
+            .await
+    }
+
     // ------------------------------------------------------------------------
     // Pre-configured Scenarios
     // ------------------------------------------------------------------------
@@ -135,7 +191,8 @@ macro_rules! assert_plan_snapshot {
     ($plan:expr, @$snapshot:literal) => {
         insta::with_settings!({filters => vec![
             (r"part-[0-9a-f-]+\.snappy\.parquet", "<file>"),
-            (r"part-[0-9a-f-]+\.parquet", "<file>.parquet"),
+            // Delta Lake includes the compression codec in the name (e.g., `.zstd.parquet`).
+            (r"part-[0-9a-f-]+(\.[a-z0-9]+)?\.parquet", "<file>.parquet"),
         ]}, {
             insta::assert_snapshot!($plan, @$snapshot);
         });

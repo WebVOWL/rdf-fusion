@@ -1,11 +1,11 @@
 [package]
     authors.workspace=true
-    description="""
-RDF Fusion Term Encodings
-"""
+    description="Arrow encodings of RDF terms for RDF Fusion"
     edition.workspace=true
+    homepage.workspace=true
     license.workspace=true
     name="rdf-fusion-encoding"
+    repository.workspace=true
     rust-version.workspace=true
     version.workspace=true
 

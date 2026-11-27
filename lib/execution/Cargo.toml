@@ -3,11 +3,11 @@ name = "rdf-fusion-execution"
 version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = """
-RDF Fusion Execution Engine
-"""
+description = "Query execution engine of RDF Fusion"
 
 [dependencies]
 async-trait.workspace = true
@@ -32,9 +32,11 @@ url.workspace = true
 [dev-dependencies]
 insta.workspace = true
 rdf-fusion-sparql-parser.workspace = true
+rdf-fusion-storage-parquet.workspace = true
 
-[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dev-dependencies]
 deltalake.workspace = true
+rdf-fusion-storage-deltalake.workspace = true
 
 [lints]
 workspace = true
