@@ -23,13 +23,10 @@ mod encoding;
 mod scalar;
 mod util;
 
-pub mod prelude {
-    //! Exports all the core types of the crate.
-    pub use crate::aggregate::{
-        geo_bounding_box_udaf, geo_bounding_circle_udaf, geo_centroid_udaf,
-        geo_concave_hull_udaf, geo_convex_hull_udaf, geo_union_udaf,
-    };
-    pub use crate::constants::crs::*;
-    pub use crate::scalar::prelude::*;
-    pub use crate::util::projections::{from_wm, to_wm};
-}
+pub use crate::aggregate::{
+    geo_bounding_box_udaf, geo_bounding_circle_udaf, geo_centroid_udaf,
+    geo_concave_hull_udaf, geo_convex_hull_udaf, geo_union_udaf,
+};
+pub use crate::constants::crs::*;
+pub use crate::scalar::*;
+pub use crate::util::projections::{from_wm, to_wm};
