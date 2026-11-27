@@ -7,15 +7,15 @@ use uom::si::length;
 /*
 UoM-conversions are required as follows,
 assuming meters/square meters are the default units:
-|---------------|---------------|---------------|
-|   Function:   |   Quantity:   |   In/Out:     |
-|---------------|---------------|---------------|
+|------------------|---------------|---------------|
+|     Function     |   Quantity    |    In/Out     |
+|------------------|---------------|---------------|
 |   geof:area      |   area        |   output      |
 |   geof:buffer    |   distance    |   input       |
 |   geof:distance  |   distance    |   output      |
 |   geof:length    |   distance    |   output      |
 |   geof:perimeter |   distance    |   output      |
-|---------------|---------------|---------------|
+|------------------|---------------|---------------|
 Note:
 Some CRSs may express distances as angles,
 e.g. the angle formed by two points on the surface of the Earth and the center.
