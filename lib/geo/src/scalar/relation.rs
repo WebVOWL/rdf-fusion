@@ -91,15 +91,15 @@ pub trait GeoRelationOp:
     ) -> DFResult<bool> {
         let matrix = lhs.relate(rhs);
         for spec in self.get_specs() {
-            if matrix.matches(spec).map_err(|e| {
-                exec_err!("'{spec}' is not a valid DE-9IM spec string: {e}")
-            })? {
+            if matrix.matches(spec).map_or_else(
+                |e| exec_err!("'{spec}' is not a valid DE-9IM spec string: {e}"),
+                Ok,
+            )? {
                 return Ok(true);
             }
         }
         Ok(false)
     }
-
     /// Returns one or more [DE-9IM](https://en.wikipedia.org/wiki/DE-9IM) spec strings
     /// where at least one must be satisfied by the intersection matrix of two geometries
     /// for the relation to be fulfilled.
@@ -154,7 +154,7 @@ impl<T: GeoRelationOp> GeoSparqlRelationUDF<T> {
         &self,
         lhs: &GeometryFamilyArray,
         rhs: &GeometryFamilyArray,
-    ) -> DFResult<BooleanArray> {
+    ) -> AResult<BooleanArray> {
         let (lhs, rhs) = (lhs.geometries(), rhs.geometries());
         (0..lhs.len())
             .map(|i| {

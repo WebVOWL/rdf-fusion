@@ -13,7 +13,7 @@ use geoarrow::array::{
 use geoarrow::datatypes::{CoordType, GeometryType};
 use rdf_fusion_common::{AResult, DFResult, Iri, NamedNode};
 use rdf_fusion_encoding::plain_term::{PlainTermArray, PlainTermType};
-use rdf_fusion_encoding::typed_family::families::{FamilyArray, TypeClaim, TypedFamily};
+use rdf_fusion_encoding::typed_family::{FamilyArray, TypeClaim, TypedFamily};
 use rdf_fusion_encoding::typed_family::{
     FamilyComparator, TypedFamilyId, make_null_aware_comparator,
 };

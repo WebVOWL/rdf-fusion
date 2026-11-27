@@ -8,8 +8,7 @@ use geo_traits::{CoordTrait, GeometryTrait, GeometryType as Kind, PointTrait};
 use geoarrow::array::{GeoArrowArray, GeoArrowArrayAccessor};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, GeometryFamily, GeometryFamilyArray,
-    NumericFamily, NumericFamilyArray, TypedFamily,
+    DowncastTypedFamilyArray, FamilyArray, NumericFamily, NumericFamilyArray, TypedFamily,
 };
 use rdf_fusion_encoding::{
     DowncastEncodingArgs, EncodingArray, EncodingName, RdfFusionEncodings, TermEncoding,
@@ -20,6 +19,10 @@ use rdf_fusion_functions::scalar::{
     ScalarSparqlFunctionArgs, SparqlUDFTypeSignatureBuilder,
 };
 use std::fmt::{Debug, Formatter};
+
+use crate::{GeometryFamily, GeometryFamilyArray};
+
+// TODO: Rework API in this file to make it similar to the rest of the crate.
 
 pub const GEOF_GET_X: &str = "http://www.opengis.net/def/function/geosparql/getX";
 

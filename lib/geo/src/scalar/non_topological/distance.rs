@@ -4,7 +4,8 @@ use geoarrow::array::GeoArrowArrayAccessor;
 use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, TypedFamilyArray, TypedFamilyEncodingRef,
+    DowncastTypedFamilyArray, FamilyArray, TypedFamily, TypedFamilyArray,
+    TypedFamilyEncodingRef,
 };
 use rdf_fusion_encoding::typed_family::{IriFamilyArray, NumericFamilyArray};
 use std::fmt::{Debug, Display, Formatter};
