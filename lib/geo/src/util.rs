@@ -1,12 +1,15 @@
 use datafusion::{arrow::array::StringArray, scalar::ScalarValue};
 use geoarrow::array::GeometryArray;
 use rdf_fusion_common::DFResult;
-use rdf_fusion_encoding::typed_family::TypedFamilyEncodingRef;
+use rdf_fusion_encoding::{
+    EncodingScalar,
+    typed_family::{FamilyArray, TypedFamilyEncodingRef},
+};
 
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 
-pub(crate) mod functions;
-pub(crate) mod projections;
+pub mod functions;
+pub mod projections;
 pub(crate) mod uom;
 pub(crate) mod welzl;
 
