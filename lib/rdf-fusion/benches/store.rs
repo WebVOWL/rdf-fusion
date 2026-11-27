@@ -7,7 +7,7 @@ use rand::prelude::{SliceRandom, SmallRng};
 use rdf_fusion::common::{NamedOrBlankNode, Term};
 use rdf_fusion::encoding::QuadStorageEncodingName;
 use rdf_fusion::storage::delta::DeltaQuadsStorage;
-use rdf_fusion::store::Store;
+use rdf_fusion::store::{Store, StoreBuilder};
 use rdf_fusion_common::{GraphName, NamedNode, Quad};
 use rdf_fusion_execution::results::QueryResults;
 use std::sync::Arc;
@@ -191,5 +191,8 @@ async fn assert_number_of_results(result: QueryResults, n: usize) {
 async fn new_delta_store() -> Store {
     let storage =
         DeltaQuadsStorage::new_in_memory(QuadStorageEncodingName::ObjectId, vec![]).await;
-    Store::with_storage(Arc::new(storage))
+    StoreBuilder::new()
+        .with_storage(Arc::new(storage))
+        .build()
+        .expect("building delta storage should succeed")
 }

@@ -5,12 +5,12 @@
 //! Usage example:
 //! ```
 //! use rdf_fusion::common::*;
-//! use rdf_fusion::store::Store;
+//! use rdf_fusion::store::StoreBuilder;
 //! use rdf_fusion::execution::results::QueryResults;
 //! use futures::StreamExt;
 //!
 //! # tokio_test::block_on(async {
-//! let store = Store::new_in_memory();
+//! let store = StoreBuilder::new().in_memory().build()?;
 //!
 //! // insertion
 //! let ex = NamedNode::new("http://example.com")?;
@@ -30,8 +30,10 @@
 //! # }).unwrap();
 //! ```
 
+mod builder;
 mod dump;
 
+pub use builder::StoreBuilder;
 pub use dump::{DumpEncoding, RdfDumpOptions, TripleFallbackStrategy};
 
 use crate::error::{LoaderError, SerializerError};
@@ -65,7 +67,7 @@ use rdf_fusion_execution::results::{QuadStream, QueryResults, QuerySolutionStrea
 use rdf_fusion_execution::sparql::QueryEvaluationError;
 use rdf_fusion_execution::sparql::{QueryExplanation, QueryOptions, UpdateOptions};
 use rdf_fusion_extensions::storage::{
-    QuadStorage, QuadStorageGraphTarget, graph_target_to_plain_term_dataframe,
+    QuadStorageGraphTarget, graph_target_to_plain_term_dataframe,
 };
 use rdf_fusion_sparql_parser::{parse_query, parse_update};
 use rdf_fusion_storage::rdf_files::{ParseRdfFileNode, RdfFileScanOptions};
@@ -89,12 +91,12 @@ static QUAD_VARIABLES: LazyLock<Arc<[Variable]>> = LazyLock::new(|| {
 /// ```
 /// use rdf_fusion::common::*;
 /// use rdf_fusion::execution::results::QueryResults;
-/// use rdf_fusion::store::Store;
+/// use rdf_fusion::store::StoreBuilder;
 /// use futures::StreamExt;
 ///
 /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
 /// # runtime.block_on(async {
-/// let store = Store::new_in_memory();
+/// let store = StoreBuilder::new().in_memory().build()?;
 ///
 /// // insertion
 /// let ex = NamedNode::new("http://example.com")?;
@@ -125,32 +127,6 @@ impl Store {
         Self { context }
     }
 
-    /// Creates a [`Store`] with the given `storage` and the default configuration.
-    ///
-    /// For more control over the query engine, use [`Self::new`] and
-    /// [`RdfFusionContextBuilder`](rdf_fusion_execution::RdfFusionContextBuilder).
-    pub fn with_storage(storage: Arc<dyn QuadStorage>) -> Store {
-        let context = rdf_fusion_execution::RdfFusionContextBuilder::new(storage)
-            .with_single_partition_session_config()
-            .build()
-            .expect("The default configuration is valid");
-        Self::new(context)
-    }
-
-    /// Creates a [`Store`] with a simple in-memory storage for small datasets (e.g., in tests).
-    ///
-    /// The storage keeps all quads in an indexed in-memory dataset. It is not designed for large
-    /// datasets. See [`MemoryQuadStorage`](rdf_fusion_storage::memory::MemoryQuadStorage) for
-    /// details.
-    ///
-    /// For larger datasets, use [`Self::with_storage`] with a scalable storage (e.g., the Delta
-    /// Lake storage).
-    pub fn new_in_memory() -> Store {
-        Self::with_storage(Arc::new(
-            rdf_fusion_storage::memory::MemoryQuadStorage::new(),
-        ))
-    }
-
     /// Returns a reference to the underlying [RdfFusionContext].
     pub fn context(&self) -> &RdfFusionContext {
         &self.context
@@ -162,12 +138,12 @@ impl Store {
     /// ```
     /// use rdf_fusion::common::*;
     /// use rdf_fusion::execution::results::QueryResults;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     /// use futures::StreamExt;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     ///
     /// // insertions
     /// let ex = NamedNodeRef::new("http://example.com")?;
@@ -194,12 +170,12 @@ impl Store {
     /// use rdf_fusion::common::*;
     /// use rdf_fusion::execution::results::QueryResults;
     /// use rdf_fusion::execution::sparql::QueryOptions;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     /// use futures::StreamExt;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// if let QueryResults::Solutions(mut solutions) = store.query_opt(
     ///     "SELECT (STR(1) AS ?nt) WHERE {}",
     ///     QueryOptions::default(),
@@ -227,14 +203,14 @@ impl Store {
     ///
     /// Usage example serialising the explanation with statistics in JSON:
     /// ```
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     /// use rdf_fusion::execution::sparql::QueryOptions;
     /// use rdf_fusion::execution::results::QueryResults;
     /// use futures::StreamExt;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// if let (QueryResults::Solutions(mut solutions), _explanation) = store.explain_query_opt(
     ///     "SELECT ?s WHERE { VALUES ?s { 1 2 3 } }",
     ///     QueryOptions::default(),
@@ -265,11 +241,11 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::*;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     ///
     /// // insertion
     /// let ex = NamedNode::new("http://example.com")?;
@@ -313,11 +289,11 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::*;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     ///
     /// // insertion
     /// let ex = NamedNode::new("http://example.com")?;
@@ -339,14 +315,14 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::*;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
     /// let ex = NamedNodeRef::new("http://example.com")?;
     /// let quad = QuadRef::new(ex, ex, ex, ex);
     ///
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// assert!(!store.contains(quad).await?);
     ///
     /// store.insert(quad).await?;
@@ -372,12 +348,12 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::*;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
     /// let ex = NamedNodeRef::new("http://example.com")?;
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store.insert(QuadRef::new(ex, ex, ex, ex)).await?;
     /// store.insert(QuadRef::new(ex, ex, ex, GraphNameRef::DefaultGraph)).await?;
     /// assert_eq!(2, store.len().await?);
@@ -393,11 +369,11 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::*;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// assert!(store.is_empty().await?);
     ///
     /// let ex = NamedNodeRef::new("http://example.com")?;
@@ -414,12 +390,12 @@ impl Store {
     ///
     /// Usage example:
     /// ```
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     /// use rdf_fusion::common::*;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store
     ///    .update("INSERT DATA { <http://example.com> <http://example.com> <http://example.com> }").await?;
     ///
@@ -436,12 +412,12 @@ impl Store {
     /// Executes a [SPARQL 1.1 update](https://www.w3.org/TR/sparql11-update/) with some options.
     ///
     /// ```
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     /// use rdf_fusion_execution::sparql::UpdateOptions;
     ///
     /// let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store.update_opt(
     ///   "INSERT { ?s <http://example.com/name2> ?n } WHERE { ?s <http://example.com/name1> ?n }",
     ///   UpdateOptions::default()
@@ -466,13 +442,13 @@ impl Store {
     ///
     /// Usage example:
     /// ```
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     /// use rdf_fusion::common::*;
     /// use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     ///
     /// // insert a dataset file (former load_dataset method)
     /// let file = b"<http://example.com> <http://example.com> <http://example.com> <http://example.com/g> .";
@@ -533,14 +509,14 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::*;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
     /// let ex = NamedNodeRef::new("http://example.com")?;
     /// let quad = QuadRef::new(ex, ex, ex, GraphNameRef::DefaultGraph);
     ///
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store.insert(quad).await?;
     /// store.insert(quad).await?; // Inserting a quad twice handles deduplication.
     ///
@@ -597,14 +573,14 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::*;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
     /// let ex = NamedNodeRef::new("http://example.com")?;
     /// let quad = QuadRef::new(ex, ex, ex, GraphNameRef::DefaultGraph);
     ///
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store.insert(quad).await?;
     /// store.remove(quad).await?;
     /// store.remove(quad).await?; // Removing a quad that does not exist does nothing.
@@ -642,14 +618,14 @@ impl Store {
     ///
     /// ```
     /// use rdf_fusion::common::*;
-    /// use rdf_fusion::store::{RdfDumpOptions, Store};
+    /// use rdf_fusion::store::{RdfDumpOptions, StoreBuilder};
     /// use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
     ///
     /// let file = "<http://example.com> <http://example.com> <http://example.com> .\n".as_bytes();
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store.load_from_reader(file.as_ref(), RdfFileScanOptions::with_format(RdfFormat::NTriples)).await?;
     ///
     /// store.dump("memory:///my-target.ttl".to_owned(), RdfFormat::Turtle, RdfDumpOptions::default()).await?;
@@ -670,12 +646,12 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::*;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
     /// let ex = NamedNode::new("http://example.com")?;
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store.insert(QuadRef::new(&ex, &ex, &ex, &ex)).await?;
     /// store.insert(QuadRef::new(&ex, &ex, &ex, GraphNameRef::DefaultGraph)).await?;
     /// assert_eq!(
@@ -750,12 +726,12 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::{NamedNode, QuadRef};
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
     /// let ex = NamedNode::new("http://example.com")?;
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store.insert(QuadRef::new(&ex, &ex, &ex, &ex)).await?;
     /// assert!(store.contains_named_graph(&ex).await?);
     /// # Result::<_, Box<dyn std::error::Error>>::Ok(())
@@ -803,12 +779,12 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::NamedNodeRef;
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
     /// let ex = NamedNodeRef::new("http://example.com")?;
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store.insert_named_graph(ex).await?;
     ///
     /// assert_eq!(
@@ -858,14 +834,14 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::{NamedNode, QuadRef};
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     /// use rdf_fusion_extensions::storage::QuadStorageGraphTarget;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
     /// let ex = NamedNode::new("http://example.com")?;
     /// let quad = QuadRef::new(ex.as_ref(), ex.as_ref(), ex.as_ref(), ex.as_ref());
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store.insert(quad).await?;
     /// assert_eq!(1, store.len().await?);
     ///
@@ -906,14 +882,14 @@ impl Store {
     /// Usage example:
     /// ```
     /// use rdf_fusion::common::{NamedNode, QuadRef};
-    /// use rdf_fusion::store::Store;
+    /// use rdf_fusion::store::StoreBuilder;
     /// use rdf_fusion_extensions::storage::QuadStorageGraphTarget;
     ///
     /// # let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
     /// # runtime.block_on(async {
     /// let ex = NamedNode::new("http://example.com")?;
     /// let quad = QuadRef::new(ex.as_ref(), ex.as_ref(), ex.as_ref(), ex.as_ref());
-    /// let store = Store::new_in_memory();
+    /// let store = StoreBuilder::new().in_memory().build()?;
     /// store.insert(quad).await?;
     /// assert_eq!(1, store.len().await?);
     ///
@@ -970,6 +946,8 @@ impl Store {
 #[cfg(test)]
 #[allow(clippy::panic_in_result_fn)]
 mod tests {
+    use crate::store::builder::StoreBuilder;
+
     use super::*;
     use rdf_fusion_common::{
         BlankNode, DateTime, GraphName, Literal, NamedNode, NamedOrBlankNode, Term,
@@ -985,7 +963,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_stream_default_graph_quads() -> Result<(), QueryEvaluationError> {
-        let store = Store::new_in_memory();
+        let store = StoreBuilder::new().in_memory().build()?;
         let ex = NamedNodeRef::new("http://example.com")
             .map_err(|e| QueryEvaluationError::InternalError(e.to_string()))?;
         let quad = QuadRef::new(ex, ex, ex, GraphNameRef::DefaultGraph);
@@ -1000,7 +978,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_stream_named_graph_quads() -> Result<(), QueryEvaluationError> {
-        let store = Store::new_in_memory();
+        let store = StoreBuilder::new().in_memory().build()?;
         let ex = NamedNodeRef::new("http://example.com")
             .map_err(|e| QueryEvaluationError::InternalError(e.to_string()))?;
         let graph = GraphName::BlankNode(BlankNode::default());
@@ -1016,7 +994,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_query_respects_now() -> Result<(), QueryEvaluationError> {
-        let store = Store::new_in_memory();
+        let store = StoreBuilder::new().in_memory().build()?;
         let now = DateTime::from_unix_millis(0).expect("valid datetime");
         let options = QueryOptions {
             now: Some(now),
@@ -1089,7 +1067,7 @@ mod tests {
             ),
         ];
 
-        let store = Store::new_in_memory();
+        let store = StoreBuilder::new().in_memory().build()?;
         for t in &default_quads {
             assert!(store.insert(t).await?.unwrap_or(true));
         }

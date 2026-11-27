@@ -16,29 +16,32 @@ use rdf_fusion::extensions::functions::FunctionName;
 use rdf_fusion::functions::scalar::args::ScalarSparqlFunctionArgs;
 use rdf_fusion::functions::scalar::signature::SparqlUDFTypeSignatureBuilder;
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
-use rdf_fusion::store::Store;
+use rdf_fusion::store::StoreBuilder;
 use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 
 /// This example shows how to register a custom SPARQL function that can be used by RDF Fusion.
 #[tokio::main]
 pub async fn main() -> anyhow::Result<()> {
+    // Declare our custom function.
+    let contains_spider_udf = |encodings| {
+        let udf = ScalarUDF::new_from_impl(ContainsSpiderUDF::new(encodings));
+        Arc::new(udf)
+    };
+
+    // Build a store with our new function.
+    let store = StoreBuilder::new()
+        .in_memory()
+        .with_scalar_functions(vec![Box::new(contains_spider_udf)])
+        .build()?;
+
     // Load data from a file.
-    let store = Store::new_in_memory();
     let file = tokio::fs::File::open("./examples/data/spiderman.ttl")
         .await
         .context("Could not find spiderman.ttl")?;
     store
         .load_from_reader(file, RdfFileScanOptions::with_format(RdfFormat::Turtle))
         .await?;
-
-    // Register our custom function.
-    let context = store.context();
-    context
-        .functions()
-        .register_udf(Arc::new(ScalarUDF::new_from_impl(ContainsSpiderUDF::new(
-            context.encodings().clone(),
-        ))))?;
 
     // Run the SPARQL query.
     let query = "
@@ -53,7 +56,7 @@ pub async fn main() -> anyhow::Result<()> {
     ";
     let result = store.query(query).await?;
 
-    // Serialize the result
+    // Serialize the result.
     let mut result_buffer = Vec::new();
     result
         .write(&mut result_buffer, QueryResultsFormat::Csv)
@@ -61,8 +64,7 @@ pub async fn main() -> anyhow::Result<()> {
     let result = String::from_utf8(result_buffer)?;
 
     // Print the results.
-    println!("Enemies of Spiderman:");
-    print!("{result}");
+    println!("{result}");
 
     Ok(())
 }
@@ -175,18 +177,20 @@ mod tests {
     use insta::assert_snapshot;
     use rdf_fusion::common::RdfFormat;
     use rdf_fusion::execution::results::QueryResultsFormat;
-    use rdf_fusion::store::Store;
+    use rdf_fusion::store::StoreBuilder;
     use tokio::fs::File;
 
     #[tokio::test]
     async fn test_contains_spiderman() -> anyhow::Result<()> {
-        let store = Store::new_in_memory();
-        let context = store.context();
+        let contains_spider_udf = |encodings| {
+            let udf = ScalarUDF::new_from_impl(ContainsSpiderUDF::new(encodings));
+            Arc::new(udf)
+        };
 
-        let udf = ContainsSpiderUDF::new(context.encodings().clone());
-        context
-            .functions()
-            .register_udf(Arc::new(ScalarUDF::new_from_impl(udf)))?;
+        let store = StoreBuilder::new()
+            .in_memory()
+            .with_scalar_functions(vec![Box::new(contains_spider_udf)])
+            .build()?;
 
         let file_path = "./data/spiderman.ttl";
         let file = File::open(file_path)

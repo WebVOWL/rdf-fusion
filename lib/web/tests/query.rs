@@ -5,9 +5,8 @@
 //! status-only checks.
 
 use axum_test::{TestResponse, TestServer};
-use rdf_fusion::common::RdfFormat;
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
-use rdf_fusion::store::Store;
+use rdf_fusion::{common::RdfFormat, store::StoreBuilder};
 use rdf_fusion_web::{AppState, create_router};
 use std::sync::Arc;
 
@@ -18,7 +17,10 @@ const SELECT_NAMES: &str = "SELECT ?name WHERE { \
 } ORDER BY ?name";
 
 async fn spiderman_server() -> TestServer {
-    let store = Store::new_in_memory();
+    let store = StoreBuilder::new()
+        .in_memory()
+        .build()
+        .expect("building store should succeed");
     let file = tokio::fs::File::open("../../examples/data/spiderman.ttl")
         .await
         .expect("spiderman.ttl should exist");

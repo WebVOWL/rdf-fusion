@@ -1,12 +1,12 @@
 use futures::StreamExt;
 use rdf_fusion::common::{GraphName, NamedNode, Quad};
-use rdf_fusion::store::Store;
+use rdf_fusion::store::StoreBuilder;
 
 /// This example shows how to use RDF Fusion as an RDF Store. While this example only shows the
 /// basic usage, the documentation of [Store] contains additional methods with examples.
 #[tokio::main]
 pub async fn main() -> anyhow::Result<()> {
-    let store = Store::new_in_memory();
+    let store = StoreBuilder::new().in_memory().build()?;
 
     // Insert quad
     let quad = Quad::new(

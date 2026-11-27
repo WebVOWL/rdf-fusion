@@ -3,7 +3,7 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use rdf_fusion::common::{GraphName, NamedNode, NamedOrBlankNode, Quad, Term};
 use rdf_fusion::encoding::QuadStorageEncodingName;
 use rdf_fusion::storage::delta::DeltaQuadsStorage;
-use rdf_fusion::store::Store;
+use rdf_fusion::store::{Store, StoreBuilder};
 use rdf_fusion_web::{AppState, create_router};
 use std::sync::Arc;
 use tokio::runtime::Builder;
@@ -60,5 +60,8 @@ criterion_main!(encode_results);
 async fn new_delta_store() -> Store {
     let storage =
         DeltaQuadsStorage::new_in_memory(QuadStorageEncodingName::ObjectId, vec![]).await;
-    Store::with_storage(Arc::new(storage))
+    StoreBuilder::new()
+        .with_storage(Arc::new(storage))
+        .build()
+        .expect("building store should succeed")
 }

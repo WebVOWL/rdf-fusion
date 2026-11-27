@@ -3,20 +3,23 @@ use datafusion::execution::runtime_env::{RuntimeEnv, RuntimeEnvBuilder};
 use datafusion::prelude::SessionConfig;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_common::config::RdfFusionOptions;
-use rdf_fusion_encoding::typed_family::TypedFamilyEncoding;
+use rdf_fusion_encoding::typed_family::{
+    TypedFamilyEncoding, TypedFamilyEncodingRef, TypedFamilyRef,
+};
 use rdf_fusion_extensions::storage::QuadStorage;
+use rdf_fusion_extensions::{FnAggregateUDF, FnScalarUDF};
 use std::sync::Arc;
 use url::Url;
 
 /// A builder for creating a new [`RdfFusionContext`] instance.
-///
-/// This builder is not in the `rdf-fusion-execution` crate because it should also have access to,
-/// for example, the storage implementation such that we can create a sensible default.
 pub struct RdfFusionContextBuilder {
     quad_storage: Arc<dyn QuadStorage>,
     session_config: Option<SessionConfig>,
     query_runtime: Option<Arc<RuntimeEnv>>,
     register_in_memory_store: bool,
+    typed_family_encoding: Option<TypedFamilyEncodingRef>,
+    scalar_functions: Vec<FnScalarUDF>,
+    aggregate_functions: Vec<FnAggregateUDF>,
 }
 
 impl RdfFusionContextBuilder {
@@ -27,6 +30,9 @@ impl RdfFusionContextBuilder {
             session_config: None,
             query_runtime: None,
             register_in_memory_store: true,
+            typed_family_encoding: None,
+            scalar_functions: Vec::new(),
+            aggregate_functions: Vec::new(),
         }
     }
 
@@ -37,6 +43,9 @@ impl RdfFusionContextBuilder {
             session_config: Some(session_config_from_env_for_rdf_fusion()?),
             query_runtime: None,
             register_in_memory_store: true,
+            typed_family_encoding: None,
+            scalar_functions: Vec::new(),
+            aggregate_functions: Vec::new(),
         })
     }
 
@@ -73,9 +82,39 @@ impl RdfFusionContextBuilder {
         self
     }
 
-    /// Consumes the builder to create the Store
+    /// Sets the [`TypedFamilyEncoding`] used for this RDF Fusion instance.
+    ///
+    /// This controls the types of [`TypedFamily`](rdf_fusion_encoding::typed_family::TypedFamily) RDF Fusion is
+    /// able to process, e.g. [`DateTime`](rdf_fusion_encoding::typed_family::DateTimeFamily).
+    pub fn with_typed_families(mut self, families: Vec<TypedFamilyRef>) -> Self {
+        let typed_family_encoding =
+            Arc::new(TypedFamilyEncoding::new_with_families(families));
+        self.typed_family_encoding = Some(typed_family_encoding);
+        self
+    }
+
+    /// Add extra scalar functions to this RDF Fusion instance.
+    ///
+    /// This is mostly useful for users seeking to integrate their functions with RDF Fusion.
+    ///
+    /// Note that the default scalar functions of RDF Fusion are registered regardless of this function.
+    pub fn with_scalar_functions(mut self, functions: Vec<FnScalarUDF>) -> Self {
+        self.scalar_functions.extend(functions);
+        self
+    }
+
+    /// Add extra aggregate functions to this RDF Fusion instance.
+    ///
+    /// This is mostly useful for users seeking to integrate their functions with RDF Fusion.
+    ///
+    /// Note that the default aggregate functions of RDF Fusion are registered regardless of this function.
+    pub fn with_aggregate_functions(mut self, functions: Vec<FnAggregateUDF>) -> Self {
+        self.aggregate_functions.extend(functions);
+        self
+    }
+
+    /// Consumes the builder to create the [`RdfFusionContext`].
     pub fn build(self) -> DFResult<RdfFusionContext> {
-        let typed_family_encoding = Arc::new(TypedFamilyEncoding::default());
         let mut session_config = match self.session_config {
             None => session_config_from_env_for_rdf_fusion()?,
             Some(session_config) => session_config,
@@ -115,12 +154,24 @@ impl RdfFusionContextBuilder {
             }
         }
 
-        Ok(RdfFusionContext::new(
+        let ctx = RdfFusionContext::new(
             session_config,
             query_runtime,
             self.quad_storage,
-            typed_family_encoding,
-        ))
+            self.typed_family_encoding
+                .unwrap_or_else(|| Arc::new(TypedFamilyEncoding::default())),
+        );
+
+        // Register custom functions.
+        let registry = ctx.functions();
+        for udf in self.scalar_functions {
+            registry.register_udf(udf(ctx.encodings().clone()))?;
+        }
+        for udaf in self.aggregate_functions {
+            registry.register_udaf(udaf(ctx.encodings().clone()))?;
+        }
+
+        Ok(ctx)
     }
 }
 
