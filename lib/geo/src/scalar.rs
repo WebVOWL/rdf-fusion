@@ -29,4 +29,3 @@ pub use crate::scalar::{
         sf_intersects_udf, sf_overlaps_udf, sf_touches_udf, sf_within_udf,
     },
 };
-pub use crate::{geo_modular_udf, geo_relation_udf};

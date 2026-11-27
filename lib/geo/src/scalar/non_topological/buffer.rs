@@ -3,10 +3,11 @@ use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::GeoArrowArrayAccessor;
 use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult, Float, Numeric};
-use rdf_fusion_encoding::typed_family::NumericFamilyArray;
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, IriFamilyArray, TypedFamilyArray, TypedFamilyEncodingRef,
+    DowncastTypedFamilyArray, FamilyArray, IriFamilyArray, TypedFamilyArray,
+    TypedFamilyEncodingRef,
 };
+use rdf_fusion_encoding::typed_family::{NumericFamilyArray, TypedFamily};
 use std::fmt::{Debug, Display, Formatter};
 use std::sync::Arc;
 
@@ -106,7 +107,7 @@ impl ModularUDFImpl for Buffer {
                         .try_to_geometry()
                 })
                 .transpose()
-                .map(|res| res.and_then(|g: Geometry| Ok((g, crs)))),
+                .map(|res| res.map(|g: Geometry| (g, crs))),
             Some(Err(err)) => Some(Err(err)),
             _ => None,
         }

@@ -5,7 +5,8 @@ use geoarrow::array::GeoArrowArrayAccessor;
 use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, TypedFamilyArray, TypedFamilyEncodingRef,
+    DowncastTypedFamilyArray, FamilyArray, TypedFamily, TypedFamilyArray,
+    TypedFamilyEncodingRef,
 };
 use std::fmt::{Debug, Display, Formatter};
 
@@ -160,13 +161,12 @@ mod tests {
             ],
         );
 
-        let udf = geo_transform_udf(encodings).unwrap();
+        let udf = geo_transform_udf(encodings);
         assert_eq!(udf.name(), GEOF_TRANSFORM);
-        let batches =
-            evaluate_binary_function_for_test(geometries, targets, Arc::new(udf))
-                .collect()
-                .await
-                .unwrap();
+        let batches = evaluate_binary_function_for_test(geometries, targets, udf)
+            .collect()
+            .await
+            .unwrap();
         let output =
             TypedFamilyArray::try_new(tf_encoding, Arc::clone(batches[0].column(2)))
                 .unwrap()

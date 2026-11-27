@@ -1,3 +1,5 @@
+//! Various utility functions for working with geometries in RDF Fusion, GeoArrow, and GeoRust.
+
 use algorithm::sweep::Intersections;
 use datafusion::arrow::buffer::ScalarBuffer;
 use geo::{Euclidean, Geometry, Length, LinesIter, algorithm};
@@ -14,7 +16,8 @@ use geoarrow::datatypes::GeometryType;
 use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, TypedFamilyArray, TypedFamilyEncodingRef,
+    DowncastTypedFamilyArray, FamilyArray, TypedFamily, TypedFamilyArray,
+    TypedFamilyEncodingRef,
 };
 use std::iter::FromIterator;
 use std::sync::Arc;

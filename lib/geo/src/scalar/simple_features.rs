@@ -57,8 +57,9 @@ impl GeoRelationOp for SimpleFeatures {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::constants::GEO_WKT_LITERAL;
+    use crate::scalar::sf_within_udf;
+    use crate::scalar::simple_features::SimpleFeatures;
     use crate::test_utils::{
         create_default_encodings, evaluate_binary_function_for_test,
     };
@@ -112,7 +113,7 @@ mod tests {
             ],
         );
 
-        let udf = sf_within_udf(encodings).unwrap();
+        let udf = sf_within_udf(encodings);
         assert_eq!(udf.name(), SimpleFeatures::Within.to_string());
 
         let batches = evaluate_binary_function_for_test(lhs, rhs, udf)

@@ -8,8 +8,8 @@ use geoarrow::array::{GeoArrowArrayAccessor, Geometry as ArrowGeometry};
 use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, IriFamilyArray, NumericFamilyArray, TypedFamilyArray,
-    TypedFamilyEncodingRef,
+    DowncastTypedFamilyArray, FamilyArray, IriFamilyArray, NumericFamilyArray,
+    TypedFamily, TypedFamilyArray, TypedFamilyEncodingRef,
 };
 use std::fmt::{Debug, Display, Formatter};
 use std::sync::Arc;

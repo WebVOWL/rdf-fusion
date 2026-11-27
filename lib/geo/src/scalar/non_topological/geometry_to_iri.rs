@@ -84,9 +84,9 @@ mod tests {
             .unwrap()
             .into_array_ref();
 
-        let udf = geo_get_srid_udf(encodings).unwrap();
+        let udf = geo_get_srid_udf(encodings);
         assert_eq!(udf.name(), GetSrid.to_string());
-        let batches = evaluate_function_for_test(input, Arc::new(udf))
+        let batches = evaluate_function_for_test(input, udf)
             .collect()
             .await
             .unwrap();

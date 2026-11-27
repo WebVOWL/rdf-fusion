@@ -1,9 +1,12 @@
 //! Implementation of [Welzl's algorithm](https://en.wikipedia.org/wiki/Smallest-circle_problem#Welzl's_algorithm) for finding the minimum bounding circle.
 
-use std::f64::consts::PI;
+use std::{
+    f64::consts::PI,
+    ops::{Add, Div},
+};
 
-use geo::{Coord, Euclidean, LineString, Polygon, coord};
-use rand::rngs::ThreadRng;
+use geo::{Coord, Distance, Euclidean, LineString, Polygon, coord};
+use rand::{rngs::ThreadRng, seq::SliceRandom};
 
 /// Implementation of [Welzl's algorithm](https://en.wikipedia.org/wiki/Smallest-circle_problem#Welzl's_algorithm) for finding the minimum bounding circle.
 ///
