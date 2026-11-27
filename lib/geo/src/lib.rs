@@ -15,7 +15,7 @@
 //! For a detailed overview of this crate's GeoSPARQL compliance, please refer to the [compliance benchmark](testsuite/tests/geosparql.rs).
 //!
 //! All implemented functions are callable using the prefix `geof: <http://www.opengis.net/def/function/geosparql/>`,
-//! e.g. `geof:aggUnion(?geometries)`.
+//! e.g. `geof:aggUnion(?geometries)`, as defined in the GeoSPARQL standard.
 
 mod aggregate;
 mod constants;
