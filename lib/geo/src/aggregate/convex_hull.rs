@@ -1,21 +1,23 @@
 use datafusion::arrow::array::{ArrayRef, StringArray};
 use datafusion::arrow::datatypes::{Field, FieldRef};
 use datafusion::common::exec_err;
+use datafusion::logical_expr::Volatility;
 use datafusion::logical_expr::function::StateFieldsArgs;
 use datafusion::logical_expr::utils::format_state_name;
 use datafusion::scalar::ScalarValue;
 use datafusion::{
     arrow::datatypes::DataType,
-    logical_expr::{
-        Accumulator, AggregateUDFImpl, Signature, Volatility, function::AccumulatorArgs,
-    },
+    logical_expr::{Accumulator, AggregateUDFImpl, Signature, function::AccumulatorArgs},
 };
 use geo::{ConvexHull, GeometryCollection, Polygon};
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, PolygonBuilder};
 use geoarrow::datatypes::{Dimension, PolygonType};
 use rdf_fusion_common::DFResult;
-use rdf_fusion_encoding::typed_family::{DowncastTypedFamilyArray, TypedFamily};
+use rdf_fusion_encoding::RdfFusionEncodings;
+use rdf_fusion_encoding::typed_family::{
+    DowncastTypedFamilyArray, FamilyArray, TypedFamily,
+};
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 use std::iter::once;
 use std::sync::Arc;
@@ -35,12 +37,15 @@ pub struct ConvexHullUDAF {
 }
 
 impl ConvexHullUDAF {
-    pub fn new(encoding: TypedFamilyEncodingRef) -> Self {
-        let data_type = encoding.data_type().clone();
+    pub fn new(encoding: RdfFusionEncodings) -> Self {
+        let family = encoding.typed_family();
         Self {
-            encoding,
+            encoding: Arc::clone(family),
             name: SpatialAggregate::ConvexHull.to_string(),
-            signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
+            signature: Signature::exact(
+                vec![family.data_type().clone()],
+                Volatility::Immutable,
+            ),
             typ: PolygonType::new(Dimension::XY, Default::default()),
         }
     }

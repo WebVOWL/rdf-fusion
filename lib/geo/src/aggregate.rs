@@ -6,8 +6,11 @@ mod convex_hull;
 mod union;
 
 use datafusion::logical_expr::AggregateUDF;
-use rdf_fusion_encoding::typed_family::TypedFamilyEncodingRef;
-use std::fmt::{Display, Formatter};
+use rdf_fusion_encoding::RdfFusionEncodings;
+use std::{
+    fmt::{Display, Formatter},
+    sync::Arc,
+};
 
 use crate::aggregate::{
     bounding_box::BoundingBoxUDAF, bounding_circle::BoundingCircleUDAF,
@@ -15,23 +18,29 @@ use crate::aggregate::{
     union::UnionUDAF,
 };
 
-pub fn geo_union_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(UnionUDAF::new(encoding))
+pub fn geo_union_udaf(encoding: RdfFusionEncodings) -> Arc<AggregateUDF> {
+    let udaf = AggregateUDF::new_from_impl(UnionUDAF::new(encoding));
+    Arc::new(udaf)
 }
-pub fn geo_bounding_box_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(BoundingBoxUDAF::new(encoding))
+pub fn geo_bounding_box_udaf(encoding: RdfFusionEncodings) -> Arc<AggregateUDF> {
+    let udaf = AggregateUDF::new_from_impl(BoundingBoxUDAF::new(encoding));
+    Arc::new(udaf)
 }
-pub fn geo_bounding_circle_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(BoundingCircleUDAF::new(encoding))
+pub fn geo_bounding_circle_udaf(encoding: RdfFusionEncodings) -> Arc<AggregateUDF> {
+    let udaf = AggregateUDF::new_from_impl(BoundingCircleUDAF::new(encoding));
+    Arc::new(udaf)
 }
-pub fn geo_centroid_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(CentroidUDAF::new(encoding))
+pub fn geo_centroid_udaf(encoding: RdfFusionEncodings) -> Arc<AggregateUDF> {
+    let udaf = AggregateUDF::new_from_impl(CentroidUDAF::new(encoding));
+    Arc::new(udaf)
 }
-pub fn geo_concave_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(ConcaveHullUDAF::new(encoding))
+pub fn geo_concave_hull_udaf(encoding: RdfFusionEncodings) -> Arc<AggregateUDF> {
+    let udaf = AggregateUDF::new_from_impl(ConcaveHullUDAF::new(encoding));
+    Arc::new(udaf)
 }
-pub fn geo_convex_hull_udaf(encoding: TypedFamilyEncodingRef) -> AggregateUDF {
-    AggregateUDF::new_from_impl(ConvexHullUDAF::new(encoding))
+pub fn geo_convex_hull_udaf(encoding: RdfFusionEncodings) -> Arc<AggregateUDF> {
+    let udaf = AggregateUDF::new_from_impl(ConvexHullUDAF::new(encoding));
+    Arc::new(udaf)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -17,7 +17,10 @@ use geoarrow::array::{
 };
 use geoarrow::datatypes::{Dimension, GeometryType, MultiPointType, PolygonType};
 use rdf_fusion_common::DFResult;
-use rdf_fusion_encoding::typed_family::{DowncastTypedFamilyArray, TypedFamily};
+use rdf_fusion_encoding::RdfFusionEncodings;
+use rdf_fusion_encoding::typed_family::{
+    DowncastTypedFamilyArray, FamilyArray, TypedFamily,
+};
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 use std::sync::Arc;
 
@@ -36,12 +39,15 @@ pub struct ConcaveHullUDAF {
 }
 
 impl ConcaveHullUDAF {
-    pub fn new(encoding: TypedFamilyEncodingRef) -> Self {
-        let data_type = encoding.data_type().clone();
+    pub fn new(encoding: RdfFusionEncodings) -> Self {
+        let family = encoding.typed_family();
         Self {
-            encoding,
+            encoding: Arc::clone(family),
             name: SpatialAggregate::ConcaveHull.to_string(),
-            signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
+            signature: Signature::exact(
+                vec![family.data_type().clone()],
+                Volatility::Immutable,
+            ),
             typ: PolygonType::new(Dimension::XY, Default::default()),
         }
     }

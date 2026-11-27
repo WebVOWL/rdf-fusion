@@ -18,7 +18,10 @@ use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, MultiPolygonBuilder}
 use geoarrow::datatypes::{Dimension, MultiPolygonType};
 use itertools::izip;
 use rdf_fusion_common::DFResult;
-use rdf_fusion_encoding::typed_family::{DowncastTypedFamilyArray, TypedFamily};
+use rdf_fusion_encoding::RdfFusionEncodings;
+use rdf_fusion_encoding::typed_family::{
+    DowncastTypedFamilyArray, FamilyArray, TypedFamily,
+};
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 use std::iter::once;
 use std::sync::Arc;
@@ -38,12 +41,15 @@ pub struct UnionUDAF {
 }
 
 impl UnionUDAF {
-    pub fn new(encoding: TypedFamilyEncodingRef) -> Self {
-        let data_type = encoding.data_type().clone();
+    pub fn new(encoding: RdfFusionEncodings) -> Self {
+        let family = encoding.typed_family();
         Self {
-            encoding,
+            encoding: Arc::clone(family),
             name: SpatialAggregate::Union.to_string(),
-            signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
+            signature: Signature::exact(
+                vec![family.data_type().clone()],
+                Volatility::Immutable,
+            ),
             typ: MultiPolygonType::new(Dimension::XY, Default::default()),
         }
     }
@@ -189,6 +195,7 @@ mod tests {
 
     use crate::aggregate::geo_union_udaf;
     use crate::constants::GEO_WKT_LITERAL;
+    use crate::test_utils::create_default_encodings;
 
     fn wkt_literals(encoding: &TypedFamilyEncodingRef, values: &[&str]) -> ArrayRef {
         let input = PlainTermArray::try_new_literals(
@@ -227,7 +234,7 @@ mod tests {
         let df = SessionContext::new()
             .read_table(Arc::new(table))
             .unwrap()
-            .aggregate(vec![], vec![geo_union_udaf(encoding).call(vec![col("g")])])
+            .aggregate(vec![], vec![geo_union_udaf(encodings).call(vec![col("g")])])
             .unwrap();
 
         let plan = df.clone().create_physical_plan().await.unwrap();

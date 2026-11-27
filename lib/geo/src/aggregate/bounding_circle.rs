@@ -16,7 +16,10 @@ use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, PolygonBuilder};
 use geoarrow::datatypes::{Dimension, PolygonType};
 
 use rdf_fusion_common::DFResult;
-use rdf_fusion_encoding::typed_family::{DowncastTypedFamilyArray, TypedFamily};
+use rdf_fusion_encoding::RdfFusionEncodings;
+use rdf_fusion_encoding::typed_family::{
+    DowncastTypedFamilyArray, FamilyArray, TypedFamily,
+};
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 
 use std::sync::Arc;
@@ -38,14 +41,17 @@ pub struct BoundingCircleUDAF {
 }
 
 impl BoundingCircleUDAF {
-    pub fn new(encoding: TypedFamilyEncodingRef) -> Self {
-        let data_type = encoding.data_type().clone();
+    pub fn new(encoding: RdfFusionEncodings) -> Self {
+        let family = encoding.typed_family();
         Self {
-            encoding: Arc::clone(&encoding),
+            encoding: Arc::clone(family),
             name: SpatialAggregate::BoundingCircle.to_string(),
-            signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
+            signature: Signature::exact(
+                vec![family.data_type().clone()],
+                Volatility::Immutable,
+            ),
             typ: PolygonType::new(Dimension::XY, Default::default()),
-            inner: Arc::new(geo_convex_hull_udaf(Arc::clone(&encoding))),
+            inner: geo_convex_hull_udaf(encoding.clone()),
         }
     }
 }
