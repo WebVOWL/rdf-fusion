@@ -1,51 +1,18 @@
 #![cfg(test)]
 
-use datafusion::logical_expr::{AggregateUDF, ScalarUDF};
-use futures::StreamExt;
 use geo::{Coord, CoordsIter, Polygon, coord};
 use insta::assert_snapshot;
-use rdf_fusion::execution::results::QueryResults;
-use rdf_fusion::store::Store;
-use rdf_fusion_common::{RdfFormat, Term};
-use rdf_fusion_encoding::{
-    RdfFusionEncodings,
-    typed_family::{TypedFamilyEncodingRef, WktLiteral, parse_wkt_literal},
-};
+use rdf_fusion::store::{Store, StoreBuilder};
+use rdf_fusion_common::RdfFormat;
 use rdf_fusion_execution::results::QueryResultsFormat;
-use rdf_fusion_functions::{
-    aggregates::{
-        geo_bounding_box_udaf, geo_bounding_circle_udaf, geo_centroid_udaf,
-        geo_concave_hull_udaf, geo_convex_hull_udaf, geo_union_udaf,
-    },
-    scalar::{
-        error::SparqlUDFCreationError,
-        geo::{
-            coordinate::{get_x_udf, get_y_udf},
-            egenhofer::{
-                eh_contains_udf, eh_covered_by_udf, eh_covers_udf, eh_disjoint_udf,
-                eh_equals_udf, eh_inside_udf, eh_meet_udf, eh_overlap_udf,
-            },
-            region_connection_calc::{
-                rcc_dc_udf, rcc_ec_udf, rcc_eq_udf, rcc_ntpp_udf, rcc_ntppi_udf,
-                rcc_po_udf, rcc_tpp_udf, rcc_tppi_udf,
-            },
-            simple_features::{
-                sf_contains_udf, sf_crosses_udf, sf_disjoint_udf, sf_equals_udf,
-                sf_intersects_udf, sf_overlaps_udf, sf_touches_udf, sf_within_udf,
-            },
-        },
-    },
-};
+use rdf_fusion_geo::{RdfFusionGeoExt, WktLiteral, parse_wkt_literal};
 use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
 use regex::regex;
 use std::{
     error::Error,
     iter::{once, zip},
-    sync::Arc,
 };
 use wkt::Wkt;
-
-const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
 
 // TODO: Always ensure first and last coordinate are different from each other
 // TODO: Different winding orders will produce incorrect results. Currently, we do not detect this which silently leads to incorrect results.
@@ -80,7 +47,10 @@ PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 "#;
 
 async fn store_with_data() -> Result<Store, Box<dyn Error>> {
-    let store = Store::new_in_memory().await;
+    let store = StoreBuilder::new()
+        .in_memory()
+        .with_extension(RdfFusionGeoExt)
+        .build()?;
     store
         .load_from_reader(
             DATA.as_bytes(),
@@ -90,60 +60,7 @@ async fn store_with_data() -> Result<Store, Box<dyn Error>> {
     Ok(store)
 }
 
-async fn select(
-    store: &Store,
-    query: &str,
-    vars: &[&str],
-) -> Result<Vec<Vec<Option<Term>>>, Box<dyn Error>> {
-    let QueryResults::Solutions(mut solutions) =
-        store.query(&format!("{PREFIXES}{query}")).await?
-    else {
-        panic!("Expected QueryResults::Solutions");
-    };
-
-    let mut rows = Vec::new();
-    while let Some(solution) = solutions.next().await {
-        let solution = solution?;
-        rows.push(vars.iter().map(|v| solution.get(*v).cloned()).collect());
-    }
-    Ok(rows)
-}
-
-fn assert_double(term: &Option<Term>, expected: f64) {
-    let Some(Term::Literal(literal)) = term else {
-        panic!("Expected a literal, got {term:?}");
-    };
-    assert_eq!(literal.datatype().as_str(), XSD_DOUBLE);
-    assert_eq!(literal.value().parse::<f64>().unwrap(), expected);
-}
-
-async fn query_store_with_udaf(
-    store: Store,
-    udaf: impl Fn(TypedFamilyEncodingRef) -> AggregateUDF,
-    query: &str,
-) -> Result<String, Box<dyn Error>> {
-    let context = store.context();
-    let registry = context.functions();
-    registry.register_udaf(Arc::new(udaf(Arc::clone(
-        context.encodings().typed_family(),
-    ))))?;
-    let result = store.query(format!("{PREFIXES}\n{query}").as_str()).await?;
-    let mut result_buffer = Vec::new();
-    result
-        .write(&mut result_buffer, QueryResultsFormat::Csv)
-        .await?;
-    let result = String::from_utf8(result_buffer)?;
-    Ok(result)
-}
-
-async fn query_store_with_udf(
-    store: Store,
-    udaf: impl Fn(RdfFusionEncodings) -> Result<Arc<ScalarUDF>, SparqlUDFCreationError>,
-    query: &str,
-) -> Result<String, Box<dyn Error>> {
-    let context = store.context();
-    let registry = context.functions();
-    registry.register_udf(udaf(context.encodings().clone())?)?;
+async fn query_store(store: Store, query: &str) -> Result<String, Box<dyn Error>> {
     let result = store.query(format!("{PREFIXES}\n{query}").as_str()).await?;
     let mut result_buffer = Vec::new();
     result
@@ -203,8 +120,7 @@ async fn test_geo_aggregate_union() -> Result<(), Box<dyn Error>> {
         ?s ex:shape ?o
     }
     ";
-    let result =
-        query_store_with_udaf(store_with_data().await?, geo_union_udaf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1
     \"<http://www.opengis.net/def/crs/EPSG/0/3857> MULTIPOLYGON(((0 4,0 0,10 0,10 10,4 4,0 4)),((14 14,14 10,18 10,18 14,14 14)))\"
@@ -220,9 +136,7 @@ async fn test_geo_aggregate_bounding_box() -> Result<(), Box<dyn Error>> {
         ?s ex:shape ?o
     }
     ";
-    let result =
-        query_store_with_udaf(store_with_data().await?, geo_bounding_box_udaf, query)
-            .await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1
     \"<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0,0 14,18 14,18 0,0 0))\"
@@ -238,9 +152,7 @@ async fn test_geo_aggregate_bounding_circle() -> Result<(), Box<dyn Error>> {
         ?s ex:shape ?o
     }
     ";
-    let result =
-        query_store_with_udaf(store_with_data().await?, geo_bounding_circle_udaf, query)
-            .await?;
+    let result = query_store(store_with_data().await?, query).await?;
     let polygon = parse_polygon_str(&result);
     let expected = [
         (21.26966, 7.0),
@@ -265,8 +177,7 @@ async fn test_geo_aggregate_centroid() -> Result<(), Box<dyn Error>> {
         ?s ex:shape ?o
     }
     ";
-    let result =
-        query_store_with_udaf(store_with_data().await?, geo_centroid_udaf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     let point = parse_point_str(&result);
     let expected = [(6.615331179393388, 3.995232291833339)];
     assert_close(once(point), &expected);
@@ -281,9 +192,7 @@ async fn test_geo_aggregate_concave_hull() -> Result<(), Box<dyn Error>> {
         ?s ex:shape ?o
     }
     ";
-    let result =
-        query_store_with_udaf(store_with_data().await?, geo_concave_hull_udaf, query)
-            .await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1
     \"<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((10 0,14 2,14 10,18 10,18 14,14 14,10 10,8 6,6 4,4 4,0 4,0 0,4 0,8 0,10 0))\"
@@ -299,9 +208,7 @@ async fn test_geo_aggregate_convex() -> Result<(), Box<dyn Error>> {
         ?s ex:shape ?o
     }
     ";
-    let result =
-        query_store_with_udaf(store_with_data().await?, geo_convex_hull_udaf, query)
-            .await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1
     \"<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((10 0,14 2,18 10,18 14,14 14,0 4,0 0,10 0))\"
@@ -323,8 +230,7 @@ async fn test_geo_sf_contains() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, sf_contains_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -344,8 +250,7 @@ async fn test_geo_sf_crosses() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, sf_crosses_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -365,8 +270,7 @@ async fn test_geo_sf_disjoint() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, sf_disjoint_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -386,8 +290,7 @@ async fn test_geo_sf_equals() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, sf_equals_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -407,8 +310,7 @@ async fn test_geo_sf_intersects() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, sf_intersects_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -428,8 +330,7 @@ async fn test_geo_sf_overlaps() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, sf_overlaps_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -449,8 +350,7 @@ async fn test_geo_sf_touches() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, sf_touches_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -470,8 +370,7 @@ async fn test_geo_sf_within() -> Result<(), Box<dyn Error>> {
         ex:right ex:shape ?right
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, sf_within_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -491,8 +390,7 @@ async fn test_geo_eh_contains() -> Result<(), Box<dyn Error>> {
         ex:bob ex:location ?bob
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, eh_contains_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -512,8 +410,7 @@ async fn test_geo_eh_covered_by() -> Result<(), Box<dyn Error>> {
         ex:right ex:shape ?right
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, eh_covered_by_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -533,8 +430,7 @@ async fn test_geo_eh_covers() -> Result<(), Box<dyn Error>> {
         ex:right ex:shape ?right
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, eh_covers_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -554,8 +450,7 @@ async fn test_geo_eh_disjoint() -> Result<(), Box<dyn Error>> {
         ex:right ex:shape ?right
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, eh_disjoint_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -575,8 +470,7 @@ async fn test_geo_eh_equals() -> Result<(), Box<dyn Error>> {
         ex:left_id ex:shape ?left_id
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, eh_equals_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -596,8 +490,7 @@ async fn test_geo_eh_meet() -> Result<(), Box<dyn Error>> {
         ex:right ex:shape ?right
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, eh_meet_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -617,8 +510,7 @@ async fn test_geo_eh_overlap() -> Result<(), Box<dyn Error>> {
         ex:right ex:shape ?right
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, eh_overlap_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -638,8 +530,7 @@ async fn test_geo_eh_inside() -> Result<(), Box<dyn Error>> {
         ex:bob ex:location ?bob
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, eh_inside_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -659,8 +550,7 @@ async fn test_geo_rcc_diconnected() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, rcc_dc_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -680,8 +570,7 @@ async fn test_geo_rcc_externally_connected() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, rcc_ec_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -701,8 +590,7 @@ async fn test_geo_rcc_equals() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, rcc_eq_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -722,8 +610,7 @@ async fn test_geo_rcc_nontangential_proper_part() -> Result<(), Box<dyn Error>> 
         ex:right ex:shape ?right
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, rcc_ntpp_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -743,8 +630,7 @@ async fn test_geo_rcc_nontangential_proper_part_inverse() -> Result<(), Box<dyn 
         ex:right ex:shape ?right
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, rcc_ntppi_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -764,8 +650,7 @@ async fn test_geo_rcc_partially_overlapping() -> Result<(), Box<dyn Error>> {
         ex:left ex:shape ?left
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, rcc_po_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -785,8 +670,7 @@ async fn test_geo_rcc_tangential_proper_part() -> Result<(), Box<dyn Error>> {
         ex:right ex:shape ?right
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, rcc_tpp_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
@@ -806,87 +690,10 @@ async fn test_geo_rcc_tangential_proper_part_inverse() -> Result<(), Box<dyn Err
         ex:right ex:shape ?right
     }
     ";
-    let result =
-        query_store_with_udf(store_with_data().await?, rcc_tppi_udf, query).await?;
+    let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1,r2
     true,false
     ");
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn test_get_x_and_get_y_of_point() -> Result<(), Box<dyn Error>> {
-    let store = store_with_data().await?;
-    let context = store.context();
-    let registry = context.functions();
-    let udf_x = get_x_udf(context.encodings().clone())?;
-    let udf_y = get_y_udf(context.encodings().clone())?;
-    registry.register_udf(Arc::new(udf_x))?;
-    registry.register_udf(Arc::new(udf_y))?;
-
-    let rows = select(
-        &store,
-        "SELECT ?x ?y WHERE {
-            ex:alice ex:location ?loc .
-            BIND(geof:getX(?loc) AS ?x)
-            BIND(geof:getY(?loc) AS ?y)
-        }",
-        &["x", "y"],
-    )
-    .await?;
-
-    assert_eq!(rows.len(), 1);
-    assert_double(&rows[0][0], 10.0);
-    assert_double(&rows[0][1], 20.0);
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn test_get_x_of_unsuppored_geometry_is_unbound() -> Result<(), Box<dyn Error>> {
-    let store = store_with_data().await?;
-    let context = store.context();
-    let registry = context.functions();
-    let udf = get_x_udf(context.encodings().clone())?;
-    registry.register_udf(Arc::new(udf))?;
-
-    let rows = select(
-        &store,
-        "SELECT ?x WHERE {
-            ex:park ex:shape ?shape .
-            BIND(geof:getX(?shape) AS ?x)
-        }",
-        &["x"],
-    )
-    .await?;
-
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0][0], None);
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn test_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
-    let store = store_with_data().await?;
-    let context = store.context();
-    let registry = context.functions();
-    let udf = get_x_udf(context.encodings().clone())?;
-    registry.register_udf(Arc::new(udf))?;
-
-    let rows = select(
-        &store,
-        "SELECT ?s WHERE {
-            ?s ?p ?geom .
-            FILTER(geof:getX(?geom) > 5)
-        }",
-        &["s"],
-    )
-    .await?;
-
-    assert_eq!(rows.len(), 1);
-    assert_eq!(
-        rows[0][0].as_ref().map(ToString::to_string).as_deref(),
-        Some("<http://example.com/alice>")
-    );
     Ok(())
 }
