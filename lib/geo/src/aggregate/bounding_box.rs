@@ -16,7 +16,10 @@ use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::{GeoArrowArrayAccessor, GeometryArray, PolygonArray, RectBuilder};
 use geoarrow::datatypes::{BoxType, Dimension};
 use rdf_fusion_common::DFResult;
-use rdf_fusion_encoding::typed_family::DowncastTypedFamilyArray;
+use rdf_fusion_encoding::RdfFusionEncodings;
+use rdf_fusion_encoding::typed_family::{
+    DowncastTypedFamilyArray, FamilyArray, TypedFamily,
+};
 use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 use std::sync::Arc;
 
@@ -35,12 +38,15 @@ pub struct BoundingBoxUDAF {
 }
 
 impl BoundingBoxUDAF {
-    pub fn new(encoding: TypedFamilyEncodingRef) -> Self {
-        let data_type = encoding.data_type().clone();
+    pub fn new(encoding: RdfFusionEncodings) -> Self {
+        let family = encoding.typed_family();
         Self {
-            encoding,
+            encoding: Arc::clone(family),
             name: SpatialAggregate::BoundingBox.to_string(),
-            signature: Signature::exact(vec![data_type.clone()], Volatility::Immutable),
+            signature: Signature::exact(
+                vec![family.data_type().clone()],
+                Volatility::Immutable,
+            ),
             typ: BoxType::new(Dimension::XY, Default::default()),
         }
     }
