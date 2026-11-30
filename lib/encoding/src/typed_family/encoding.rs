@@ -49,6 +49,8 @@ pub struct TypedFamilyEncoding {
     families: Vec<TypedFamilyRef>,
     /// Cache mapping datatype string to the family's quad_table in `self.families`.
     cache: HashMap<String, i8, foldhash::fast::RandomState>,
+    /// The type id of the [`UnknownFamily`] in `self.families`.
+    unknown_family_type_id: i8,
 }
 
 impl TypedFamilyEncoding {
@@ -72,6 +74,10 @@ impl TypedFamilyEncoding {
     }
 
     /// Creates a new [`TypedFamilyEncoding`] with the given families.
+    ///
+    /// # Panics
+    ///
+    /// If `families` does not contain the [`UnknownFamily`].
     fn new_with_families(families: Vec<TypedFamilyRef>) -> Self {
         let mut cache = HashMap::with_hasher(foldhash::fast::RandomState::default());
 
@@ -83,10 +89,17 @@ impl TypedFamilyEncoding {
             }
         }
 
+        let unknown_family_type_id = families
+            .iter()
+            .position(|f| f.family_id() == TypedFamilyId::Unknown)
+            .expect("The UnknownFamily must be registered")
+            as i8;
+
         Self {
             data_type: build_data_type(&families),
             families,
             cache,
+            unknown_family_type_id,
         }
     }
 
@@ -102,7 +115,7 @@ impl TypedFamilyEncoding {
 
     /// Returns the type id of the [`UnknownFamily`].
     pub fn unknown_family_type_id(&self) -> i8 {
-        8
+        self.unknown_family_type_id
     }
 
     /// Encodes terms from a [`PlainTermArray`] into a [`TypedFamilyArray`].
@@ -368,12 +381,14 @@ impl TypedFamilyEncoding {
     }
 
     /// Tries to find a registered [`TypedFamilyRef`] that is responsible for the given `datatype`.
+    ///
+    /// Datatypes that no family claims are handled by the [`UnknownFamily`].
     pub fn find_type_family_for_datatype(&self, datatype: &str) -> (i8, &TypedFamilyRef) {
         let index = self
             .cache
             .get(datatype)
             .copied()
-            .unwrap_or((self.families.len() - 1) as i8);
+            .unwrap_or(self.unknown_family_type_id);
         let index_usize = index as usize;
         (index, &self.families[index_usize])
     }
@@ -610,5 +625,23 @@ mod tests {
         | {rdf-fusion.null=}                 |
         +------------------------------------+
         ");
+    }
+
+    #[test]
+    fn test_unknown_datatype_maps_to_unknown_family_when_not_last() {
+        let encoding = TypedFamilyEncoding::new_with_families(vec![
+            TypedFamilyRef::new::<NullFamily>(),
+            TypedFamilyRef::new::<BlankNodeFamily>(),
+            TypedFamilyRef::new::<IriFamily>(),
+            TypedFamilyRef::new::<UnknownFamily>(),
+            TypedFamilyRef::new::<StringFamily>(),
+        ]);
+
+        assert_eq!(encoding.unknown_family_type_id(), 3);
+
+        let (type_id, family) =
+            encoding.find_type_family_for_datatype("http://example.com/custom");
+        assert_eq!(type_id, 3);
+        assert_eq!(family.family_id(), TypedFamilyId::Unknown);
     }
 }
