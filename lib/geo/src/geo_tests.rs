@@ -697,3 +697,52 @@ async fn test_geo_rcc_tangential_proper_part_inverse() -> Result<(), Box<dyn Err
     ");
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geo_get_x_and_get_y_of_point() -> Result<(), Box<dyn Error>> {
+    let query = "
+    SELECT ?x ?y WHERE {
+        ex:alice ex:location ?loc .
+        BIND(geof:getX(?loc) AS ?x)
+        BIND(geof:getY(?loc) AS ?y)
+    }
+    ";
+    let result = query_store(store_with_data().await?, query).await?;
+    assert_snapshot!(result, @"
+    x,y
+    10,20
+    ");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geo_get_x_of_non_point_is_unbound() -> Result<(), Box<dyn Error>> {
+    let query = "
+    SELECT ?x (BOUND(?x) AS ?bound) WHERE {
+        ex:park ex:shape ?shape .
+        BIND(geof:getX(?shape) AS ?x)
+    }
+    ";
+    let result = query_store(store_with_data().await?, query).await?;
+    assert_snapshot!(result, @"
+    x,bound
+    ,false
+    ");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geo_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
+    let query = "
+    SELECT ?s WHERE {
+        ?s ?p ?geom .
+        FILTER(geof:getX(?geom) > 5)
+    }
+    ";
+    let result = query_store(store_with_data().await?, query).await?;
+    assert_snapshot!(result, @"
+    s
+    http://example.com/alice
+    ");
+    Ok(())
+}

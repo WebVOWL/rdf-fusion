@@ -62,10 +62,10 @@ macro_rules! geo_relation_udf {
     ($(#[$meta:meta])* $fn_name:ident, $op:path) => {
         $(#[$meta])*
         pub fn $fn_name(
-            encodings: $crate::scalar::__private::RdfFusionEncodings,
-        ) -> std::sync::Arc<datafusion::logical_expr::ScalarUDF> {
-            let udf = datafusion::logical_expr::ScalarUDF::new_from_impl(
-                $crate::scalar::relation::GeoSparqlRelationUDF::new(encodings, $op),
+            encodings: $crate::__private::RdfFusionEncodings,
+        ) -> std::sync::Arc<$crate::__private::ScalarUDF> {
+            let udf = $crate::__private::ScalarUDF::new_from_impl(
+                $crate::__private::GeoSparqlRelationUDF::new(encodings, $op),
             );
             std::sync::Arc::new(udf)
         }

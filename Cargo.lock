@@ -5321,6 +5321,7 @@ dependencies = [
  "futures",
  "insta",
  "rdf-fusion",
+ "rdf-fusion-geo",
  "tokio",
 ]
 

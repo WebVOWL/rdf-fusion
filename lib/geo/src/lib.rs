@@ -37,24 +37,33 @@ pub use crate::encoding::{
     GeometryFamily, GeometryFamilyArray, WktLiteral, parse_wkt_literal,
 };
 pub use crate::scalar::{
-    GeoRelationOp, eh_contains_udf, eh_covered_by_udf, eh_covers_udf, eh_disjoint_udf,
-    eh_equals_udf, eh_inside_udf, eh_meet_udf, eh_overlap_udf, geo_area_udf,
-    geo_boundary_udf, geo_bounding_circle_udf, geo_buffer_udf, geo_centroid_udf,
-    geo_concave_hull_udf, geo_convex_hull_udf, geo_coordinate_dimension_udf,
-    geo_difference_udf, geo_dimension_udf, geo_distance_udf, geo_envelope_udf,
-    geo_geometry_n_udf, geo_get_srid_udf, geo_intersection_udf, geo_is_3d_udf,
-    geo_is_empty_udf, geo_is_measured_udf, geo_is_simple_udf, geo_length_udf,
-    geo_max_x_udf, geo_max_y_udf, geo_max_z_udf, geo_metric_area_udf,
-    geo_metric_buffer_udf, geo_metric_distance_udf, geo_metric_length_udf,
-    geo_metric_perimeter_udf, geo_min_x_udf, geo_min_y_udf, geo_min_z_udf,
-    geo_num_geometries_udf, geo_perimeter_udf, geo_relate_udf, geo_spatial_dimension_udf,
-    geo_symmetric_difference_udf, geo_transform_udf, geo_union_udf, rcc_dc_udf,
-    rcc_ec_udf, rcc_eq_udf, rcc_ntpp_udf, rcc_ntppi_udf, rcc_po_udf, rcc_tpp_udf,
-    rcc_tppi_udf, sf_contains_udf, sf_crosses_udf, sf_disjoint_udf, sf_equals_udf,
-    sf_intersects_udf, sf_overlaps_udf, sf_touches_udf, sf_within_udf,
+    GeoRelationOp, ModularUDFImpl, eh_contains_udf, eh_covered_by_udf, eh_covers_udf,
+    eh_disjoint_udf, eh_equals_udf, eh_inside_udf, eh_meet_udf, eh_overlap_udf,
+    geo_area_udf, geo_boundary_udf, geo_bounding_circle_udf, geo_buffer_udf,
+    geo_centroid_udf, geo_concave_hull_udf, geo_convex_hull_udf,
+    geo_coordinate_dimension_udf, geo_difference_udf, geo_dimension_udf,
+    geo_distance_udf, geo_envelope_udf, geo_geometry_n_udf, geo_get_srid_udf,
+    geo_intersection_udf, geo_is_3d_udf, geo_is_empty_udf, geo_is_measured_udf,
+    geo_is_simple_udf, geo_length_udf, geo_max_x_udf, geo_max_y_udf, geo_max_z_udf,
+    geo_metric_area_udf, geo_metric_buffer_udf, geo_metric_distance_udf,
+    geo_metric_length_udf, geo_metric_perimeter_udf, geo_min_x_udf, geo_min_y_udf,
+    geo_min_z_udf, geo_num_geometries_udf, geo_perimeter_udf, geo_relate_udf,
+    geo_spatial_dimension_udf, geo_symmetric_difference_udf, geo_transform_udf,
+    geo_union_udf, get_x_udf, get_y_udf, rcc_dc_udf, rcc_ec_udf, rcc_eq_udf,
+    rcc_ntpp_udf, rcc_ntppi_udf, rcc_po_udf, rcc_tpp_udf, rcc_tppi_udf, sf_contains_udf,
+    sf_crosses_udf, sf_disjoint_udf, sf_equals_udf, sf_intersects_udf, sf_overlaps_udf,
+    sf_touches_udf, sf_within_udf,
 };
 pub use crate::util::functions;
 pub use crate::util::projections;
+
+// Not public API. Used by the exported macros.
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::scalar::{GeoSparqlRelationUDF, ModularScalarUDF};
+    pub use datafusion::logical_expr::ScalarUDF;
+    pub use rdf_fusion_encoding::RdfFusionEncodings;
+}
 
 pub struct RdfFusionGeoExt;
 
@@ -107,6 +116,8 @@ impl RdfFusionExtension for RdfFusionGeoExt {
             geo_symmetric_difference_udf,
             geo_transform_udf,
             geo_union_udf,
+            get_x_udf,
+            get_y_udf,
             rcc_dc_udf,
             rcc_ec_udf,
             rcc_eq_udf,

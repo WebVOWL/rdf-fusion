@@ -14,11 +14,11 @@ use rdf_fusion_encoding::{
     DowncastEncodingArgs, EncodingArray, EncodingName, RdfFusionEncodings, TermEncoding,
     detect_encoding_from_types,
 };
-use rdf_fusion_functions::scalar::error::SparqlUDFCreationError;
 use rdf_fusion_functions::scalar::{
     ScalarSparqlFunctionArgs, SparqlUDFTypeSignatureBuilder,
 };
 use std::fmt::{Debug, Formatter};
+use std::sync::Arc;
 
 use crate::{GeometryFamily, GeometryFamilyArray};
 
@@ -28,19 +28,15 @@ pub const GEOF_GET_X: &str = "http://www.opengis.net/def/function/geosparql/getX
 
 pub const GEOF_GET_Y: &str = "http://www.opengis.net/def/function/geosparql/getY";
 
-pub fn get_x_udf(
-    encodings: RdfFusionEncodings,
-) -> Result<ScalarUDF, SparqlUDFCreationError> {
-    Ok(ScalarUDF::new_from_impl(CoordinateSparqlUDF::new(
+pub fn get_x_udf(encodings: RdfFusionEncodings) -> Arc<ScalarUDF> {
+    Arc::new(ScalarUDF::new_from_impl(CoordinateSparqlUDF::new(
         encodings,
         Axis::X,
     )))
 }
 
-pub fn get_y_udf(
-    encodings: RdfFusionEncodings,
-) -> Result<ScalarUDF, SparqlUDFCreationError> {
-    Ok(ScalarUDF::new_from_impl(CoordinateSparqlUDF::new(
+pub fn get_y_udf(encodings: RdfFusionEncodings) -> Arc<ScalarUDF> {
+    Arc::new(ScalarUDF::new_from_impl(CoordinateSparqlUDF::new(
         encodings,
         Axis::Y,
     )))
@@ -164,12 +160,11 @@ mod tests {
     use datafusion::arrow::array::StringArray;
     use rdf_fusion_encoding::plain_term::PlainTermArray;
     use rdf_fusion_encoding::typed_family::TypedFamilyArray;
-    use std::sync::Arc;
 
     const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
     const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
 
-    async fn run(udf: ScalarUDF) -> PlainTermArray {
+    async fn run(udf: Arc<ScalarUDF>) -> PlainTermArray {
         let encodings = create_default_encodings();
         let tf_encoding = Arc::clone(encodings.typed_family());
 
@@ -189,7 +184,7 @@ mod tests {
             .unwrap()
             .into_array_ref();
 
-        let batches = evaluate_function_for_test(input, Arc::new(udf))
+        let batches = evaluate_function_for_test(input, udf)
             .collect()
             .await
             .unwrap();
@@ -210,14 +205,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_x() {
-        let udf = get_x_udf(create_default_encodings()).unwrap();
+        let udf = get_x_udf(create_default_encodings());
         assert_eq!(udf.name(), GEOF_GET_X);
         assert_coordinate(&run(udf).await, 10.0);
     }
 
     #[tokio::test]
     async fn test_get_y() {
-        let udf = get_y_udf(create_default_encodings()).unwrap();
+        let udf = get_y_udf(create_default_encodings());
         assert_eq!(udf.name(), GEOF_GET_Y);
         assert_coordinate(&run(udf).await, 20.0);
     }
