@@ -3,9 +3,8 @@ use geo::Geometry;
 use proj::Transform;
 use rdf_fusion_common::DFResult;
 
-use crate::constants::{
-    crs::EPSG3857,
-    proj::{EPSG3857_PROJ, EPSG4326_PROJ, EPSG4979_PROJ, EPSG25832_PROJ},
+use crate::constants::proj::{
+    EPSG3857_PROJ, EPSG4326_PROJ, EPSG4979_PROJ, EPSG25832_PROJ,
 };
 
 /// Converts a supported CRS IRI to the equivalent [proj](https://proj.org/en/stable/) string.
@@ -44,10 +43,10 @@ pub fn transform_crs(
 
 /// Converts a geometry to a given CRS from `Web Mercator`.
 pub fn from_wm(g: Geometry, crs_to: &str) -> DFResult<Geometry> {
-    transform_crs(g, EPSG3857, iri_to_proj(crs_to)?)
+    transform_crs(g, EPSG3857_PROJ, iri_to_proj(crs_to)?)
 }
 
 /// Converts a geometry from a given CRS to `Web Mercator`.
 pub fn to_wm(g: Geometry, crs_from: &str) -> DFResult<Geometry> {
-    transform_crs(g, iri_to_proj(crs_from)?, EPSG3857)
+    transform_crs(g, iri_to_proj(crs_from)?, EPSG3857_PROJ)
 }
