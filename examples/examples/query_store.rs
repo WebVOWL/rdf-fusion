@@ -2,13 +2,13 @@ use anyhow::Context;
 use rdf_fusion::common::RdfFormat;
 use rdf_fusion::execution::results::QueryResultsFormat;
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
-use rdf_fusion::store::StoreBuilder;
+use rdf_fusion::store::Store;
 
 /// This example shows how to query RDF Fusion with SPARQL.
 #[tokio::main]
 pub async fn main() -> anyhow::Result<()> {
     // Load data from a file.
-    let store = StoreBuilder::new().in_memory().build()?;
+    let store = Store::new_in_memory();
     let file = tokio::fs::File::open("./examples/data/spiderman.ttl")
         .await
         .context("Could not find spiderman.ttl")?;

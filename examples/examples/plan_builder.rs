@@ -4,14 +4,14 @@ use rdf_fusion::common::{
 };
 use rdf_fusion::logical::{ActiveGraph, RdfFusionLogicalPlanBuilderContext};
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
-use rdf_fusion::store::StoreBuilder;
+use rdf_fusion::store::Store;
 
 /// This example shows how to use RDF Fusion's query builder for programmatically creating SPARQL
 /// queries.
 #[tokio::main]
 pub async fn main() -> anyhow::Result<()> {
     // Create a new in-memory instance
-    let store = StoreBuilder::new().in_memory().build()?;
+    let store = Store::new_in_memory();
     let engine = store.context().clone();
 
     // Load data file into storage

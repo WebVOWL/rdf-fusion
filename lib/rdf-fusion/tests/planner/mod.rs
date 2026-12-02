@@ -6,7 +6,7 @@ use object_store::memory::InMemory;
 use rdf_fusion::common::{GraphNameRef, NamedNode, Quad, RdfFormat};
 use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::execution::sparql::{QueryExplanation, QueryOptions};
-use rdf_fusion::store::{Store, StoreBuilder};
+use rdf_fusion::store::Store;
 use rdf_fusion_encoding::QuadStorageEncodingName;
 use rdf_fusion_execution::RdfFusionContextBuilder;
 use rdf_fusion_storage::quad_tables::QuadTableName;
@@ -68,10 +68,7 @@ impl StoreTestContext {
     /// Bootstraps a fresh, empty Store with the simple in-memory storage.
     pub fn new_in_memory() -> Self {
         Self {
-            store: StoreBuilder::new()
-                .in_memory()
-                .build()
-                .expect("building store should succeed"),
+            store: Store::new_in_memory(),
         }
     }
 

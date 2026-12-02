@@ -42,8 +42,7 @@ use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::execution::sparql::QueryOptions;
 use rdf_fusion::options::query_options_to_parser;
 use rdf_fusion::sparql_parser::parse_query;
-use rdf_fusion::storage::memory::MemoryQuadStorage;
-use rdf_fusion::store::{Store, StoreBuilder};
+use rdf_fusion::store::Store;
 use rdf_fusion_bench::benchmarks::BenchmarkName;
 use rdf_fusion_bench::benchmarks::bsbm::{BsbmBenchmark, ExploreUseCase, NumProducts};
 use rdf_fusion_bench::environment::RdfFusionBenchContext;
@@ -52,7 +51,6 @@ use spargebra::{Query, SparqlParser};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 use tokio::runtime::{Builder, Runtime};
 
@@ -215,10 +213,7 @@ fn load_dataset(data_dir: &Path) -> (Dataset, NamedOrBlankNode) {
 /// Creates an RDF Fusion [`Store`] on a [`MemoryQuadStorage`] that contains the quads of
 /// `dataset`.
 fn create_store(runtime: &Runtime, dataset: &Dataset) -> Store {
-    let store = StoreBuilder::new()
-        .with_storage(Arc::new(MemoryQuadStorage::new()))
-        .build()
-        .expect("building store should succeed");
+    let store = Store::new_in_memory();
     runtime
         .block_on(store.extend(dataset.iter().map(QuadRef::into_owned)))
         .unwrap();
