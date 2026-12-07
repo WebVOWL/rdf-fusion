@@ -3,11 +3,11 @@ name = "rdf-fusion-logical"
 version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = """
-RDF Fusion Logical Operators and Rewriting Rules
-"""
+description = "Logical plan operators and rewriting rules for RDF Fusion"
 
 [dependencies]
 datafusion.workspace = true
@@ -15,12 +15,12 @@ futures.workspace = true
 itertools.workspace = true
 rdf-fusion-extensions.workspace = true
 rdf-fusion-encoding.workspace = true
-rdf-fusion-functions.workspace = true
 rdf-fusion-common.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
+rdf-fusion-functions.workspace = true
 
 [lints]
 workspace = true

@@ -3,6 +3,8 @@ name = "rdf-fusion-wasm"
 version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 description = "JavaScript and WebAssembly bindings for RDF Fusion"
@@ -15,9 +17,8 @@ async-stream.workspace = true
 rdf-fusion.workspace = true
 datafusion.workspace = true
 url.workspace = true
-console_error_panic_hook = "0.1"
+console_error_panic_hook.workspace = true
 object_store = { workspace = true, features = ["http"] }
-oneshot.workspace = true
 bytes = { workspace = true }
 async-trait.workspace = true
 futures.workspace = true
@@ -53,6 +54,9 @@ getrandom_0_3 = { package = "getrandom", version = "0.3", features = [
   "wasm_js",
 ] }
 getrandom_0_2 = { package = "getrandom", version = "0.2", features = ["js"] }
+
+[lints]
+workspace = true
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"
