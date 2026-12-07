@@ -17,7 +17,6 @@ a SPARQL database and RDF toolkit
 [dependencies]
     datafusion.workspace=true
     futures.workspace=true
-    geo.workspace=true
     object_store.workspace=true
     rdf-fusion-common.workspace=true
     rdf-fusion-compute.workspace=true
@@ -32,7 +31,6 @@ a SPARQL database and RDF toolkit
     thiserror.workspace=true
     tokio.workspace=true
     url.workspace=true
-    wkt.workspace=true
 
 [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
     deltalake.workspace=true

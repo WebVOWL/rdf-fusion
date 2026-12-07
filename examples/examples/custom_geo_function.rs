@@ -1,16 +1,29 @@
 use anyhow::Context;
 use rdf_fusion::common::RdfFormat;
 use rdf_fusion::execution::results::QueryResultsFormat;
-use rdf_fusion::functions::geo_relation_udf;
-use rdf_fusion::functions::scalar::geo::relation::GeoRelationOp;
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
-use rdf_fusion::store::Store;
+use rdf_fusion::store::StoreBuilder;
+use rdf_fusion_geo::{GeoRelationOp, RdfFusionGeoExt, geo_relation_udf};
 use std::fmt::{Debug, Display, Formatter};
+
+// Make our custom functions.
+geo_relation_udf!(custom_geo_function1, CustomGeoFunctions::Within);
+geo_relation_udf!(custom_geo_function2, CustomGeoFunctions::Intersect);
 
 #[tokio::main]
 pub async fn main() -> anyhow::Result<()> {
+    // Create a store with the GeoSPARQL extension, which provides the geometry type
+    // our functions operate on, and register our custom functions.
+    let store = StoreBuilder::new()
+        .in_memory()
+        .with_extension(RdfFusionGeoExt)
+        .with_scalar_functions(vec![
+            Box::new(custom_geo_function1),
+            Box::new(custom_geo_function2),
+        ])
+        .build()?;
+
     // Load data from a file.
-    let store = Store::new_in_memory().await;
     let file = tokio::fs::File::open("./examples/data/park.ttl")
         .await
         .context("Could not find park.ttl")?;
@@ -18,16 +31,6 @@ pub async fn main() -> anyhow::Result<()> {
     store
         .load_from_reader(file, RdfFileScanOptions::with_format(RdfFormat::Turtle))
         .await?;
-
-    // Make our custom functions.
-    geo_relation_udf!(custom_geo_function1, CustomGeoFunctions::Within);
-    geo_relation_udf!(custom_geo_function2, CustomGeoFunctions::Intersect);
-
-    // Register our custom functions.
-    let context = store.context();
-    let registry = context.functions();
-    registry.register_udf(custom_geo_function1(context.encodings().clone())?)?;
-    registry.register_udf(custom_geo_function2(context.encodings().clone())?)?;
 
     // Run the SPARQL query.
     // Checks whether Alice or Bob are in the park.
@@ -40,7 +43,6 @@ pub async fn main() -> anyhow::Result<()> {
         FILTER(ex:within(?loc, ?shape))
     }
     ";
-    println!("{query}");
     let result = store.query(query).await?;
 
     // Serialize the result
@@ -51,8 +53,7 @@ pub async fn main() -> anyhow::Result<()> {
     let result = String::from_utf8(result_buffer)?;
 
     // Print the results.
-    println!("People in the park:");
-    print!("{result}");
+    println!("People in the park:\n\t{result}");
 
     Ok(())
 }

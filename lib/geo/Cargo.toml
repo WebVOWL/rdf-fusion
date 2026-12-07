@@ -1,0 +1,46 @@
+[package]
+    authors=[
+        "Emil Søgaard Larsen",
+        "Frederik Schnack Pretzmann",
+        "Louise Wolff",
+        "Manfred Haushøj Overby Dahl",
+        "Nikolas Frederik Niemi",
+    ]
+    description="""
+RDF Fusion GeoSPARQL Extension
+"""
+    edition.workspace=true
+    license.workspace=true
+    name="rdf-fusion-geo"
+    repository.workspace=true
+    rust-version.workspace=true
+    version.workspace=true
+
+[dependencies]
+    # REVIEW: Remember to align the Arrow version of this crate with the 
+    # main RDF Fusion crate when updating dependencies.
+    crs-definitions="0.6"
+    datafusion.workspace=true
+    geo={git="https://github.com/WebVOWL/geo", branch="geo-0.33.2", version="0.33.2"}
+    geo-traits={version="0.3", features=["geo-types"]}
+    geoarrow="0.9"                                                                    # uses Arrow v59
+    itertools.workspace=true
+    proj={version="0.32", features=["bundled_proj", "bundled_proj_sqlite"]}
+    rand.workspace=true
+    rdf-fusion-common.workspace=true
+    rdf-fusion-encoding.workspace=true
+    rdf-fusion-execution.workspace=true
+    rdf-fusion-extensions.workspace=true
+    rdf-fusion-functions.workspace=true
+    rdf-fusion-storage.workspace=true
+    tokio.workspace=true
+    uom="0.38.0"
+    wkt="0.14"
+
+[dev-dependencies]
+    criterion={workspace=true, features=["async_tokio"]}
+    insta.workspace=true
+    tokio.workspace=true
+
+[lints]
+    workspace=true

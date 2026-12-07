@@ -2927,9 +2927,9 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "filetime"
-version = "0.2.29"
+version = "0.2.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c287a33c7f0a620c38e641e7f60827713987b3c0f26e8ddc9462cc69cf75759"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
 dependencies = [
  "cfg-if",
  "libc",
@@ -4582,7 +4582,7 @@ dependencies = [
  "oxiri",
  "oxrdf",
  "ryu-js",
- "thiserror 1.0.69",
+ "thiserror 2.0.20",
  "tokio",
 ]
 
@@ -4595,7 +4595,7 @@ dependencies = [
  "oxilangtag",
  "oxiri",
  "rand 0.9.5",
- "thiserror 1.0.69",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -4608,7 +4608,7 @@ dependencies = [
  "oxrdf",
  "oxrdfxml",
  "oxttl",
- "thiserror 1.0.69",
+ "thiserror 2.0.20",
  "tokio",
 ]
 
@@ -4622,7 +4622,7 @@ dependencies = [
  "oxiri",
  "oxrdf",
  "quick-xml 0.37.5",
- "thiserror 1.0.69",
+ "thiserror 2.0.20",
  "tokio",
 ]
 
@@ -4636,7 +4636,7 @@ dependencies = [
  "oxilangtag",
  "oxiri",
  "oxrdf",
- "thiserror 1.0.69",
+ "thiserror 2.0.20",
  "tokio",
 ]
 
@@ -5192,7 +5192,6 @@ dependencies = [
  "datafusion",
  "deltalake",
  "futures",
- "geo",
  "insta",
  "object_store",
  "rand 0.10.2",
@@ -5212,7 +5211,6 @@ dependencies = [
  "tokio",
  "tokio-test",
  "url",
- "wkt",
 ]
 
 [[package]]
@@ -5305,18 +5303,12 @@ version = "0.3.0"
 dependencies = [
  "async-trait",
  "criterion",
- "crs-definitions",
  "datafusion",
  "foldhash 0.2.0",
- "geo",
- "geo-traits",
- "geoarrow",
  "insta",
- "proj",
  "rdf-fusion-common",
  "serde_json",
  "thiserror 2.0.20",
- "wkt",
 ]
 
 [[package]]
@@ -5329,6 +5321,7 @@ dependencies = [
  "futures",
  "insta",
  "rdf-fusion",
+ "rdf-fusion-geo",
  "tokio",
 ]
 
@@ -5379,16 +5372,11 @@ dependencies = [
  "async-trait",
  "base16ct",
  "criterion",
- "crs-definitions",
  "datafusion",
  "futures",
- "geo",
- "geo-traits",
- "geoarrow",
  "insta",
  "itertools 0.15.0",
  "md-5 0.11.0",
- "proj",
  "rand 0.10.2",
  "rdf-fusion-common",
  "rdf-fusion-compute",
@@ -5399,8 +5387,32 @@ dependencies = [
  "sha2",
  "thiserror 2.0.20",
  "tokio",
- "uom",
  "uuid",
+]
+
+[[package]]
+name = "rdf-fusion-geo"
+version = "0.3.0"
+dependencies = [
+ "criterion",
+ "crs-definitions",
+ "datafusion",
+ "geo",
+ "geo-traits",
+ "geoarrow",
+ "insta",
+ "itertools 0.15.0",
+ "proj",
+ "rand 0.10.2",
+ "rdf-fusion-common",
+ "rdf-fusion-encoding",
+ "rdf-fusion-execution",
+ "rdf-fusion-extensions",
+ "rdf-fusion-functions",
+ "rdf-fusion-storage",
+ "tokio",
+ "uom",
+ "wkt",
 ]
 
 [[package]]
@@ -6230,7 +6242,7 @@ dependencies = [
  "memchr",
  "oxrdf",
  "quick-xml 0.37.5",
- "thiserror 1.0.69",
+ "thiserror 2.0.20",
  "tokio",
 ]
 
@@ -6412,7 +6424,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
