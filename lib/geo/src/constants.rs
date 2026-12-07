@@ -1,4 +1,4 @@
-/// geo:wktLiteral. Used internally for testing.
+/// geo:wktLiteral.
 pub(crate) const GEO_WKT_LITERAL: &str =
     "http://www.opengis.net/ont/geosparql#wktLiteral";
 
