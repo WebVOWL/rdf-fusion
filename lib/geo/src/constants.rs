@@ -2,6 +2,18 @@
 pub(crate) const GEO_WKT_LITERAL: &str =
     "http://www.opengis.net/ont/geosparql#wktLiteral";
 
+/// geo:gmlLiteral.
+pub(crate) const GEO_GML_LITERAL: &str =
+    "http://www.opengis.net/ont/geosparql#gmlLiteral";
+
+/// geo:geoJSONLiteral.
+pub(crate) const GEO_GEOJSON_LITERAL: &str =
+    "http://www.opengis.net/ont/geosparql#geoJSONLiteral";
+
+/// geo:kmlLiteral.
+pub(crate) const GEO_KML_LITERAL: &str =
+    "http://www.opengis.net/ont/geosparql#kmlLiteral";
+
 pub(crate) mod proj {
     /// [proj](https://proj.org/en/stable/) string for the `CRS84` coordinate reference system.
     pub const EPSG4979_PROJ: &str = "EPSG:4979";

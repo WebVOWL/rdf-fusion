@@ -1,9 +1,12 @@
 #![cfg(test)]
 
+use futures::StreamExt;
 use geo::{Coord, CoordsIter, Polygon, coord};
 use insta::assert_snapshot;
+use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::store::{Store, StoreBuilder};
-use rdf_fusion_common::RdfFormat;
+use rdf_fusion_common::vocab::xsd;
+use rdf_fusion_common::{RdfFormat, Term};
 use rdf_fusion_execution::results::QueryResultsFormat;
 use rdf_fusion_geo::{RdfFusionGeoExt, WktLiteral, parse_wkt_literal};
 use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
@@ -16,12 +19,20 @@ use wkt::Wkt;
 
 // TODO: Always ensure first and last coordinate are different from each other
 // TODO: Different winding orders will produce incorrect results. Currently, we do not detect this which silently leads to incorrect results.
+const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
+
+const GEO_WKT_LITERAL: &str = "http://www.opengis.net/ont/geosparql#wktLiteral";
+const GEO_GML_LITERAL: &str = "http://www.opengis.net/ont/geosparql#gmlLiteral";
+const GEO_GEOJSON_LITERAL: &str = "http://www.opengis.net/ont/geosparql#geoJSONLiteral";
+const GEO_KML_LITERAL: &str = "http://www.opengis.net/ont/geosparql#kmlLiteral";
+
 const DATA: &str = r#"
 @prefix ex: <http://example.com/> .
 @prefix geo: <http://www.opengis.net/ont/geosparql#> .
 
 ex:alice ex:location "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (10 20)"^^geo:wktLiteral .
 ex:bob ex:location "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (5 2)"^^geo:wktLiteral .
+ex:carol ex:gmlLocation "<gml:Point xmlns:gml='http://www.opengis.net/gml/3.2'><gml:pos>3 1</gml:pos></gml:Point>"^^geo:gmlLiteral .
 
 ex:street ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> LINESTRING(8 6, 14 2)"^^geo:wktLiteral .
 
@@ -40,6 +51,115 @@ ex:left_id ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0, 
 ex:sep_pcs ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((14 10, 14 14, 18 14, 18 10))"^^geo:wktLiteral .
 "#;
 
+const GEOJSON_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:geojson_alice ex:location
+  """{"type":"Point","coordinates":[10,20]}"""
+  ^^geo:geoJSONLiteral .
+
+ex:geojson_bob ex:location
+  """{"type":"Point","coordinates":[5,2]}"""
+  ^^geo:geoJSONLiteral .
+
+ex:geojson_park ex:shape
+  """{
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [0, 0],
+        [10, 0],
+        [10, 10],
+        [0, 0]
+      ]
+    ]
+  }"""
+  ^^geo:geoJSONLiteral .
+"#;
+
+const FEATURE_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:geojson_feature_alice ex:location
+  """{
+    "type": "Feature",
+    "properties": {
+      "name": "Alice"
+    },
+    "geometry": {
+      "type": "Point",
+      "coordinates": [12, 34]
+    }
+  }"""
+  ^^geo:geoJSONLiteral .
+"#;
+
+const KML_POINT_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:kml_alice ex:location
+  """<Point>
+       <coordinates>10,20,0</coordinates>
+     </Point>"""
+  ^^geo:kmlLiteral .
+"#;
+
+const KML_WITHIN_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:kml_bob ex:location
+  """<Point>
+       <coordinates>5,2,0</coordinates>
+     </Point>"""
+  ^^geo:kmlLiteral .
+
+ex:kml_park ex:shape
+  """<Polygon>
+       <outerBoundaryIs>
+         <LinearRing>
+           <coordinates>
+             0,0,0 10,0,0 10,10,0 0,0,0
+           </coordinates>
+         </LinearRing>
+       </outerBoundaryIs>
+     </Polygon>"""
+  ^^geo:kmlLiteral .
+"#;
+
+const KML_POINT_WKT_PARK_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:kml_bob ex:location
+  """<Point><coordinates>5,2,0</coordinates></Point>"""
+  ^^geo:kmlLiteral .
+
+ex:wkt_park ex:shape
+  "POLYGON ((0 0, 10 0, 10 10, 0 0))"
+  ^^geo:wktLiteral .
+"#;
+
+const MIXED_POINT_DATA: &str = r#"
+@prefix ex: <http://example.com/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+ex:wkt_person ex:location
+  "POINT (5 2)"
+  ^^geo:wktLiteral .
+
+ex:geojson_person ex:location
+  """{"type":"Point","coordinates":[5,2]}"""
+  ^^geo:geoJSONLiteral .
+
+ex:kml_person ex:location
+  """<Point><coordinates>5,2,0</coordinates></Point>"""
+  ^^geo:kmlLiteral .
+"#;
+
 const PREFIXES: &str = r#"
 PREFIX ex:   <http://example.com/>
 PREFIX geo:  <http://www.opengis.net/ont/geosparql#>
@@ -47,17 +167,50 @@ PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 "#;
 
 async fn store_with_data() -> Result<Store, Box<dyn Error>> {
+    store_with(DATA).await
+}
+
+/// Creates a store with the GeoSPARQL extension and the given Turtle data.
+async fn store_with(data: &str) -> Result<Store, Box<dyn Error>> {
     let store = StoreBuilder::new()
         .in_memory()
         .with_extension(RdfFusionGeoExt)
         .build()?;
     store
         .load_from_reader(
-            DATA.as_bytes(),
+            std::io::Cursor::new(data.to_owned().into_bytes()),
             RdfFileScanOptions::with_format(RdfFormat::Turtle),
         )
         .await?;
     Ok(store)
+}
+
+/// Returns the bindings of the variables for each solution of the query.
+async fn select(
+    store: &Store,
+    query: &str,
+    vars: &[&str],
+) -> Result<Vec<Vec<Option<Term>>>, Box<dyn Error>> {
+    let QueryResults::Solutions(mut solutions) =
+        store.query(&format!("{PREFIXES}{query}")).await?
+    else {
+        panic!("Expected QueryResults::Solutions");
+    };
+
+    let mut rows = Vec::new();
+    while let Some(solution) = solutions.next().await {
+        let solution = solution?;
+        rows.push(vars.iter().map(|v| solution.get(*v).cloned()).collect());
+    }
+    Ok(rows)
+}
+
+fn assert_double(term: &Option<Term>, expected: f64) {
+    let Some(Term::Literal(literal)) = term else {
+        panic!("Expected a literal, got {term:?}");
+    };
+    assert_eq!(literal.datatype().as_str(), XSD_DOUBLE);
+    assert_eq!(literal.value().parse::<f64>().unwrap(), expected);
 }
 
 async fn query_store(store: Store, query: &str) -> Result<String, Box<dyn Error>> {
@@ -744,5 +897,512 @@ async fn test_geo_filter_on_coordinate() -> Result<(), Box<dyn Error>> {
     s
     http://example.com/alice
     ");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_gml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?x ?inside WHERE {
+            ex:carol ex:gmlLocation ?loc .
+            BIND(geof:getX(?loc) AS ?x)
+            BIND(geof:sfWithin(?loc, \"POLYGON ((0 0, 10 0, 10 10, 0 0))\"^^geo:wktLiteral) AS ?inside)
+        }",
+        &["x", "inside"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_double(&rows[0][0], 3.0);
+    let Some(Term::Literal(literal)) = &rows[0][1] else {
+        panic!("Expected a literal, got {:?}", rows[0][1]);
+    };
+    assert_eq!(literal.value(), "true");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geometry_keeps_its_lexical_form() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?g WHERE {
+            { ex:alice ex:location ?loc } UNION { ex:carol ex:gmlLocation ?loc }
+            BIND(IF(true, ?loc, ?loc) AS ?g)
+        }",
+        &["g"],
+    )
+    .await?;
+
+    let mut values = rows
+        .iter()
+        .map(|row| {
+            let Some(Term::Literal(literal)) = &row[0] else {
+                panic!("Expected a literal, got {:?}", row[0]);
+            };
+            literal.value().to_owned()
+        })
+        .collect::<Vec<_>>();
+    values.sort();
+    assert_eq!(
+        values,
+        [
+            "<gml:Point xmlns:gml='http://www.opengis.net/gml/3.2'><gml:pos>3 1</gml:pos></gml:Point>",
+            "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (10 20)",
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_distinct_keeps_different_lexical_forms() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT DISTINCT ?g WHERE {
+            VALUES ?loc { \"POINT (1 2)\"^^geo:wktLiteral \"POINT(1 2)\"^^geo:wktLiteral }
+            BIND(IF(true, ?loc, ?loc) AS ?g)
+        }",
+        &["g"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 2);
+    Ok(())
+}
+
+/// Returns the value of the literal and checks its datatype.
+fn literal_value<'a>(term: &'a Option<Term>, datatype: &str) -> &'a str {
+    let Some(Term::Literal(literal)) = term else {
+        panic!("Expected a literal, got {term:?}");
+    };
+    assert_eq!(literal.datatype().as_str(), datatype);
+    literal.value()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_converts_the_values_of_as_gml() -> Result<(), Box<dyn Error>> {
+    // The arc would be linearized if the literal was written anew.
+    // A GML 3.2 curve, which is returned as it is. Other GML literals would be written anew.
+    let arc = "<gml:Curve gml:id='c' xmlns:gml='http://www.opengis.net/gml/3.2' srsName='http://www.opengis.net/def/crs/OGC/1.3/CRS84'><gml:segments><gml:Arc><gml:posList>1 0 0 1 -1 0</gml:posList></gml:Arc></gml:segments></gml:Curve>";
+    let store = store_with(&format!(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:arc geo:asGML "{arc}"^^geo:gmlLiteral ."#
+    ))
+    .await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?gml ?wkt WHERE {
+            ?geometry geo:asGML ?value .
+            BIND(geof:asGML(?value) AS ?gml)
+            BIND(geof:asWKT(?value) AS ?wkt)
+        }",
+        &["gml", "wkt"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    // GML literals are returned as they are.
+    assert_eq!(literal_value(&rows[0][0], GEO_GML_LITERAL), arc);
+    // As WKT, the half circle becomes a line string of 65 points.
+    let wkt = literal_value(&rows[0][1], GEO_WKT_LITERAL);
+    assert!(wkt.starts_with("LINESTRING(1 0,"), "{wkt}");
+    assert!(wkt.ends_with(",-1 0)"), "{wkt}");
+    assert_eq!(wkt.matches(',').count(), 64, "{wkt}");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_as_gml_function() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        r#"SELECT ?gml ?profiled ?unsupported ?web_mercator WHERE {
+            BIND("POINT (10 20)"^^geo:wktLiteral AS ?loc)
+            BIND(geof:asGML(?loc) AS ?gml)
+            BIND(geof:asGML(?loc, "3.2.1") AS ?profiled)
+            BIND(geof:asGML(?loc, "2.1.2") AS ?unsupported)
+            ex:alice ex:location ?alice .
+            BIND(geof:asGML(?alice) AS ?web_mercator)
+        }"#,
+        &["gml", "profiled", "unsupported", "web_mercator"],
+    )
+    .await?;
+
+    let expected = r#"<gml:Point gml:id="g0" xmlns:gml="http://www.opengis.net/gml/3.2" srsName="http://www.opengis.net/def/crs/OGC/1.3/CRS84"><gml:pos>10 20</gml:pos></gml:Point>"#;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(literal_value(&rows[0][0], GEO_GML_LITERAL), expected);
+    assert_eq!(literal_value(&rows[0][1], GEO_GML_LITERAL), expected);
+    assert_eq!(rows[0][2], None);
+    // The coordinate reference system is kept.
+    assert_eq!(
+        literal_value(&rows[0][3], GEO_GML_LITERAL),
+        r#"<gml:Point gml:id="g0" xmlns:gml="http://www.opengis.net/gml/3.2" srsName="http://www.opengis.net/def/crs/EPSG/0/3857"><gml:pos>10 20</gml:pos></gml:Point>"#
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_as_wkt_function() -> Result<(), Box<dyn Error>> {
+    let store = store_with_data().await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?wkt ?roundtrip ?web_mercator WHERE {
+            ex:carol ex:gmlLocation ?carol .
+            ex:alice ex:location ?alice .
+            BIND(geof:asWKT(?carol) AS ?wkt)
+            BIND(geof:asWKT(geof:asGML(\"POINT (10 20)\"^^geo:wktLiteral)) AS ?roundtrip)
+            BIND(geof:asWKT(?alice) AS ?web_mercator)
+        }",
+        &["wkt", "roundtrip", "web_mercator"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(literal_value(&rows[0][0], GEO_WKT_LITERAL), "POINT(3 1)");
+    assert_eq!(literal_value(&rows[0][1], GEO_WKT_LITERAL), "POINT(10 20)");
+    // WKT literals are returned as they are, including their coordinate reference system.
+    assert_eq!(
+        literal_value(&rows[0][2], GEO_WKT_LITERAL),
+        "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (10 20)"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_as_geojson_and_as_kml_functions() -> Result<(), Box<dyn Error>> {
+    let store = store_with(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:a ex:shape "POINT Z (1 2 3)"^^geo:wktLiteral .
+        ex:b ex:shape """{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[0,0],[1,1,5]]}}"""^^geo:geoJSONLiteral .
+        ex:c ex:shape "<Placemark><name>A</name><Point><coordinates>3,4</coordinates></Point></Placemark>"^^geo:kmlLiteral .
+        ex:d ex:shape "POINT M (1 2 3)"^^geo:wktLiteral ."#,
+    )
+    .await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?s ?geojson ?kml WHERE {
+            ?s ex:shape ?shape .
+            BIND(geof:asGeoJSON(?shape) AS ?geojson)
+            BIND(geof:asKML(?shape) AS ?kml)
+        }
+        ORDER BY ?s",
+        &["s", "geojson", "kml"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 4);
+    let expected = [
+        (
+            r#"{"type":"Point","coordinates":[1,2,3]}"#,
+            r#"<Point xmlns="http://www.opengis.net/kml/2.2"><coordinates>1,2,3</coordinates></Point>"#,
+        ),
+        // The missing Z value is 0.
+        (
+            r#"{"type":"LineString","coordinates":[[0,0,0],[1,1,5]]}"#,
+            r#"<LineString xmlns="http://www.opengis.net/kml/2.2"><coordinates>0,0,0 1,1,5</coordinates></LineString>"#,
+        ),
+        (
+            r#"{"type":"Point","coordinates":[3,4]}"#,
+            r#"<Point xmlns="http://www.opengis.net/kml/2.2"><coordinates>3,4</coordinates></Point>"#,
+        ),
+    ];
+    for (row, (geojson, kml)) in rows.iter().zip(expected) {
+        assert_eq!(literal_value(&row[1], GEO_GEOJSON_LITERAL), geojson);
+        assert_eq!(literal_value(&row[2], GEO_KML_LITERAL), kml);
+    }
+    // Neither format has M values.
+    assert_eq!(rows[3][1..], [None, None]);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_get_x_from_geojson_point() -> Result<(), Box<dyn Error>> {
+    let store = store_with(GEOJSON_DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?x WHERE {
+            ex:geojson_alice ex:location ?loc .
+            BIND(geof:getX(?loc) AS ?x)
+        }",
+        &["x"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_double(&rows[0][0], 10.0);
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_get_x_from_geojson_feature() -> Result<(), Box<dyn Error>> {
+    let store = store_with(FEATURE_DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?x WHERE {
+            ex:geojson_feature_alice ex:location ?loc .
+            BIND(geof:getX(?loc) AS ?x)
+        }",
+        &["x"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_double(&rows[0][0], 12.0);
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_mixed_wkt_and_geojson_points() -> Result<(), Box<dyn Error>> {
+    let store = store_with(&format!("{DATA}{GEOJSON_DATA}")).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?person WHERE {
+            ?person ex:location ?location .
+            FILTER(geof:getX(?location) > 5)
+        }",
+        &["person"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 2);
+
+    let people = rows
+        .iter()
+        .filter_map(|row| row[0].as_ref().map(ToString::to_string))
+        .collect::<Vec<_>>();
+
+    assert!(people.contains(&"<http://example.com/alice>".to_string()));
+    assert!(people.contains(&"<http://example.com/geojson_alice>".to_string()));
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geojson_point_within_geojson_polygon() -> Result<(), Box<dyn Error>> {
+    let store = store_with(GEOJSON_DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?inside WHERE {
+            ex:geojson_bob ex:location ?point .
+            ex:geojson_park ex:shape ?park .
+            BIND(geof:sfWithin(?point, ?park) AS ?inside)
+        }",
+        &["inside"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+
+    let Some(Term::Literal(literal)) = &rows[0][0] else {
+        panic!("Expected a literal, got {:?}", rows[0][0]);
+    };
+
+    assert_eq!(literal.value(), "true");
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_get_x_from_kml_point() -> Result<(), Box<dyn Error>> {
+    let store = store_with(KML_POINT_DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?x WHERE {
+            ex:kml_alice ex:location ?location .
+            BIND(geof:getX(?location) AS ?x)
+        }",
+        &["x"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+    assert_double(&rows[0][0], 10.0);
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_kml_point_within_kml_polygon() -> Result<(), Box<dyn Error>> {
+    let store = store_with(KML_WITHIN_DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?inside WHERE {
+            ex:kml_bob ex:location ?point .
+            ex:kml_park ex:shape ?park .
+            BIND(geof:sfWithin(?point, ?park) AS ?inside)
+        }",
+        &["inside"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+
+    let Some(Term::Literal(literal)) = &rows[0][0] else {
+        panic!("Expected a boolean literal, got {:?}", rows[0][0]);
+    };
+
+    assert_eq!(literal.value(), "true");
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_kml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
+    let store = store_with(KML_POINT_WKT_PARK_DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?inside WHERE {
+            ex:kml_bob ex:location ?point .
+            ex:wkt_park ex:shape ?park .
+            BIND(geof:sfWithin(?point, ?park) AS ?inside)
+        }",
+        &["inside"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 1);
+
+    let Some(Term::Literal(literal)) = &rows[0][0] else {
+        panic!("Expected a boolean literal, got {:?}", rows[0][0]);
+    };
+
+    assert_eq!(literal.value(), "true");
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_mixed_wkt_geojson_and_kml_points() -> Result<(), Box<dyn Error>> {
+    let store = store_with(MIXED_POINT_DATA).await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?person WHERE {
+            ?person ex:location ?location .
+            FILTER(geof:getX(?location) > 4.9)
+            FILTER(geof:getX(?location) < 5.1)
+        }",
+        &["person"],
+    )
+    .await?;
+
+    let mut people = rows
+        .iter()
+        .filter_map(|row| row[0].as_ref().map(ToString::to_string))
+        .collect::<Vec<_>>();
+
+    people.sort();
+
+    assert_eq!(
+        people,
+        vec![
+            "<http://example.com/geojson_person>",
+            "<http://example.com/kml_person>",
+            "<http://example.com/wkt_person>",
+        ]
+    );
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geometry_type_is_parsed_from_the_literal() -> Result<(), Box<dyn Error>> {
+    // GeoArrow stores the collection as a point, and cannot convert an empty point.
+    let store = store_with(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:collection ex:shape "GEOMETRYCOLLECTION (POINT (1 2))"^^geo:wktLiteral .
+        ex:empty ex:shape "POINT EMPTY"^^geo:wktLiteral ."#,
+    )
+    .await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?shape ?type WHERE {
+            ?s ex:shape ?shape .
+            BIND(geof:geometryType(?shape) AS ?type)
+        }
+        ORDER BY ?s",
+        &["shape", "type"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        literal_value(&rows[0][1], xsd::ANY_URI.as_str()),
+        "http://www.opengis.net/ont/sf#GeometryCollection"
+    );
+    assert_eq!(
+        literal_value(&rows[1][1], xsd::ANY_URI.as_str()),
+        "http://www.opengis.net/ont/sf#Point"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_invalid_geojson_and_kml_literals_are_unbound() -> Result<(), Box<dyn Error>>
+{
+    // The kml crate hung on an unclosed element and panicked on a point whose last coordinates
+    // are empty, and the geojson crate panicked on a position with a single value.
+    let store = store_with(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:a ex:shape "<Point><coordinates>1,2</coordinates>"^^geo:kmlLiteral .
+        ex:b ex:shape "<Point><coordinates>1,2</coordinates><coordinates></coordinates></Point>"^^geo:kmlLiteral .
+        ex:c ex:shape """{"type":"LineString","coordinates":[[1],[2,3]]}"""^^geo:geoJSONLiteral .
+        ex:d ex:shape "<foo>bar</foo>"^^geo:kmlLiteral .
+        ex:e ex:shape "<Point><coordinates>NaN,2</coordinates></Point>"^^geo:kmlLiteral .
+        ex:f ex:shape "<MultiGeometry><Point><coordinates>1,2,3</coordinates></Point></MultiGeometry>"^^geo:kmlLiteral ."#,
+    )
+    .await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?s ?x ?wkt ?type WHERE {
+            ?s ex:shape ?shape .
+            BIND(geof:getX(?shape) AS ?x)
+            BIND(geof:asWKT(?shape) AS ?wkt)
+            BIND(geof:geometryType(?shape) AS ?type)
+        }
+        ORDER BY ?s",
+        &["s", "x", "wkt", "type"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 6);
+    // The invalid literals are unbound for all functions.
+    for row in &rows[..5] {
+        assert_eq!(row[1..], [None, None, None], "{row:?}");
+    }
+    // A multi geometry with a single member stays a collection, and keeps its Z value.
+    assert_eq!(
+        literal_value(&rows[5][2], GEO_WKT_LITERAL),
+        "GEOMETRYCOLLECTION Z(POINT Z(1 2 3))"
+    );
+    assert_eq!(
+        literal_value(&rows[5][3], xsd::ANY_URI.as_str()),
+        "http://www.opengis.net/ont/sf#GeometryCollection"
+    );
     Ok(())
 }
