@@ -2,6 +2,7 @@ use axum_test::TestServer;
 use criterion::{Criterion, criterion_group, criterion_main};
 use rdf_fusion::common::{GraphName, NamedNode, NamedOrBlankNode, Quad, Term};
 use rdf_fusion::encoding::QuadStorageEncodingName;
+use rdf_fusion::execution::RdfFusionContextBuilder;
 use rdf_fusion::storage::delta::DeltaQuadsStorage;
 use rdf_fusion::store::{Store, StoreBuilder};
 use rdf_fusion_web::{AppState, create_router};
@@ -60,8 +61,8 @@ criterion_main!(encode_results);
 async fn new_delta_store() -> Store {
     let storage =
         DeltaQuadsStorage::new_in_memory(QuadStorageEncodingName::ObjectId, vec![]).await;
-    StoreBuilder::new()
+    RdfFusionContextBuilder::new()
         .with_storage(Arc::new(storage))
-        .build()
+        .try_into()
         .expect("building store should succeed")
 }

@@ -11,6 +11,7 @@ use rdf_fusion::encoding::{
     DowncastEncodingArgs, EncodingArray, EncodingName, RdfFusionEncodings, TermEncoding,
     detect_encoding_from_types,
 };
+use rdf_fusion::execution::RdfFusionContextBuilder;
 use rdf_fusion::execution::results::QueryResultsFormat;
 use rdf_fusion::extensions::functions::FunctionName;
 use rdf_fusion::functions::scalar::args::ScalarSparqlFunctionArgs;
@@ -30,10 +31,10 @@ pub async fn main() -> anyhow::Result<()> {
     };
 
     // Build a store with our new function.
-    let store = StoreBuilder::new()
+    let store: Store = RdfFusionContextBuilder::default()
         .in_memory()
         .with_scalar_functions(vec![Box::new(contains_spider_udf)])
-        .build()?;
+        .try_into()?;
 
     // Load data from a file.
     let file = tokio::fs::File::open("./examples/data/spiderman.ttl")
@@ -177,7 +178,6 @@ mod tests {
     use insta::assert_snapshot;
     use rdf_fusion::common::RdfFormat;
     use rdf_fusion::execution::results::QueryResultsFormat;
-    use rdf_fusion::store::StoreBuilder;
     use tokio::fs::File;
 
     #[tokio::test]
@@ -187,10 +187,10 @@ mod tests {
             Arc::new(udf)
         };
 
-        let store = StoreBuilder::new()
+        let store: Store = RdfFusionContextBuilder::default()
             .in_memory()
             .with_scalar_functions(vec![Box::new(contains_spider_udf)])
-            .build()?;
+            .try_into()?;
 
         let file_path = "./data/spiderman.ttl";
         let file = File::open(file_path)

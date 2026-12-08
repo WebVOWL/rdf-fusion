@@ -17,6 +17,7 @@ use rdf_fusion::encoding::{
     EncodingName, EncodingScalar, RdfFusionEncodings, TermEncoding,
     detect_encoding_from_types,
 };
+use rdf_fusion::execution::RdfFusionContextBuilder;
 use rdf_fusion::execution::results::QueryResultsFormat;
 use rdf_fusion::extensions::functions::FunctionName;
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
@@ -34,10 +35,10 @@ pub async fn main() -> anyhow::Result<()> {
     };
 
     // Build a store with our new function.
-    let store = StoreBuilder::new()
+    let store: Store = RdfFusionContextBuilder::default()
         .in_memory()
         .with_aggregate_functions(vec![Box::new(count_spider_udaf)])
-        .build()?;
+        .try_into()?;
 
     // Load data from a file.
     let file = tokio::fs::File::open("./examples/data/spiderman.ttl")
@@ -235,10 +236,10 @@ mod tests {
             Arc::new(udf)
         };
 
-        let store = StoreBuilder::new()
+        let store: Store = RdfFusionContextBuilder::default()
             .in_memory()
             .with_aggregate_functions(vec![Box::new(count_spider_udaf)])
-            .build()?;
+            .try_into()?;
 
         let file = File::open("./data/spiderman.ttl")
             .await

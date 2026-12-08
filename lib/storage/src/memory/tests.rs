@@ -19,9 +19,9 @@ use datafusion::physical_plan::{
 };
 use datafusion::prelude::{SessionConfig, SessionContext};
 use rdf_fusion_common::{
-    ActiveGraph, BlankNode, BlankNodeMatchingMode, GraphName, Literal, NamedNode,
-    NamedNodePattern, NamedNodeRef, Quad, QuadPattern, Term, TermPattern, TriplePattern,
-    Variable,
+    ActiveGraph, BlankNode, BlankNodeMatchingMode, Dataset, GraphName, Literal,
+    NamedNode, NamedNodePattern, NamedNodeRef, Quad, QuadPattern, Term, TermPattern,
+    TriplePattern, Variable,
 };
 use rdf_fusion_encoding::EncodingArray;
 use rdf_fusion_encoding::plain_term::PLAIN_TERM_ENCODING;
@@ -37,6 +37,24 @@ use std::sync::Arc;
 
 const EX: NamedNodeRef<'static> = NamedNodeRef::new_unchecked("http://example.com/ex");
 const G: NamedNodeRef<'static> = NamedNodeRef::new_unchecked("http://example.com/g");
+
+#[tokio::test]
+async fn from_dataset_populates_quads_and_named_graphs() {
+    let mut dataset = Dataset::new();
+    dataset.insert(&quad("a"));
+    dataset.insert(&quad_in("b", G));
+    let bnode_graph = BlankNode::new_unchecked("bg");
+    dataset.insert(&Quad::new(EX, EX, example_iri("c"), bnode_graph));
+
+    let storage = MemoryQuadStorage::from_dataset(dataset);
+    let session = SessionContext::new().state();
+    let snapshot = storage.snapshot().await.unwrap();
+
+    assert_eq!(snapshot.len(&session).await.unwrap(), 3);
+    let graphs_plan = snapshot.named_graphs(&session).await.unwrap();
+    let batches = collect(graphs_plan, session.task_ctx()).await.unwrap();
+    assert_eq!(count_rows(&batches), 2);
+}
 
 #[tokio::test]
 async fn insert_counts_duplicates_once() {
@@ -361,7 +379,15 @@ async fn scan_restricts_lookups_with_dynamic_in_list_filter() {
         )
         .unwrap();
     assert!(matches!(result.filters[..], [PushedDown::No]));
-    let plan = result.updated_node.unwrap();
+    // The filter is added to the scan in place, such that the operators above the scan do not have
+    // to be rebuilt.
+    assert!(result.updated_node.is_none());
+    assert!(
+        datafusion::physical_plan::displayable(plan.as_ref())
+            .one_line()
+            .to_string()
+            .contains("dynamic_filters")
+    );
 
     // Before the filter is updated (e.g., the build side is not collected), all quads are scanned.
     assert_eq!(count_rows(&fixture.execute(Arc::clone(&plan)).await), 7);
@@ -392,7 +418,7 @@ async fn scan_restricts_lookups_with_dynamic_in_list_filter() {
         .unwrap();
 
     assert_eq!(
-        rows(&fixture.execute(plan).await),
+        rows(&fixture.execute(Arc::clone(&plan)).await),
         vec![
             vec![
                 "<http://example.com/a>",
@@ -408,6 +434,18 @@ async fn scan_restricts_lookups_with_dynamic_in_list_filter() {
             vec!["_:y", "<http://example.com/ex>", "_:x"],
         ]
     );
+
+    // Resetting state returns a fresh scan without the pushed-down dynamic filters and does not
+    // mutate the original plan.
+    let reset = Arc::clone(&plan).reset_state().unwrap();
+    assert!(
+        !datafusion::physical_plan::displayable(reset.as_ref())
+            .one_line()
+            .to_string()
+            .contains("dynamic_filters")
+    );
+    assert_eq!(count_rows(&fixture.execute(reset).await), 7);
+    assert_eq!(count_rows(&fixture.execute(plan).await), 4);
 }
 
 /// Compares the scan with filtering and projecting all quads in DataFusion, which is how the

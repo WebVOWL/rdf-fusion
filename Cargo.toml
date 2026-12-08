@@ -101,6 +101,7 @@
 
     assert_cmd="2.2"
     criterion={version="0.8", features=["async_tokio"]}
+    gungraun="0.20"
     insta={version="1.49", features=["filters"]}
     prettytable-rs="0.10"
     quick-xml="0.37"
@@ -213,6 +214,13 @@
   strip=false
 
   [profile.profiling-nonlto.package.snmalloc-sys]
+    debug=false
+
+[profile.bench]
+  debug="line-tables-only"
+  strip=false
+
+  [profile.bench.package.snmalloc-sys]
     debug=false
 
   [workspace.lints.clippy]

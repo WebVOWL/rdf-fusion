@@ -3,50 +3,49 @@ use datafusion::execution::runtime_env::{RuntimeEnv, RuntimeEnvBuilder};
 use datafusion::prelude::SessionConfig;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_common::config::RdfFusionOptions;
-use rdf_fusion_encoding::typed_family::{
-    TypedFamilyEncoding, TypedFamilyEncodingRef, TypedFamilyRef,
-};
+use rdf_fusion_encoding::typed_family::{TypedFamilyEncoding, TypedFamilyRef};
 use rdf_fusion_extensions::storage::QuadStorage;
 use rdf_fusion_extensions::{FnAggregateUDF, FnScalarUDF};
+use rdf_fusion_storage::memory::MemoryQuadStorage;
+use std::iter::once;
 use std::sync::Arc;
 use url::Url;
 
 /// A builder for creating a new [`RdfFusionContext`] instance.
 pub struct RdfFusionContextBuilder {
-    quad_storage: Arc<dyn QuadStorage>,
+    storage: Option<Arc<dyn QuadStorage>>,
     session_config: Option<SessionConfig>,
     query_runtime: Option<Arc<RuntimeEnv>>,
     register_in_memory_store: bool,
-    typed_family_encoding: Option<TypedFamilyEncodingRef>,
     scalar_functions: Vec<FnScalarUDF>,
     aggregate_functions: Vec<FnAggregateUDF>,
+    typed_families: Vec<TypedFamilyRef>,
+}
+
+impl Default for RdfFusionContextBuilder {
+    fn default() -> Self {
+        Self::new().with_single_partition_session_config()
+    }
 }
 
 impl RdfFusionContextBuilder {
-    /// Creates a new builder with the given quad storage.
-    pub fn new(quad_storage: Arc<dyn QuadStorage>) -> Self {
+    /// Creates a new builder.
+    pub fn new() -> Self {
         Self {
-            quad_storage,
+            storage: None,
             session_config: None,
             query_runtime: None,
             register_in_memory_store: true,
-            typed_family_encoding: None,
             scalar_functions: Vec::new(),
             aggregate_functions: Vec::new(),
+            typed_families: Vec::new(),
         }
     }
 
-    /// Creates a new builder with the given quad storage and loads the config from the environment.
-    pub fn new_from_env(quad_storage: Arc<dyn QuadStorage>) -> DFResult<Self> {
-        Ok(Self {
-            quad_storage,
-            session_config: Some(session_config_from_env_for_rdf_fusion()?),
-            query_runtime: None,
-            register_in_memory_store: true,
-            typed_family_encoding: None,
-            scalar_functions: Vec::new(),
-            aggregate_functions: Vec::new(),
-        })
+    /// Creates a new builder and loads its [`SessionConfig`] from the environment.
+    pub fn new_from_env() -> DFResult<Self> {
+        Ok(Self::new()
+            .with_session_config(Some(session_config_from_env_for_rdf_fusion()?)))
     }
 
     /// Sets the DataFusion [`SessionConfig`] for this RDF Fusion instance.
@@ -63,6 +62,8 @@ impl RdfFusionContextBuilder {
         apply_rdf_fusion_parquet_defaults(&mut session_config);
         let options = session_config.options_mut();
         options.execution.parquet.pushdown_filters = true;
+        // The BGP planner orders the joins itself (see `session_config_from_env_for_rdf_fusion`).
+        options.optimizer.join_reordering = false;
         self.with_session_config(Some(session_config))
     }
 
@@ -73,23 +74,43 @@ impl RdfFusionContextBuilder {
         self
     }
 
+    /// Sets the storage backend of this RDF Fusion instance.
+    pub fn with_storage(mut self, storage: Arc<dyn QuadStorage>) -> Self {
+        self.storage = Some(storage);
+        self
+    }
+
+    /// Creates a simple in-memory storage for small datasets (e.g., in tests).
+    ///
+    /// The storage keeps all quads in an indexed in-memory dataset. It is not designed for large
+    /// datasets. See [`MemoryQuadStorage`] for details.
+    ///
+    /// For larger datasets, use [`Self::with_storage`] with a scalable storage (e.g., the Delta
+    /// Lake storage).
+    pub fn in_memory(self) -> Self {
+        self.with_storage(Arc::new(MemoryQuadStorage::new()))
+    }
+
     /// Sets whether an in-memory object store should be registered.
-    pub fn with_register_in_memory_store(
-        mut self,
-        register_in_memory_store: bool,
-    ) -> Self {
+    ///
+    /// This in-memory store is used by the Parquet and DeltaQuads storage backends.
+    ///
+    /// Enabled by default.
+    pub fn with_in_memory_object_store(mut self, register_in_memory_store: bool) -> Self {
         self.register_in_memory_store = register_in_memory_store;
         self
     }
 
-    /// Sets the [`TypedFamilyEncoding`] used for this RDF Fusion instance.
+    /// Add extra [typed families](rdf_fusion_encoding::typed_family::TypedFamily) to this RDF Fusion instance.
     ///
     /// This controls the types of [`TypedFamily`](rdf_fusion_encoding::typed_family::TypedFamily) RDF Fusion is
     /// able to process, e.g. [`DateTime`](rdf_fusion_encoding::typed_family::DateTimeFamily).
+    ///
+    /// # Important
+    /// The [default families](TypedFamilyEncoding::default_families) are always registered and must not
+    /// be supplied as argument to this method.
     pub fn with_typed_families(mut self, families: Vec<TypedFamilyRef>) -> Self {
-        let typed_family_encoding =
-            Arc::new(TypedFamilyEncoding::new_with_families(families));
-        self.typed_family_encoding = Some(typed_family_encoding);
+        self.typed_families.extend(families);
         self
     }
 
@@ -97,7 +118,9 @@ impl RdfFusionContextBuilder {
     ///
     /// This is mostly useful for users seeking to integrate their functions with RDF Fusion.
     ///
-    /// Note that the default scalar functions of RDF Fusion are registered regardless of this function.
+    /// # Important
+    /// The default scalar functions are always registered and must not
+    /// be supplied as argument to this method.
     pub fn with_scalar_functions(mut self, functions: Vec<FnScalarUDF>) -> Self {
         self.scalar_functions.extend(functions);
         self
@@ -107,7 +130,9 @@ impl RdfFusionContextBuilder {
     ///
     /// This is mostly useful for users seeking to integrate their functions with RDF Fusion.
     ///
-    /// Note that the default aggregate functions of RDF Fusion are registered regardless of this function.
+    /// # Important
+    /// The default aggregate functions are always registered and must not
+    /// be supplied as argument to this method.
     pub fn with_aggregate_functions(mut self, functions: Vec<FnAggregateUDF>) -> Self {
         self.aggregate_functions.extend(functions);
         self
@@ -154,13 +179,26 @@ impl RdfFusionContextBuilder {
             }
         }
 
-        let ctx = RdfFusionContext::new(
-            session_config,
-            query_runtime,
-            self.quad_storage,
-            self.typed_family_encoding
-                .unwrap_or_else(|| Arc::new(TypedFamilyEncoding::default())),
-        );
+        // Ensure the unknown family is always last.
+        let families = {
+            let mut default_families = TypedFamilyEncoding::default_families();
+            let unknown_family = default_families
+                .pop()
+                .expect("default families should exist");
+            default_families
+                .into_iter()
+                .chain(self.typed_families)
+                .chain(once(unknown_family))
+                .collect()
+        };
+
+        let encoding = Arc::new(TypedFamilyEncoding::new_with_families(families)?);
+
+        let storage = self
+            .storage
+            .unwrap_or_else(|| Arc::new(MemoryQuadStorage::new()));
+
+        let ctx = RdfFusionContext::new(session_config, query_runtime, storage, encoding);
 
         // Register custom functions.
         let registry = ctx.functions();
@@ -180,6 +218,8 @@ impl RdfFusionContextBuilder {
 pub fn session_config_from_env_for_rdf_fusion() -> DFResult<SessionConfig> {
     let mut session_config = SessionConfig::from_env()?;
 
+    // The BGP planner orders the joins (and chooses their build sides) itself. Swapping the
+    // inputs of the joins based on DataFusion's statistics is disabled by default.
     if std::env::var("DATAFUSION_OPTIMIZER_JOIN_REORDERING").is_err() {
         session_config.options_mut().optimizer.join_reordering = false;
     }

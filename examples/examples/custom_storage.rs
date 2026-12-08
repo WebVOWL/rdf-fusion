@@ -12,6 +12,7 @@ use rdf_fusion::common::{GraphName, NamedNode, Quad, QuadPattern, StorageError};
 use rdf_fusion::encoding::object_id::ObjectIdDictionary;
 use rdf_fusion::encoding::plain_term::{PlainTermArrayElementBuilder, PlainTermEncoding};
 use rdf_fusion::encoding::{EncodingArray, QuadStorageEncoding};
+use rdf_fusion::execution::RdfFusionContextBuilder;
 use rdf_fusion::execution::results::QueryResultsFormat;
 use rdf_fusion::extensions::storage::{
     QuadStorage, QuadStorageSnapshot, QuadStorageTransaction,
@@ -38,9 +39,9 @@ pub async fn main() -> anyhow::Result<()> {
         ),
     ]);
 
-    let store = StoreBuilder::new()
+    let store: Store = RdfFusionContextBuilder::default()
         .with_storage(Arc::new(VecQuadStorage(Arc::new(vec))))
-        .build()?;
+        .try_into()?;
 
     // Run SPARQL query.
     let query = "

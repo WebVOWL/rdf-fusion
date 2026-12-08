@@ -1,8 +1,7 @@
+use crate::expr::expr_data_type;
 use datafusion::arrow::datatypes::{DataType, Fields};
 use datafusion::common::{DFSchema, DFSchemaRef, plan_datafusion_err, plan_err};
-use datafusion::logical_expr::{
-    Expr, ExprSchemable, LogicalPlan, UserDefinedLogicalNodeCore,
-};
+use datafusion::logical_expr::{Expr, LogicalPlan, UserDefinedLogicalNodeCore};
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::{EncodingName, RdfFusionEncodings};
 use std::cmp::Ordering;
@@ -80,8 +79,8 @@ impl SparqlJoinNode {
         let schema = compute_schema(join_type, &lhs, &rhs)?;
 
         if let Some(filter) = &filter {
-            let field = filter.to_field(&schema)?.1;
-            if field.data_type() != &DataType::Boolean {
+            let data_type = expr_data_type(filter, &schema)?;
+            if data_type != DataType::Boolean {
                 return plan_err!("Filter must be a boolean expression.");
             }
         }
@@ -253,7 +252,7 @@ fn compute_schema(
     Ok(match join_type {
         SparqlJoinType::Inner => {
             let mut new_schema = lhs.schema().as_ref().clone();
-            new_schema.merge(rhs.schema());
+            crate::schema::merge_schema(&mut new_schema, rhs.schema());
             Arc::new(new_schema)
         }
         SparqlJoinType::Left => {
@@ -269,7 +268,7 @@ fn compute_schema(
             )?;
 
             let mut new_schema = lhs.schema().as_ref().clone();
-            new_schema.merge(&rhs_schema);
+            crate::schema::merge_schema(&mut new_schema, &rhs_schema);
             Arc::new(new_schema)
         }
     })
