@@ -17,6 +17,8 @@ mod normalization;
 mod report;
 pub mod requirements;
 
+use rdf_fusion::execution::RdfFusionContextBuilder;
+use rdf_fusion_geo::RdfFusionGeoExt;
 pub use report::ComplianceReport;
 
 use crate::geosparql::evaluation::GeoSparqlEvaluationTest;
@@ -110,10 +112,10 @@ impl GeoSparqlTestSuiteBuilder {
                 bail!("Ignored test {id} not found in benchmark");
             }
         }
-        if let Some(id) = &self.builder.only_test {
-            if !test_ids.contains(id) {
-                bail!("Only test {id} not found in benchmark");
-            }
+        if let Some(id) = &self.builder.only_test
+            && !test_ids.contains(id)
+        {
+            bail!("Only test {id} not found in benchmark");
         }
 
         let runtime = W3CTestRuntime::new(TEST_RUNTIME_ENV.clone());
@@ -126,7 +128,11 @@ impl GeoSparqlTestSuiteBuilder {
         let store_factory = self.store_factory.unwrap_or_else(|| {
             delta_quads_store_factory(QuadStorageEncodingName::ObjectId)
         });
+
+        let context_builder = RdfFusionContextBuilder::default().with_geo()?;
+
         let store = store_factory(StoreConfig {
+            builder: Some(context_builder),
             runtime_env: runtime.fresh_env(),
             default_graphs: vec![(
                 GraphName::DefaultGraph,
