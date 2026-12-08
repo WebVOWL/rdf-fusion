@@ -1,8 +1,8 @@
 use anyhow::Context;
-use rdf_fusion::common::RdfFormat;
 use rdf_fusion::execution::results::QueryResultsFormat;
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
-use rdf_fusion::store::StoreBuilder;
+use rdf_fusion::store::Store;
+use rdf_fusion::{common::RdfFormat, execution::RdfFusionContextBuilder};
 use rdf_fusion_geo::{GeoRelationOp, RdfFusionGeoExt, geo_relation_udf};
 use std::fmt::{Debug, Display, Formatter};
 
@@ -14,14 +14,16 @@ geo_relation_udf!(custom_geo_function2, CustomGeoFunctions::Intersect);
 pub async fn main() -> anyhow::Result<()> {
     // Create a store with the GeoSPARQL extension, which provides the geometry type
     // our functions operate on, and register our custom functions.
-    let store = StoreBuilder::new()
+    let store: Store = RdfFusionContextBuilder::new()
         .in_memory()
-        .with_extension(RdfFusionGeoExt)
-        .with_scalar_functions(vec![
-            Box::new(custom_geo_function1),
-            Box::new(custom_geo_function2),
-        ])
-        .build()?;
+        .with_geo()?
+        .with_scalar_functions(
+            vec![custom_geo_function1, custom_geo_function2]
+                .into_iter()
+                .map(Box::new)
+                .collect(),
+        )
+        .try_into()?;
 
     // Load data from a file.
     let file = tokio::fs::File::open("./examples/data/park.ttl")
