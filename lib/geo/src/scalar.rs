@@ -5,6 +5,7 @@ mod egenhofer;
 mod modular;
 mod non_topological;
 mod region_connection_calc;
+mod serialization;
 mod simple_features;
 
 pub use crate::scalar::{
@@ -20,6 +21,7 @@ pub use crate::scalar::{
         rcc_tpp_udf, rcc_tppi_udf,
     },
     relation::{GeoRelationOp, GeoSparqlRelationUDF, geo_relate_udf},
+    serialization::{geo_as_geojson_udf, geo_as_gml_udf, geo_as_kml_udf, geo_as_wkt_udf},
     simple_features::{
         sf_contains_udf, sf_crosses_udf, sf_disjoint_udf, sf_equals_udf,
         sf_intersects_udf, sf_overlaps_udf, sf_touches_udf, sf_within_udf,

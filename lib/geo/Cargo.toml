@@ -26,6 +26,7 @@ RDF Fusion GeoSPARQL Extension
     geoarrow="0.9"                                                                    # uses Arrow v59
     itertools.workspace=true
     proj={version="0.32", features=["bundled_proj", "bundled_proj_sqlite"]}
+    quick-xml.workspace=true
     rand.workspace=true
     rdf-fusion-common.workspace=true
     rdf-fusion-encoding.workspace=true
@@ -33,9 +34,10 @@ RDF Fusion GeoSPARQL Extension
     rdf-fusion-extensions.workspace=true
     rdf-fusion-functions.workspace=true
     rdf-fusion-storage.workspace=true
+    serde_json.workspace=true
     tokio.workspace=true
     uom="0.38.0"
-    wkt="0.14"
+    wkt="0.15"
 
 [dev-dependencies]
     criterion={workspace=true, features=["async_tokio"]}
