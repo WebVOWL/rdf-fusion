@@ -34,7 +34,7 @@ lint-web:
 test profile="test":
     cargo test --workspace --exclude rdf-fusion-examples --exclude rdf-fusion-wasm --profile {{ profile }}
 
-# Run GeoSPARQL 1.0 compliance benchmark
+# Run GeoSPARQL 1.0 compliance benchmark (note that it will "fail" if compliance isn't 100%)
 test-geo profile="test":
     cargo test --test geosparql
 

@@ -96,7 +96,7 @@ impl DefaultRdfFusionFunctionRegistry {
                 udafs: HashMap::default(),
             })),
         };
-        register_builtin_functions(&mut registry)
+        register_functions(&mut registry)
             .expect("Default functions should be registered without errors");
         registry
     }
@@ -119,28 +119,6 @@ impl DefaultRdfFusionFunctionRegistry {
             }
         }
         Ok(())
-    }
-
-    /// Register multiple UDFs.
-    pub fn register_udfs(
-        self,
-        udfs: impl IntoIterator<Item = ScalarUDF>,
-    ) -> DFResult<Self> {
-        for udf in udfs {
-            self.register_udf(Arc::new(udf))?;
-        }
-        Ok(self)
-    }
-
-    /// Register multiple UDAFs.
-    pub fn register_udafs(
-        self,
-        udafs: impl IntoIterator<Item = AggregateUDF>,
-    ) -> DFResult<Self> {
-        for udaf in udafs {
-            self.register_udaf(Arc::new(udaf))?;
-        }
-        Ok(self)
     }
 }
 

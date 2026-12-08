@@ -7,7 +7,7 @@ use rand::prelude::{SliceRandom, SmallRng};
 use rdf_fusion::common::{NamedOrBlankNode, Term};
 use rdf_fusion::encoding::QuadStorageEncodingName;
 use rdf_fusion::storage::delta::DeltaQuadsStorage;
-use rdf_fusion::store::{Store, StoreBuilder};
+use rdf_fusion::store::Store;
 use rdf_fusion_common::{GraphName, NamedNode, Quad};
 use rdf_fusion_execution::RdfFusionContextBuilder;
 use rdf_fusion_execution::results::QueryResults;

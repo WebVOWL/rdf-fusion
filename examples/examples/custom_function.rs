@@ -17,7 +17,7 @@ use rdf_fusion::extensions::functions::FunctionName;
 use rdf_fusion::functions::scalar::args::ScalarSparqlFunctionArgs;
 use rdf_fusion::functions::scalar::signature::SparqlUDFTypeSignatureBuilder;
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
-use rdf_fusion::store::StoreBuilder;
+use rdf_fusion::store::Store;
 use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 

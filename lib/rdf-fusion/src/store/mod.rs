@@ -30,7 +30,6 @@
 //! # }).unwrap();
 //! ```
 
-mod builder;
 mod dump;
 
 use datafusion::error::DataFusionError;

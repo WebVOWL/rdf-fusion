@@ -21,7 +21,7 @@ use rdf_fusion::execution::RdfFusionContextBuilder;
 use rdf_fusion::execution::results::QueryResultsFormat;
 use rdf_fusion::extensions::functions::FunctionName;
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
-use rdf_fusion::store::StoreBuilder;
+use rdf_fusion::store::Store;
 use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 

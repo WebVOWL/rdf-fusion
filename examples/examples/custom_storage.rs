@@ -18,7 +18,7 @@ use rdf_fusion::extensions::storage::{
     QuadStorage, QuadStorageSnapshot, QuadStorageTransaction,
 };
 use rdf_fusion::logical::quad_pattern::compute_quad_pattern_filters;
-use rdf_fusion::store::StoreBuilder;
+use rdf_fusion::store::Store;
 use std::sync::Arc;
 
 /// This example shows how to use a custom storage layer for RDF Fusion.

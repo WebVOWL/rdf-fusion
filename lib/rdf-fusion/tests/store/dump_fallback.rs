@@ -1,6 +1,6 @@
 use crate::store::read_dump;
 use rdf_fusion::common::*;
-use rdf_fusion::store::{RdfDumpOptions, Store, StoreBuilder, TripleFallbackStrategy};
+use rdf_fusion::store::{RdfDumpOptions, Store, TripleFallbackStrategy};
 
 #[tokio::test]
 async fn test_dump_turtle_error_on_named_graph() {

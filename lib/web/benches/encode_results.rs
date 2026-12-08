@@ -4,7 +4,7 @@ use rdf_fusion::common::{GraphName, NamedNode, NamedOrBlankNode, Quad, Term};
 use rdf_fusion::encoding::QuadStorageEncodingName;
 use rdf_fusion::execution::RdfFusionContextBuilder;
 use rdf_fusion::storage::delta::DeltaQuadsStorage;
-use rdf_fusion::store::{Store, StoreBuilder};
+use rdf_fusion::store::Store;
 use rdf_fusion_web::{AppState, create_router};
 use std::sync::Arc;
 use tokio::runtime::Builder;

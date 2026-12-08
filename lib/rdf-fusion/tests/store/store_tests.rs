@@ -10,7 +10,7 @@ use rdf_fusion::common::vocab::{rdf, xsd};
 use rdf_fusion::common::{GraphNameRef, LiteralRef, NamedNodeRef, QuadRef};
 use rdf_fusion::execution::results::QueryResults;
 use rdf_fusion::storage::delta::DeltaQuadsStorage;
-use rdf_fusion::store::{RdfDumpOptions, Store, StoreBuilder};
+use rdf_fusion::store::{RdfDumpOptions, Store};
 use rdf_fusion_common::{
     BlankNode, GraphName, NamedNode, Quad, RdfDumpFormat, RdfFormat,
 };
