@@ -1,6 +1,6 @@
-use crate::w3c::StoreFactory;
 use crate::w3c::files::W3CTestRuntime;
 use crate::w3c::utils::W3CTestUtils;
+use crate::w3c::{StoreConfig, StoreFactory};
 use ::rdf_fusion::encoding::QuadStorageEncodingName;
 use ::rdf_fusion::execution::RdfFusionContextBuilder;
 use ::rdf_fusion::storage::delta::DeltaQuadsStorageBuilder;
@@ -11,6 +11,7 @@ use deltalake::logstore::{IORuntime, LogStoreRef, StorageConfig, logstore_with};
 use object_store::ObjectStore;
 use object_store::memory::InMemory;
 use rdf_fusion_common::RdfInput;
+use std::mem::take;
 use std::sync::Arc;
 use tokio::runtime::Handle;
 
@@ -31,10 +32,10 @@ fn in_memory_delta_log_store(runtime_env: &RuntimeEnv) -> anyhow::Result<LogStor
     Ok(log_store)
 }
 
-/// Creates the [`Store`] using the plain term encoding that is used for the plain term encoding
-/// tests.
+/// Creates the [`Store`] using an in-memory [`DeltaQuadsStorage`](rdf_fusion::storage::delta::DeltaQuadsStorage)
+/// with the given `encoding`.
 pub fn delta_quads_store_factory(encoding: QuadStorageEncodingName) -> StoreFactory {
-    Arc::new(move |store_config| {
+    Arc::new(move |mut store_config| {
         Box::pin(async move {
             let log_store = in_memory_delta_log_store(&store_config.runtime_env)?;
 
@@ -44,41 +45,62 @@ pub fn delta_quads_store_factory(encoding: QuadStorageEncodingName) -> StoreFact
                 .build()
                 .await?;
 
-            let context = RdfFusionContextBuilder::new(Arc::new(delta_storage))
-                .with_runtime_env(Some(store_config.runtime_env))
+            let store = take(&mut store_config.builder)
+                .unwrap_or_default()
+                .with_storage(Arc::new(delta_storage))
+                .with_runtime_env(Some(Arc::clone(&store_config.runtime_env)))
                 .with_single_partition_session_config()
-                .build()?;
-            let store = Store::new(context);
-
-            let utils = W3CTestUtils::new(W3CTestRuntime::new(
-                store.context().session_context().runtime_env(),
-            ));
-            for (name, source) in store_config.default_graphs {
-                utils
-                    .load_to_store_from_source(&source, &store, name)
-                    .await?;
-            }
-            for (name, source) in store_config.named_graphs {
-                utils
-                    .load_to_store_from_source(&source, &store, name)
-                    .await?;
-            }
+                .try_into()?;
+            load_test_graphs(&store, store_config).await?;
 
             Ok(store)
         })
     })
 }
 
+/// Creates the [`Store`] using the [`MemoryQuadStorage`](rdf_fusion::storage::memory::MemoryQuadStorage).
+pub fn memory_store_factory() -> StoreFactory {
+    Arc::new(|mut store_config| {
+        Box::pin(async move {
+            let store = take(&mut store_config.builder)
+                .unwrap_or_default()
+                .in_memory()
+                .with_runtime_env(Some(Arc::clone(&store_config.runtime_env)))
+                .with_single_partition_session_config()
+                .try_into()?;
+            load_test_graphs(&store, store_config).await?;
+
+            Ok(store)
+        })
+    })
+}
+
+/// Loads the default and named graphs of `config` into `store`.
+async fn load_test_graphs(store: &Store, config: StoreConfig) -> anyhow::Result<()> {
+    let utils = W3CTestUtils::new(W3CTestRuntime::new(config.runtime_env));
+    for (name, source) in config.default_graphs {
+        utils
+            .load_to_store_from_source(&source, store, name)
+            .await?;
+    }
+    for (name, source) in config.named_graphs {
+        utils
+            .load_to_store_from_source(&source, store, name)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Creates the [`Store`] using the data dump storage.
 pub fn parquet_store_factory(encoding: QuadStorageEncodingName) -> StoreFactory {
-    Arc::new(move |config| {
+    Arc::new(move |mut store_config| {
         Box::pin(async move {
             let output_url = url::Url::parse("memory:///dataset.parquet").unwrap();
 
-            let delta_storage =
-                Arc::new(DeltaQuadsStorageBuilder::new().build().await.unwrap());
-            let context = RdfFusionContextBuilder::new(delta_storage)
-                .with_runtime_env(Some(Arc::clone(&config.runtime_env)))
+            let context = take(&mut store_config.builder)
+                .unwrap_or_default()
+                .in_memory()
+                .with_runtime_env(Some(Arc::clone(&store_config.runtime_env)))
                 .with_single_partition_session_config()
                 .build()
                 .unwrap();
@@ -87,29 +109,29 @@ pub fn parquet_store_factory(encoding: QuadStorageEncodingName) -> StoreFactory 
                 context.session_context().clone(),
                 context.create_view(),
                 encoding,
-                None,
+                Vec::new(),
             )
             .unwrap();
             let mut inputs = Vec::new();
-            for (name, source) in config.default_graphs {
+            for (name, source) in store_config.default_graphs {
                 inputs.push(RdfInput::new_with_format(source.url, name, source.format));
             }
-            for (name, source) in config.named_graphs {
+            for (name, source) in store_config.named_graphs {
                 inputs.push(RdfInput::new_with_format(source.url, name, source.format));
             }
 
             loader.load_many(inputs, output_url.clone()).await.unwrap();
 
-            let storage = ParquetQuadStorage::try_load(
-                output_url,
-                encoding,
-                config.runtime_env.object_store_registry.as_ref(),
-            )
-            .await
-            .unwrap();
+            let state = context.session_context().state();
+            let storage = ParquetQuadStorage::builder(output_url)
+                .with_encoding(encoding)
+                .build(&state)
+                .await
+                .unwrap();
 
-            let context = RdfFusionContextBuilder::new(Arc::new(storage))
-                .with_runtime_env(Some(config.runtime_env))
+            let context = RdfFusionContextBuilder::new()
+                .with_storage(Arc::new(storage))
+                .with_runtime_env(Some(store_config.runtime_env))
                 .with_single_partition_session_config()
                 .build()
                 .unwrap();

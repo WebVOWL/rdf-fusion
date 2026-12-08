@@ -12,6 +12,10 @@
 //! It also accepts the GML 2 counterparts (`coordinates`, `outerBoundaryIs`, `MultiLineString`,
 //! and `MultiPolygon`). Elements are matched by their local name, so any namespace is accepted.
 
+use crate::constants::encoding::{
+    EARTH_RADIUS, GML_NAMESPACE, MAX_ARC_POINTS, MAX_ARC_STEP,
+};
+
 use super::xml::Element;
 use super::{
     CRS84, GeometryFormat, common_dimension, coord, crs_iri, wkt_dimension, write_number,
@@ -30,21 +34,6 @@ use wkt::types::{
     Coord, Dimension, GeometryCollection, LineString, MultiLineString, MultiPoint,
     MultiPolygon, Point, Polygon,
 };
-
-/// The namespace of the written GML.
-const GML_NAMESPACE: &str = "http://www.opengis.net/gml/3.2";
-
-/// The maximal angle between two consecutive points of a linearized arc, i.e., 32 segments per
-/// quarter circle like the default of PostGIS' `ST_CurveToLine`.
-const MAX_ARC_STEP: f64 = FRAC_PI_2 / 32.0;
-
-/// The maximum number of points that the arcs of a literal are linearized into (about 48 MB).
-/// Literals with more are rejected, as an arc becomes up to 129 points regardless of its size, so
-/// many small arcs would otherwise take hundreds of times the size of the literal.
-const MAX_ARC_POINTS: usize = 1_000_000;
-
-/// The radius in metres of the sphere on which a nautical mile is an arc minute.
-const EARTH_RADIUS: f64 = 360.0 * 60.0 * 1852.0 / TAU;
 
 /// Properties that any GML object may have. They do not describe the geometry and are skipped.
 const GML_OBJECT_PROPERTIES: [&str; 5] = [

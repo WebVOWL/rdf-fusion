@@ -4,9 +4,9 @@ use datafusion::datasource::object_store::{
     DefaultObjectStoreRegistry, ObjectStoreRegistry,
 };
 use datafusion::execution::DiskManager;
-use datafusion::execution::SessionState;
 use datafusion::execution::disk_manager::DiskManagerMode;
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
+use datafusion::execution::{SessionState, SessionStateBuilder};
 use datafusion::physical_plan::ExecutionPlan;
 use datafusion::physical_planner::ExtensionPlanner;
 use datafusion::prelude::SessionConfig;
@@ -85,16 +85,21 @@ pub struct JsEngineConfig {
     memory_limit_mb: usize,
     metrics: JsExplainConfig,
     custom_config: HashMap<String, String>,
+    metadata_cache_limit_mb: usize,
 }
 
 #[wasm_bindgen]
 impl JsEngineConfig {
     /// Create a new [`JsEngineConfig`].
+    ///
+    /// The `metadata_cache_limit_mb` is the last parameter, such that callers of older versions
+    /// remain compatible.
     #[wasm_bindgen(constructor)]
     pub fn new(
         memory_limit_mb: usize,
         metrics: JsExplainConfig,
         custom_config_obj: js_sys::Object,
+        metadata_cache_limit_mb: usize,
     ) -> Self {
         let mut custom_config = HashMap::new();
         for key in js_sys::Object::keys(&custom_config_obj).iter() {
@@ -110,12 +115,18 @@ impl JsEngineConfig {
             memory_limit_mb,
             metrics,
             custom_config,
+            metadata_cache_limit_mb,
         }
     }
 
     /// The configured memory limit of the engine in MB.
     pub fn memory_limit_mb(&self) -> usize {
         self.memory_limit_mb
+    }
+
+    /// The configured size limit of the file metadata cache (e.g., Parquet footers) in MB.
+    pub fn metadata_cache_limit_mb(&self) -> usize {
+        self.metadata_cache_limit_mb
     }
 
     /// The configuration for displaying metrics.
@@ -188,8 +199,8 @@ pub async fn create_parquet_context_from_indexeddb(
 
     registry.register_store(&Url::parse("indexeddb://").unwrap(), idb_store);
     let key_trimmed = key.trim_start_matches('/');
-    let url = Url::parse(&format!("indexeddb:///{}", key_trimmed))
-        .map_err(|e| e.to_string())?;
+    let url =
+        Url::parse(&format!("indexeddb:///{key_trimmed}")).map_err(|e| e.to_string())?;
 
     create_parquet_context(url, encoding, settings, registry).await
 }
@@ -311,7 +322,8 @@ pub async fn convert_rdf_to_parquet_stream(
         encoding: quad_storage_encoding,
     });
 
-    let context = RdfFusionContextBuilder::new(dummy_storage)
+    let context = RdfFusionContextBuilder::new()
+        .with_storage(dummy_storage)
         .with_single_partition_session_config()
         .with_runtime_env(Some(runtime))
         .build()
@@ -324,19 +336,19 @@ pub async fn convert_rdf_to_parquet_stream(
         session_context,
         context_view,
         encoding.into(),
-        sort_order,
+        sort_order.into_iter().collect(),
     )
     .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
     let in_key_trimmed = input_key.trim_start_matches('/');
     let input = RdfInput::try_new(
-        Url::parse(&format!("indexeddb:///{}", in_key_trimmed)).unwrap(),
+        Url::parse(&format!("indexeddb:///{in_key_trimmed}")).unwrap(),
         GraphName::DefaultGraph,
     )
     .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
     let out_key_trimmed = output_key.trim_start_matches('/');
-    let output_url = Url::parse(&format!("indexeddb:///{}", out_key_trimmed)).unwrap();
+    let output_url = Url::parse(&format!("indexeddb:///{out_key_trimmed}")).unwrap();
 
     crate::runtime::run(async move {
         loader
@@ -376,24 +388,31 @@ async fn create_parquet_context(
             .cloned()
             .unwrap_or_default();
 
-        let storage = ParquetQuadStorage::builder(url)
-            .with_encoding(encoding.into())
-            .with_object_store_registry(registry.as_ref())
-            .with_options(rdf_fusion_options.storage.parquet)
-            .build()
-            .await
-            .map_err(|e| e.to_string())?;
-
         let runtime = RuntimeEnvBuilder::default()
             .with_object_store_registry(registry)
             .with_disk_manager_builder(
                 DiskManager::builder().with_mode(DiskManagerMode::Disabled),
             )
             .with_memory_limit(settings.memory_limit_mb * 1024 * 1024, 1.0)
+            .with_metadata_cache_limit(settings.metadata_cache_limit_mb * 1024 * 1024)
             .build_arc()
             .map_err(|e| e.to_string())?;
 
-        let context = RdfFusionContextBuilder::new(Arc::new(storage))
+        // Use the same runtime environment as the query engine, such that the eagerly loaded
+        // Parquet footers are cached for querying.
+        let loading_state = SessionStateBuilder::new()
+            .with_runtime_env(Arc::clone(&runtime))
+            .with_config(session_config.clone())
+            .build();
+        let storage = ParquetQuadStorage::builder(url)
+            .with_encoding(encoding.into())
+            .with_options(rdf_fusion_options.storage.parquet)
+            .build(&loading_state)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let context = RdfFusionContextBuilder::new()
+            .with_storage(Arc::new(storage))
             .with_session_config(Some(session_config))
             .with_runtime_env(Some(runtime))
             .build()

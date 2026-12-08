@@ -14,7 +14,8 @@ use datafusion::arrow::array::{
 use datafusion::arrow::compute::{filter, is_not_null, is_null, take};
 use datafusion::arrow::datatypes::{DataType, Field, UnionFields, UnionMode};
 use datafusion::arrow::error::ArrowError;
-use datafusion::common::{ScalarValue, exec_datafusion_err};
+use datafusion::common::{ScalarValue, config_err, exec_datafusion_err};
+use indexmap::IndexSet;
 use rdf_fusion_common::{AResult, DFResult};
 use std::clone::Clone;
 use std::collections::HashMap;
@@ -47,19 +48,87 @@ pub struct TypedFamilyEncoding {
     data_type: DataType,
     /// The registered families
     families: Vec<TypedFamilyRef>,
-    /// Cache mapping datatype string to the family's quad_table in `self.families`.
+    /// Cache mapping datatype string to the family's quad_table in [`Self::families`].
     cache: HashMap<String, i8, foldhash::fast::RandomState>,
-    /// The type id of the [`UnknownFamily`] in `self.families`.
-    unknown_family_type_id: i8,
 }
 
 impl TypedFamilyEncoding {
-    /// The type id of the [`NullFamily`]
+    /// The type id of the [`NullFamily`].
     pub const NULL_TYPE_ID: i8 = 0;
+
+    /// The type id of the [`BlankNodeFamily`].
+    pub const BLANK_TYPE_ID: i8 = 1;
+
+    /// The type id of the [`IriFamily`].
+    pub const IRI_TYPE_ID: i8 = 2;
 
     /// Creates a new [`TypedFamilyEncoding`] with the default families installed.
     pub fn new() -> Self {
-        let families = vec![
+        Self::new_with_families(Self::default_families())
+            .expect("the default families should succeed")
+    }
+
+    /// Creates a new [`TypedFamilyEncoding`] with the given families.
+    pub fn new_with_families(families: Vec<TypedFamilyRef>) -> DFResult<Self> {
+        let mut cache = HashMap::with_hasher(foldhash::fast::RandomState::default());
+
+        let mut visited_family =
+            IndexSet::with_hasher(foldhash::fast::RandomState::default());
+
+        for (i, family) in families.iter().enumerate() {
+            // Ensures all families are unique.
+            if !visited_family.insert(family.claim()) {
+                return config_err!(
+                    "another family is already claiming '{:?}'",
+                    family.claim()
+                );
+            }
+
+            // Ensures the claims of literal families cannot overlap.
+            if let TypeClaim::Literal(data_types) = family.claim() {
+                for data_type in data_types {
+                    if cache
+                        .insert(data_type.as_str().to_owned(), i as i8)
+                        .is_some()
+                    {
+                        return config_err!(
+                            "another family is already claiming datatype '{}'",
+                            data_type
+                        );
+                    };
+                }
+            }
+        }
+
+        // Ensure the following type claim ordering is satisfied.
+        for (claim, i) in [
+            (TypeClaim::Null, TypedFamilyEncoding::NULL_TYPE_ID),
+            (TypeClaim::BlankNode, TypedFamilyEncoding::BLANK_TYPE_ID),
+            (TypeClaim::Iri, TypedFamilyEncoding::IRI_TYPE_ID),
+            (TypeClaim::UnknownLiterals, (visited_family.len() - 1) as i8),
+        ] {
+            if !visited_family.get_full(&claim).map_or_else(
+                || false,
+                |(idx, f_claim)| i as usize == idx && **f_claim == claim,
+            ) {
+                return config_err!(
+                    "family {}/{} must claim '{claim}'",
+                    i + 1,
+                    visited_family.len()
+                );
+            }
+        }
+
+        Ok(Self {
+            data_type: build_data_type(&families),
+            families,
+            cache,
+        })
+    }
+
+    /// Returns the default typed families of RDF Fusion.
+    pub fn default_families() -> Vec<TypedFamilyRef> {
+        vec![
             TypedFamilyRef::new::<NullFamily>(),
             TypedFamilyRef::new::<BlankNodeFamily>(),
             TypedFamilyRef::new::<IriFamily>(),
@@ -69,53 +138,27 @@ impl TypedFamilyEncoding {
             TypedFamilyRef::new::<DateTimeFamily>(),
             TypedFamilyRef::new::<DurationFamily>(),
             TypedFamilyRef::new::<UnknownFamily>(),
-        ];
-        Self::new_with_families(families)
+        ]
     }
 
-    /// Creates a new [`TypedFamilyEncoding`] with the given families.
-    ///
-    /// # Panics
-    ///
-    /// If `families` does not contain the [`UnknownFamily`].
-    fn new_with_families(families: Vec<TypedFamilyRef>) -> Self {
-        let mut cache = HashMap::with_hasher(foldhash::fast::RandomState::default());
-
-        for (i, family) in families.iter().enumerate() {
-            if let TypeClaim::Literal(data_types) = family.claim() {
-                for data_type in data_types {
-                    cache.insert(data_type.as_str().to_owned(), i as i8);
-                }
-            }
-        }
-
-        let unknown_family_type_id = families
-            .iter()
-            .position(|f| f.family_id() == TypedFamilyId::Unknown)
-            .expect("The UnknownFamily must be registered")
-            as i8;
-
-        Self {
-            data_type: build_data_type(&families),
-            families,
-            cache,
-            unknown_family_type_id,
-        }
+    /// Returns the type ID of the [`NullFamily`].
+    pub fn null_family_type_id(&self) -> i8 {
+        TypedFamilyEncoding::NULL_TYPE_ID
     }
 
-    /// Returns the type id of the [`IriFamily`].
+    /// Returns the type ID of the [`IriFamily`].
     pub fn iri_family_type_id(&self) -> i8 {
-        2
+        TypedFamilyEncoding::IRI_TYPE_ID
     }
 
-    /// Returns the type id of the [`BlankNodeFamily`].
+    /// Returns the type ID of the [`BlankNodeFamily`].
     pub fn blank_node_family_type_id(&self) -> i8 {
-        1
+        TypedFamilyEncoding::BLANK_TYPE_ID
     }
 
-    /// Returns the type id of the [`UnknownFamily`].
+    /// Returns the type ID of the [`UnknownFamily`].
     pub fn unknown_family_type_id(&self) -> i8 {
-        self.unknown_family_type_id
+        (self.families.len() - 1).try_into().unwrap()
     }
 
     /// Encodes terms from a [`PlainTermArray`] into a [`TypedFamilyArray`].
@@ -344,28 +387,6 @@ impl TypedFamilyEncoding {
         self.families.len()
     }
 
-    /// Returns the type ID for the null family.
-    pub fn null_type_id(&self) -> i8 {
-        TypedFamilyEncoding::NULL_TYPE_ID
-    }
-
-    /// Returns the type ID for the IRI family.
-    pub fn iri_type_id(&self) -> i8 {
-        self.find_typed_family_type_id(TypedFamilyId::Iri).unwrap()
-    }
-
-    /// Returns the type ID for the Blank Node family.
-    pub fn blank_node_type_id(&self) -> i8 {
-        self.find_typed_family_type_id(TypedFamilyId::BlankNode)
-            .unwrap()
-    }
-
-    /// Returns the type ID for the unknown family.
-    pub fn unknown_type_id(&self) -> i8 {
-        self.find_typed_family_type_id(TypedFamilyId::Unknown)
-            .unwrap()
-    }
-
     /// Tries to find a registered [`TypedFamilyRef`] with the given [`TypedFamilyId`].
     pub fn find_typed_family(&self, id: TypedFamilyId) -> Option<(i8, &TypedFamilyRef)> {
         self.families
@@ -381,14 +402,12 @@ impl TypedFamilyEncoding {
     }
 
     /// Tries to find a registered [`TypedFamilyRef`] that is responsible for the given `datatype`.
-    ///
-    /// Datatypes that no family claims are handled by the [`UnknownFamily`].
     pub fn find_type_family_for_datatype(&self, datatype: &str) -> (i8, &TypedFamilyRef) {
         let index = self
             .cache
             .get(datatype)
             .copied()
-            .unwrap_or(self.unknown_family_type_id);
+            .unwrap_or((self.families.len() - 1) as i8);
         let index_usize = index as usize;
         (index, &self.families[index_usize])
     }
@@ -518,7 +537,9 @@ impl Eq for TypedFamilyEncoding {}
 
 impl Hash for TypedFamilyEncoding {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.data_type.hash(state);
+        // Hashing the (deeply nested) data type is expensive. As the data type is derived from the
+        // families, hashing the number of families is consistent with the equality.
+        self.families.len().hash(state);
     }
 }
 
@@ -566,14 +587,18 @@ impl TermEncoding for TypedFamilyEncoding {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::sync::LazyLock;
+
     use super::*;
     use crate::plain_term::PlainTermArrayElementBuilder;
     use crate::typed_family::NumericFamilyArray;
-    use datafusion::arrow::array::Int32Array;
+    use datafusion::arrow::array::{BinaryArray, Int32Array, StringArray};
     use datafusion::arrow::util::pretty::pretty_format_columns;
+    use datafusion::error::DataFusionError;
     use insta::assert_snapshot;
-    use rdf_fusion_common::LiteralRef;
     use rdf_fusion_common::vocab::xsd;
+    use rdf_fusion_common::{LiteralRef, NamedNode};
 
     #[test]
     fn test_create_array_with_single_family_with_nulls() {
@@ -628,20 +653,213 @@ mod tests {
     }
 
     #[test]
-    fn test_unknown_datatype_maps_to_unknown_family_when_not_last() {
-        let encoding = TypedFamilyEncoding::new_with_families(vec![
+    fn test_typed_family_unknown_is_last_id() {
+        let families = vec![
             TypedFamilyRef::new::<NullFamily>(),
             TypedFamilyRef::new::<BlankNodeFamily>(),
             TypedFamilyRef::new::<IriFamily>(),
-            TypedFamilyRef::new::<UnknownFamily>(),
             TypedFamilyRef::new::<StringFamily>(),
-        ]);
+            TypedFamilyRef::new::<BooleanFamily>(),
+            TypedFamilyRef::new::<NumericFamily>(),
+            TypedFamilyRef::new::<DateTimeFamily>(),
+            TypedFamilyRef::new::<DurationFamily>(),
+            TypedFamilyRef::new::<UnknownFamily>(),
+        ];
+        let family_len = families.len() as i8;
+        let encoding = TypedFamilyEncoding::new_with_families(families).unwrap();
+        assert_eq!(encoding.unknown_family_type_id(), family_len - 1);
+    }
 
-        assert_eq!(encoding.unknown_family_type_id(), 3);
+    #[test]
+    fn test_typed_family_missing_iri() {
+        let families = vec![
+            TypedFamilyRef::new::<NullFamily>(),
+            TypedFamilyRef::new::<BlankNodeFamily>(),
+            TypedFamilyRef::new::<StringFamily>(),
+            TypedFamilyRef::new::<BooleanFamily>(),
+            TypedFamilyRef::new::<NumericFamily>(),
+            TypedFamilyRef::new::<DateTimeFamily>(),
+            TypedFamilyRef::new::<DurationFamily>(),
+            TypedFamilyRef::new::<UnknownFamily>(),
+        ];
+        match TypedFamilyEncoding::new_with_families(families).unwrap_err() {
+            DataFusionError::Configuration(e) => {
+                assert_eq!(e, format!("family 3/8 must claim '{}'", TypeClaim::Iri))
+            }
+            e => panic!("unexpected error: {e}"),
+        }
+    }
 
-        let (type_id, family) =
-            encoding.find_type_family_for_datatype("http://example.com/custom");
-        assert_eq!(type_id, 3);
-        assert_eq!(family.family_id(), TypedFamilyId::Unknown);
+    #[test]
+    fn test_typed_family_wrong_null_order() {
+        let families = vec![
+            TypedFamilyRef::new::<BlankNodeFamily>(),
+            TypedFamilyRef::new::<IriFamily>(),
+            TypedFamilyRef::new::<StringFamily>(),
+            TypedFamilyRef::new::<NullFamily>(), // Null must be first
+            TypedFamilyRef::new::<BooleanFamily>(),
+            TypedFamilyRef::new::<NumericFamily>(),
+            TypedFamilyRef::new::<DateTimeFamily>(),
+            TypedFamilyRef::new::<DurationFamily>(),
+            TypedFamilyRef::new::<UnknownFamily>(),
+        ];
+        match TypedFamilyEncoding::new_with_families(families).unwrap_err() {
+            DataFusionError::Configuration(e) => {
+                assert_eq!(e, format!("family 1/9 must claim '{}'", TypeClaim::Null))
+            }
+            e => panic!("unexpected error: {e}"),
+        }
+    }
+
+    #[test]
+    fn test_typed_family_wrong_unknown_order() {
+        let families = vec![
+            TypedFamilyRef::new::<NullFamily>(),
+            TypedFamilyRef::new::<BlankNodeFamily>(),
+            TypedFamilyRef::new::<IriFamily>(),
+            TypedFamilyRef::new::<StringFamily>(),
+            TypedFamilyRef::new::<UnknownFamily>(), // Unknown must be last
+            TypedFamilyRef::new::<BooleanFamily>(),
+            TypedFamilyRef::new::<NumericFamily>(),
+            TypedFamilyRef::new::<DateTimeFamily>(),
+            TypedFamilyRef::new::<DurationFamily>(),
+        ];
+        match TypedFamilyEncoding::new_with_families(families).unwrap_err() {
+            DataFusionError::Configuration(e) => {
+                assert_eq!(
+                    e,
+                    format!("family 9/9 must claim '{}'", TypeClaim::UnknownLiterals)
+                )
+            }
+            e => panic!("unexpected error: {e}"),
+        }
+    }
+
+    #[test]
+    fn test_typed_family_duplicate_family() {
+        let families = vec![
+            TypedFamilyRef::new::<NullFamily>(),
+            TypedFamilyRef::new::<BlankNodeFamily>(), // Duplicate
+            TypedFamilyRef::new::<BlankNodeFamily>(), // Duplicate
+            TypedFamilyRef::new::<IriFamily>(),
+            TypedFamilyRef::new::<StringFamily>(),
+            TypedFamilyRef::new::<BooleanFamily>(),
+            TypedFamilyRef::new::<NumericFamily>(),
+            TypedFamilyRef::new::<DateTimeFamily>(),
+            TypedFamilyRef::new::<DurationFamily>(),
+            TypedFamilyRef::new::<UnknownFamily>(),
+        ];
+        match TypedFamilyEncoding::new_with_families(families).unwrap_err() {
+            DataFusionError::Configuration(e) => {
+                assert_eq!(
+                    e,
+                    format!(
+                        "another family is already claiming '{:?}'",
+                        TypeClaim::BlankNode
+                    )
+                )
+            }
+            e => panic!("unexpected error: {e}"),
+        }
+    }
+
+    #[test]
+    fn test_typed_family_duplicate_literal() {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum AnotherBooleanFamily {}
+
+        static DATA_TYPE: LazyLock<DataType> = LazyLock::new(|| DataType::Boolean);
+
+        static CLAIM: LazyLock<TypeClaim> = LazyLock::new(|| {
+            let mut types = BTreeSet::new();
+            types.insert(xsd::BOOLEAN.into());
+            types.insert(NamedNode::new_unchecked("http://example.com/my_boolean"));
+            TypeClaim::Literal(types)
+        });
+
+        impl TypedFamily for AnotherBooleanFamily {
+            type Array = AnotherBooleanFamilyArray;
+
+            const FAMILY_ID: TypedFamilyId = TypedFamilyId::Boolean;
+
+            fn data_type() -> &'static DataType {
+                &DATA_TYPE
+            }
+
+            fn claim() -> &'static TypeClaim {
+                &CLAIM
+            }
+
+            fn create_array_from_plain_term(
+                array: &PlainTermArray,
+            ) -> AResult<AnotherBooleanFamilyArray> {
+                Ok(AnotherBooleanFamilyArray::from_array_unchecked(
+                    array.clone().into_array_ref(),
+                ))
+            }
+        }
+
+        #[derive(Debug, Clone)]
+        pub struct AnotherBooleanFamilyArray {
+            array: ArrayRef,
+        }
+
+        impl FamilyArray for AnotherBooleanFamilyArray {
+            type Family = AnotherBooleanFamily;
+
+            fn from_array_unchecked(array: ArrayRef) -> Self {
+                Self { array }
+            }
+
+            fn inner_ref(&self) -> &ArrayRef {
+                &self.array
+            }
+
+            fn into_array_ref(self) -> ArrayRef {
+                unimplemented!()
+            }
+
+            fn pretty_print(&self) -> Result<StringArray, ArrowError> {
+                unimplemented!()
+            }
+
+            fn effective_boolean_value(&self) -> Result<BooleanArray, ArrowError> {
+                unimplemented!()
+            }
+
+            fn literal_data_types(&self) -> Result<StringArray, ArrowError> {
+                unimplemented!()
+            }
+
+            fn cast_to_plain_term_array(&self) -> AResult<PlainTermArray> {
+                unimplemented!()
+            }
+
+            fn cast_to_sortable_bytes(&self) -> Result<BinaryArray, ArrowError> {
+                unimplemented!()
+            }
+        }
+
+        let families = vec![
+            TypedFamilyRef::new::<NullFamily>(),
+            TypedFamilyRef::new::<BlankNodeFamily>(),
+            TypedFamilyRef::new::<IriFamily>(),
+            TypedFamilyRef::new::<StringFamily>(),
+            TypedFamilyRef::new::<BooleanFamily>(), // Duplicate claims
+            TypedFamilyRef::new::<AnotherBooleanFamily>(), // Duplicate claims
+            TypedFamilyRef::new::<NumericFamily>(),
+            TypedFamilyRef::new::<DateTimeFamily>(),
+            TypedFamilyRef::new::<DurationFamily>(),
+            TypedFamilyRef::new::<UnknownFamily>(),
+        ];
+        match TypedFamilyEncoding::new_with_families(families).unwrap_err() {
+            DataFusionError::Configuration(e) => {
+                assert_eq!(
+                    e,
+                    "another family is already claiming datatype '<http://www.w3.org/2001/XMLSchema#boolean>'"
+                )
+            }
+            e => panic!("unexpected error: {e}"),
+        }
     }
 }

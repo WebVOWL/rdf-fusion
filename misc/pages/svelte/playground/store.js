@@ -33,6 +33,7 @@ export function emptyQueryResults() {
         error: "",
         isExecuting: false,
         totalSeconds: null,
+        network: null,
         planningLatencyMs: null,
         planningComputeMs: null
     };
@@ -51,13 +52,14 @@ const defaultEngineSettings = {
     dataFusion: {
         enableDynamicFilterPushdown: true,
         enableJoinReordering: false,
-        targetPartitions: 1
+        targetPartitions: 1,
+        metadataCacheLimitMb: 50
     },
     rdfFusion: {
         enableDataCache: false,
         dataCacheBlockSizeKb: 2048,
         dataCacheNumBlocks: 1024,
-        smallScanBufferingThresholdKb: 1024
+        smallScanThresholdKb: 256
     },
     customConfig: [] // Array of { key: "", value: "" }
 };
@@ -109,6 +111,7 @@ export function clearAllState() {
         error: "",
         isExecuting: false,
         totalSeconds: null,
+        network: null,
         planningLatencyMs: null,
         planningComputeMs: null
     });

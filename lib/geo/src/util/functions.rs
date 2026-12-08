@@ -179,7 +179,7 @@ pub fn results_to_geo_family_arr(
 /// Given an [IntoIterator] of [Optional](Option) [DFResults](DFResult) collect its items into a [FromIterator] of [Options](Option)
 /// or return a [DataFusionError](datafusion::error::DataFusionError) if any of the results are [Err].
 ///
-/// For an example of use, see the implementation of [transposed_results_to_geo_family_arr].
+/// For an example of use, see the implementation of [wm_results_to_geo_family_arr].
 pub fn transpose_results<T, U, V>(results: U) -> DFResult<V>
 where
     U: IntoIterator<Item = Option<DFResult<T>>>,

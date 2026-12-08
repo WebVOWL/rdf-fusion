@@ -242,7 +242,7 @@ PREFIX foaf: <http://xmlns.com/foaf/0.1/>
 SELECT ?title ?text ?reviewDate ?reviewer ?reviewerName ?rating1 ?rating2 ?rating3
   ?rating4
 WHERE {
-  ?review bsbm:reviewFor <http://www4.wiwiss.fu-berlin.de/bizer/bsbm/v01/instances/dataFromProducer12/Product578> .
+  ?review bsbm:reviewFor <http://www4.wiwiss.fu-berlin.de/bizer/bsbm/v01/instances/dataFromProducer12/Product579> .
   ?review dc:title ?title .
   ?review rev:text ?text .
   FILTER langMatches(lang(?text), "EN")
@@ -635,6 +635,76 @@ WHERE {
 }
 ORDER BY DESC(xsd:float(?belowAvg) / ?offerCount) ?vendor
 LIMIT 10`
+        }
+    ],
+    "dblp": [
+        {
+            name: "Find an Author by Name",
+            query: `PREFIX dblp: <https://dblp.org/rdf/schema#>
+
+SELECT ?person
+WHERE {
+  ?person dblp:creatorName "Tim Berners-Lee" .
+}`
+        },
+        {
+            name: "Publications of Tim Berners-Lee",
+            query: `PREFIX dblp: <https://dblp.org/rdf/schema#>
+
+SELECT ?publication
+WHERE {
+  ?publication dblp:authoredBy <https://dblp.org/pid/b/TimBernersLee> .
+}`
+        },
+        {
+            name: "Theses by School",
+            query: `PREFIX dblp: <https://dblp.org/rdf/schema#>
+
+SELECT ?school (COUNT(?thesis) AS ?theses)
+WHERE {
+  ?thesis dblp:thesisAcceptedBySchool ?school .
+}
+GROUP BY ?school
+ORDER BY DESC(?theses)
+LIMIT 10`
+        },
+        {
+            name: "Authors of a Paper by Name",
+            query: `PREFIX dblp: <https://dblp.org/rdf/schema#>
+
+SELECT ?author ?name
+WHERE {
+  ?publication dblp:title "Apache Arrow DataFusion: A Fast, Embeddable, Modular Analytic Query Engine." .
+  ?publication dblp:authoredBy ?author .
+  ?author dblp:primaryCreatorName ?name .
+}`
+        },
+        {
+            name: "Publications of an Author by Name",
+            query: `PREFIX dblp: <https://dblp.org/rdf/schema#>
+
+SELECT ?year ?title
+WHERE {
+  ?person dblp:creatorName "Tim Berners-Lee" .
+  ?publication dblp:authoredBy ?person ;
+               dblp:title ?title ;
+               dblp:yearOfPublication ?year .
+}
+ORDER BY DESC(?year)`
+        },
+        {
+            name: "Joint Publications of Two Authors by Name",
+            query: `PREFIX dblp: <https://dblp.org/rdf/schema#>
+
+SELECT ?year ?title
+WHERE {
+  ?person1 dblp:creatorName "Tobias Schwarzinger" .
+  ?person2 dblp:creatorName "Wolfgang Kastner" .
+  ?publication dblp:authoredBy ?person1 , ?person2 ;
+               dblp:title ?title ;
+               dblp:yearOfPublication ?year .
+}
+ORDER BY DESC(?year)`
         }
     ]
 };

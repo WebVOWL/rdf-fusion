@@ -1,16 +1,15 @@
 [package]
     authors.workspace=true
     categories=["database-implementations"]
-    description="""
-a SPARQL database and RDF toolkit
-"""
+    description="An embeddable SPARQL engine built on Apache DataFusion"
     documentation="https://docs.rs/rdf-fusion"
     edition.workspace=true
+    homepage.workspace=true
     keywords=["RDF", "SPARQL", "graph-database", "database"]
     license.workspace=true
     name="rdf-fusion"
     readme="README.md"
-    repository="https://codeberg.org/tschwarzinger/rdf-fusion"
+    repository.workspace=true
     rust-version.workspace=true
     version.workspace=true
 
@@ -28,11 +27,15 @@ a SPARQL database and RDF toolkit
     rdf-fusion-physical.workspace=true
     rdf-fusion-sparql-parser.workspace=true
     rdf-fusion-storage.workspace=true
+    rdf-fusion-storage-parquet.workspace=true
     thiserror.workspace=true
     tokio.workspace=true
     url.workspace=true
 
 [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+    rdf-fusion-storage-deltalake.workspace=true
+
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dev-dependencies]
     deltalake.workspace=true
 
 [dev-dependencies]

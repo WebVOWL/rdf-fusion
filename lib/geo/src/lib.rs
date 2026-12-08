@@ -1,4 +1,4 @@
-//! Extension crate for RDF Fusion implementing the [GeoSPARQL](https://docs.ogc.org/is/22-047r1/22-047r1.html) standard.
+//! Extension crate for RDF Fusion implementing the [GeoSPARQL 1.1](https://docs.ogc.org/is/22-047r1/22-047r1.html) standard.
 //!
 //! This crates implements:
 //! - Simple Features
@@ -10,7 +10,10 @@
 //! - Support for units of measurement
 //! - and more.
 //!
-//! Currently, 46% of the standard is supported.
+//!
+//! Currently, 63 % of the GeoSPARQL 1.0 standard is supported.
+//! Note that a comprehensive compliance benchmark for GeoSPARQL 1.1 was not available at the time of making this extension.
+//! Thus, a compliance benchmark of GeoSPARQL 1.0 is used for now.
 //!
 //! For a detailed overview of this crate's GeoSPARQL compliance, please refer to the [compliance benchmark](testsuite/tests/geosparql.rs).
 //!
@@ -18,21 +21,21 @@
 //! e.g. `geof:aggUnion(?geometries)`, as defined by the GeoSPARQL standard.
 
 mod aggregate;
-mod constants;
+pub mod constants;
 mod encoding;
 mod scalar;
 #[cfg(test)]
 mod test_utils;
-mod util;
+pub mod util;
 
+use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::TypedFamilyRef;
-use rdf_fusion_extensions::{FnAggregateUDF, FnScalarUDF, RdfFusionExtension};
+use rdf_fusion_execution::RdfFusionContextBuilder;
 
 pub use crate::aggregate::{
     geo_bounding_box_udaf, geo_bounding_circle_udaf, geo_centroid_udaf,
     geo_concave_hull_udaf, geo_convex_hull_udaf, geo_union_udaf,
 };
-pub use crate::constants::crs::*;
 pub use crate::encoding::{
     GeometryFamily, GeometryFamilyArray, GeometryFormat, GeometryKind, ReprojectToCrs84,
     WktLiteral, parse_geojson, parse_gml, parse_kml, parse_wkt, parse_wkt_literal,
@@ -55,8 +58,6 @@ pub use crate::scalar::{
     rcc_tpp_udf, rcc_tppi_udf, sf_contains_udf, sf_crosses_udf, sf_disjoint_udf,
     sf_equals_udf, sf_intersects_udf, sf_overlaps_udf, sf_touches_udf, sf_within_udf,
 };
-pub use crate::util::functions;
-pub use crate::util::projections;
 
 // Not public API. Used by the exported macros.
 #[doc(hidden)]
@@ -66,101 +67,109 @@ pub mod __private {
     pub use rdf_fusion_encoding::RdfFusionEncodings;
 }
 
-pub struct RdfFusionGeoExt;
+pub trait RdfFusionGeoExt {
+    /// Add GeoSPARQL support to this RDF Fusion instance.
+    fn with_geo(self) -> DFResult<Self>
+    where
+        Self: Sized;
+}
 
-impl RdfFusionExtension for RdfFusionGeoExt {
-    fn scalar_functions(&self) -> Vec<FnScalarUDF> {
-        vec![
-            eh_contains_udf,
-            eh_covered_by_udf,
-            eh_covers_udf,
-            eh_disjoint_udf,
-            eh_equals_udf,
-            eh_inside_udf,
-            eh_meet_udf,
-            eh_overlap_udf,
-            geo_area_udf,
-            geo_as_geojson_udf,
-            geo_as_gml_udf,
-            geo_as_kml_udf,
-            geo_as_wkt_udf,
-            geo_boundary_udf,
-            geo_bounding_circle_udf,
-            geo_buffer_udf,
-            geo_centroid_udf,
-            geo_concave_hull_udf,
-            geo_convex_hull_udf,
-            geo_coordinate_dimension_udf,
-            geo_difference_udf,
-            geo_dimension_udf,
-            geo_distance_udf,
-            geo_envelope_udf,
-            geo_geometry_n_udf,
-            geo_geometry_type_udf,
-            geo_get_srid_udf,
-            geo_intersection_udf,
-            geo_is_3d_udf,
-            geo_is_empty_udf,
-            geo_is_measured_udf,
-            geo_is_simple_udf,
-            geo_length_udf,
-            geo_max_x_udf,
-            geo_max_y_udf,
-            geo_max_z_udf,
-            geo_metric_area_udf,
-            geo_metric_buffer_udf,
-            geo_metric_distance_udf,
-            geo_metric_length_udf,
-            geo_metric_perimeter_udf,
-            geo_min_x_udf,
-            geo_min_y_udf,
-            geo_min_z_udf,
-            geo_num_geometries_udf,
-            geo_perimeter_udf,
-            geo_relate_udf,
-            geo_spatial_dimension_udf,
-            geo_symmetric_difference_udf,
-            geo_transform_udf,
-            geo_union_udf,
-            get_x_udf,
-            get_y_udf,
-            rcc_dc_udf,
-            rcc_ec_udf,
-            rcc_eq_udf,
-            rcc_ntpp_udf,
-            rcc_ntppi_udf,
-            rcc_po_udf,
-            rcc_tpp_udf,
-            rcc_tppi_udf,
-            sf_contains_udf,
-            sf_crosses_udf,
-            sf_disjoint_udf,
-            sf_equals_udf,
-            sf_intersects_udf,
-            sf_overlaps_udf,
-            sf_touches_udf,
-            sf_within_udf,
-        ]
-        .into_iter()
-        .map(Box::new)
-        .collect()
-    }
-
-    fn aggregate_functions(&self) -> Vec<FnAggregateUDF> {
-        vec![
-            geo_bounding_box_udaf,
-            geo_bounding_circle_udaf,
-            geo_centroid_udaf,
-            geo_concave_hull_udaf,
-            geo_convex_hull_udaf,
-            geo_union_udaf,
-        ]
-        .into_iter()
-        .map(Box::new)
-        .collect()
-    }
-
-    fn typed_families(&self) -> Vec<TypedFamilyRef> {
-        vec![TypedFamilyRef::new::<GeometryFamily>()]
+impl RdfFusionGeoExt for RdfFusionContextBuilder {
+    fn with_geo(self) -> DFResult<Self>
+    where
+        Self: Sized,
+    {
+        let builder = self
+            .with_scalar_functions(
+                vec![
+                    eh_contains_udf,
+                    eh_covered_by_udf,
+                    eh_covers_udf,
+                    eh_disjoint_udf,
+                    eh_equals_udf,
+                    eh_inside_udf,
+                    eh_meet_udf,
+                    eh_overlap_udf,
+                    geo_area_udf,
+                    geo_as_geojson_udf,
+                    geo_as_gml_udf,
+                    geo_as_kml_udf,
+                    geo_as_wkt_udf,
+                    geo_boundary_udf,
+                    geo_bounding_circle_udf,
+                    geo_buffer_udf,
+                    geo_centroid_udf,
+                    geo_concave_hull_udf,
+                    geo_convex_hull_udf,
+                    geo_coordinate_dimension_udf,
+                    geo_difference_udf,
+                    geo_dimension_udf,
+                    geo_distance_udf,
+                    geo_envelope_udf,
+                    geo_geometry_n_udf,
+                    geo_geometry_type_udf,
+                    geo_get_srid_udf,
+                    geo_intersection_udf,
+                    geo_is_3d_udf,
+                    geo_is_empty_udf,
+                    geo_is_measured_udf,
+                    geo_is_simple_udf,
+                    geo_length_udf,
+                    geo_max_x_udf,
+                    geo_max_y_udf,
+                    geo_max_z_udf,
+                    geo_metric_area_udf,
+                    geo_metric_buffer_udf,
+                    geo_metric_distance_udf,
+                    geo_metric_length_udf,
+                    geo_metric_perimeter_udf,
+                    geo_min_x_udf,
+                    geo_min_y_udf,
+                    geo_min_z_udf,
+                    geo_num_geometries_udf,
+                    geo_perimeter_udf,
+                    geo_relate_udf,
+                    geo_spatial_dimension_udf,
+                    geo_symmetric_difference_udf,
+                    geo_transform_udf,
+                    geo_union_udf,
+                    get_x_udf,
+                    get_y_udf,
+                    rcc_dc_udf,
+                    rcc_ec_udf,
+                    rcc_eq_udf,
+                    rcc_ntpp_udf,
+                    rcc_ntppi_udf,
+                    rcc_po_udf,
+                    rcc_tpp_udf,
+                    rcc_tppi_udf,
+                    sf_contains_udf,
+                    sf_crosses_udf,
+                    sf_disjoint_udf,
+                    sf_equals_udf,
+                    sf_intersects_udf,
+                    sf_overlaps_udf,
+                    sf_touches_udf,
+                    sf_within_udf,
+                ]
+                .into_iter()
+                .map(Box::new)
+                .collect(),
+            )
+            .with_aggregate_functions(
+                vec![
+                    geo_bounding_box_udaf,
+                    geo_bounding_circle_udaf,
+                    geo_centroid_udaf,
+                    geo_concave_hull_udaf,
+                    geo_convex_hull_udaf,
+                    geo_union_udaf,
+                ]
+                .into_iter()
+                .map(Box::new)
+                .collect(),
+            )
+            .with_typed_families(vec![TypedFamilyRef::new::<GeometryFamily>()]);
+        Ok(builder)
     }
 }

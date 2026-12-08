@@ -40,7 +40,7 @@ impl RdfFusionLogicalPlanBuilderContext {
         Self { rdf_fusion_context }
     }
 
-    /// Returns a reference to the [RdfFusionFunctionRegistry](rdf_fusion_functions::registry::DefaultRdfFusionFunctionRegistry)
+    /// Returns a reference to the [RdfFusionFunctionRegistry](rdf_fusion_extensions::functions::RdfFusionFunctionRegistry)
     /// of the builder.
     pub fn registry(&self) -> &RdfFusionFunctionRegistryRef {
         self.rdf_fusion_context.functions()
@@ -237,15 +237,17 @@ impl RdfFusionLogicalPlanBuilderContext {
             return Ok(self.create_empty_solution());
         }
 
-        let mut logical_patterns = Vec::new();
+        let mut logical_patterns = Vec::with_capacity(patterns.len());
         for p in patterns {
-            let pattern_builder = self.create_pattern(
+            let quads = QuadPatternNode::new(
+                self.storage_encoding().clone(),
                 active_graph.clone(),
                 graph_variables.cloned(),
                 p.clone(),
             );
-            let lp = pattern_builder.build()?;
-            logical_patterns.push(lp);
+            logical_patterns.push(LogicalPlan::Extension(Extension {
+                node: Arc::new(quads),
+            }));
         }
 
         if logical_patterns.len() == 1 {

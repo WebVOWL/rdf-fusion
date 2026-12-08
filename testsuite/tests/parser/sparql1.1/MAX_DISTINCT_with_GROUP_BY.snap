@@ -1,0 +1,8 @@
+---
+source: testsuite/tests/parser/mod.rs
+expression: snapshot
+---
+Variant: Select
+Projection: s AS s, ENC_PT(max) AS max
+  Aggregate: groupBy=[[s]], aggr=[[MAX(ENC_TF(o)) AS max]]
+    QuadPattern: triple_pattern=[?s ?p ?o]

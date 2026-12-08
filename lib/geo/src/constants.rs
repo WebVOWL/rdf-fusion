@@ -39,3 +39,42 @@ pub mod crs {
     /// This CRS is used in most algorithms.
     pub const EPSG3857: &str = "http://www.opengis.net/def/crs/EPSG/0/3857";
 }
+
+pub mod serialization {
+    /// geof:asWKT
+    pub const GEOF_AS_WKT: &str = "http://www.opengis.net/def/function/geosparql/asWKT";
+
+    /// geof:asGML
+    pub const GEOF_AS_GML: &str = "http://www.opengis.net/def/function/geosparql/asGML";
+
+    /// geof:asGeoJSON
+    pub const GEOF_AS_GEOJSON: &str =
+        "http://www.opengis.net/def/function/geosparql/asGeoJSON";
+
+    /// geof:asKML
+    pub const GEOF_AS_KML: &str = "http://www.opengis.net/def/function/geosparql/asKML";
+
+    /// The supported values of the `gmlProfile` argument of `geof:asGML`. Geometries are written as
+    /// GML 3.2 elements of the simple features profile with `gml:id`s, which conforms to the schemas
+    /// of all of these versions.
+    pub const GML_PROFILES: [&str; 3] = ["3.2", "3.2.1", "3.2.2"];
+}
+
+pub mod encoding {
+    use std::f64::consts::{FRAC_PI_2, TAU};
+
+    /// The namespace of the written GML.
+    pub const GML_NAMESPACE: &str = "http://www.opengis.net/gml/3.2";
+
+    /// The maximal angle between two consecutive points of a linearized arc, i.e., 32 segments per
+    /// quarter circle like the default of PostGIS' `ST_CurveToLine`.
+    pub const MAX_ARC_STEP: f64 = FRAC_PI_2 / 32.0;
+
+    /// The maximum number of points that the arcs of a literal are linearized into (about 48 MB).
+    /// Literals with more are rejected, as an arc becomes up to 129 points regardless of its size, so
+    /// many small arcs would otherwise take hundreds of times the size of the literal.
+    pub const MAX_ARC_POINTS: usize = 1_000_000;
+
+    /// The radius in metres of the sphere on which a nautical mile is an arc minute.
+    pub const EARTH_RADIUS: f64 = 360.0 * 60.0 * 1852.0 / TAU;
+}

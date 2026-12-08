@@ -10,7 +10,7 @@ use rdf_fusion_encoding::EncodingArray;
 use rdf_fusion_encoding::plain_term::{PlainTermArrayElementBuilder, PlainTermEncoding};
 use rdf_fusion_execution::RdfFusionContextBuilder;
 use rdf_fusion_extensions::storage::QuadStorage;
-use rdf_fusion_storage::delta::DeltaQuadsStorage;
+use rdf_fusion_storage_deltalake::DeltaQuadsStorage;
 use std::sync::Arc;
 use tokio::runtime::Handle;
 use url::Url;
@@ -19,6 +19,7 @@ mod object_ids;
 mod persistence;
 mod planner;
 mod refresh;
+mod switch;
 
 fn create_test_log_store() -> Arc<dyn LogStore> {
     let object_store = Arc::new(InMemory::new());
@@ -76,7 +77,8 @@ fn create_context(
     storage: Arc<dyn QuadStorage>,
     log_store: Arc<dyn LogStore>,
 ) -> SessionContext {
-    let ctx = RdfFusionContextBuilder::new(storage)
+    let ctx = RdfFusionContextBuilder::new()
+        .with_storage(storage)
         .build()
         .unwrap()
         .session_context()

@@ -1,0 +1,7 @@
+---
+source: testsuite/tests/parser/mod.rs
+expression: snapshot
+---
+Variant: Select
+Extend: variable=?err, expression=COALESCE()
+  EmptyRelation: rows=1

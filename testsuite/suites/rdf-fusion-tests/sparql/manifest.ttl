@@ -11,6 +11,11 @@
     (
         :complex_expression_in_order_by
         :order_by_aggregate_alias
+        :filter_not_exists_with_inner_filter
+        :filter_not_exists_with_labeled_blank_node
+        :count_distinct_star
+        :count_distinct_star_no_group
+        :property_path_zero_length_fixed_endpoints
     ) .
 
 :complex_expression_in_order_by rdf:type mf:QueryEvaluationTest ;
@@ -26,3 +31,38 @@
          [ qt:query  <order_by_aggregate_alias.rq> ;
            qt:data   <order_by_aggregate_alias.ttl> ] ;
     mf:result  <order_by_aggregate_alias.srx> .
+
+:filter_not_exists_with_inner_filter rdf:type mf:QueryEvaluationTest ;
+    mf:name "A SPARQL query with a FILTER NOT EXISTS that contains a FILTER on a correlated variable" ;
+    mf:action
+         [ qt:query  <filter_not_exists_with_inner_filter.rq> ;
+           qt:data   <filter_not_exists_with_inner_filter.ttl> ] ;
+    mf:result  <filter_not_exists_with_inner_filter.srx> .
+
+:filter_not_exists_with_labeled_blank_node rdf:type mf:QueryEvaluationTest ;
+    mf:name "A SPARQL query with a FILTER NOT EXISTS that contains a labeled blank node" ;
+    mf:action
+         [ qt:query  <filter_not_exists_with_labeled_blank_node.rq> ;
+           qt:data   <filter_not_exists_with_labeled_blank_node.ttl> ] ;
+    mf:result  <filter_not_exists_with_labeled_blank_node.srx> .
+
+:count_distinct_star rdf:type mf:QueryEvaluationTest ;
+    mf:name "COUNT(DISTINCT *) with GROUP BY, duplicates, and unbound variables" ;
+    mf:action
+         [ qt:query  <count_distinct_star.rq> ;
+           qt:data   <count_distinct_star.ttl> ] ;
+    mf:result  <count_distinct_star.srx> .
+
+:count_distinct_star_no_group rdf:type mf:QueryEvaluationTest ;
+    mf:name "COUNT(DISTINCT *) without GROUP BY, with duplicates and empty mappings" ;
+    mf:action
+         [ qt:query  <count_distinct_star_no_group.rq> ;
+           qt:data   <count_distinct_star_no_group.ttl> ] ;
+    mf:result  <count_distinct_star_no_group.srx> .
+
+:property_path_zero_length_fixed_endpoints rdf:type mf:QueryEvaluationTest ;
+    mf:name "Zero-length property paths with fixed endpoints on an empty graph" ;
+    mf:action
+         [ qt:query  <property_path_zero_length_fixed_endpoints.rq> ;
+           qt:data   <property_path_zero_length_fixed_endpoints.ttl> ] ;
+    mf:result  <property_path_zero_length_fixed_endpoints.srx> .

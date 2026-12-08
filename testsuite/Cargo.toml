@@ -4,9 +4,7 @@ publish = false
 version = "0.0.0"
 authors.workspace = true
 license.workspace = true
-description = """
-Implementation of testsuites for RdfFusion
-"""
+description = "Test suites for RDF Fusion"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -19,6 +17,7 @@ futures.workspace = true
 rdf-fusion.workspace = true
 rdf-fusion-common.workspace = true
 rdf-fusion-sparql-parser.workspace = true
+rdf-fusion-geo.workspace = true
 object_store.workspace = true
 oxttl.workspace = true
 oxrdfio.workspace = true

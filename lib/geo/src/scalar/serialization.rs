@@ -24,26 +24,11 @@ use std::fmt::{self, Debug, Formatter};
 use std::sync::Arc;
 
 use crate::constants::crs::CRS84;
+use crate::constants::serialization::{
+    GEOF_AS_GEOJSON, GEOF_AS_GML, GEOF_AS_KML, GEOF_AS_WKT, GML_PROFILES,
+};
 use crate::encoding::{GeometryFamily, GeometryFamilyArray, GeometryFormat};
 use crate::util::projections::{iri_to_proj, transform_crs};
-
-/// geof:asWKT
-pub const GEOF_AS_WKT: &str = "http://www.opengis.net/def/function/geosparql/asWKT";
-
-/// geof:asGML
-pub const GEOF_AS_GML: &str = "http://www.opengis.net/def/function/geosparql/asGML";
-
-/// geof:asGeoJSON
-pub const GEOF_AS_GEOJSON: &str =
-    "http://www.opengis.net/def/function/geosparql/asGeoJSON";
-
-/// geof:asKML
-pub const GEOF_AS_KML: &str = "http://www.opengis.net/def/function/geosparql/asKML";
-
-/// The supported values of the `gmlProfile` argument of `geof:asGML`. Geometries are written as
-/// GML 3.2 elements of the simple features profile with `gml:id`s, which conforms to the schemas
-/// of all of these versions.
-pub const GML_PROFILES: [&str; 3] = ["3.2", "3.2.1", "3.2.2"];
 
 /// Creates `geof:asWKT(geom)`, which converts a geometry to a `geo:wktLiteral`.
 ///

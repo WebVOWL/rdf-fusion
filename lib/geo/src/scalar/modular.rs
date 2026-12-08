@@ -232,7 +232,7 @@ pub trait ModularUDFImpl:
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c>;
 
     /// Turns one or more [downcasts](DowncastTypedFamilyArray) of
-    /// [TypedFamilyChild](rdf_fusion_encoding::typed_family::TypedFamilyChild) into [DowncastArgs](Self::DowncastArgs).
+    /// [TypedFamilyChild] into [DowncastArgs](Self::DowncastArgs).
     /// This step is intended to ensure ownership over a number of concrete
     /// typed family arrays such as [NumericFamilyArray](rdf_fusion_encoding::typed_family::NumericFamilyArray)
     /// which can then be further processed in [Self::make_args].

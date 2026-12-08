@@ -1,0 +1,14 @@
+---
+source: testsuite/tests/parser/mod.rs
+expression: snapshot
+---
+DELETE INSERT
+    DELETE:
+        ?s <http://example.com/salary> ?o
+    INSERT:
+        ?s <http://example.com/salary> ?v
+
+Projection: s AS s, o AS o, ENC_PT(v) AS v
+  Filter: EBV(LT(ENC_TF(o), Union 5:4:1500))
+    Extend: variable=?v, expression=ADD(ENC_TF(o), Union 5:4:100)
+      QuadPattern: triple_pattern=[?s <http://example.com/salary> ?o]

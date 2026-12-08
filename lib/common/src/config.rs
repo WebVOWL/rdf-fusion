@@ -3,6 +3,8 @@ use datafusion::common::config::{ConfigEntry, ConfigExtension, ExtensionOptions}
 use datafusion::error::DataFusionError;
 use datafusion::prelude::{SessionConfig, SessionContext};
 use std::any::Any;
+use std::fmt::{Display, Formatter};
+use std::str::FromStr;
 use std::time::Duration;
 
 /// Configuration for RDF Fusion.
@@ -21,12 +23,75 @@ impl ConfigExtension for RdfFusionOptions {
 }
 
 /// Execution configuration for RDF Fusion.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ExecutionOptions {
-    /// The size in bytes below which a scan is eagerly buffered during planning. This allows small
-    /// scans to be evaluated in parallel instead of sequentially waiting on dynamic filters. A
-    /// value of `0` disables this optimization.
-    pub small_scan_buffering_threshold: usize,
+    /// The estimated size in bytes below which a scan is executed eagerly during planning. Small
+    /// scans are thereby evaluated concurrently instead of sequentially waiting on dynamic
+    /// filters, and their exact statistics are available for planning the remaining query (e.g.,
+    /// the join order). A value of `0` disables this optimization.
+    pub small_scan_threshold: usize,
+    /// Whether a Parquet quad pattern scan may switch to another quad table at execution time,
+    /// once the dynamic filter of a hash join restricts a column to a few values that the other
+    /// quad table can look up efficiently.
+    pub quad_table_switching: bool,
+    /// Defines how many optimizations the query optimizer applies to SPARQL queries.
+    ///
+    /// The optimizer rules are installed when the RDF Fusion context is created. Hence, changing
+    /// this option afterward has no effect.
+    pub optimization_level: OptimizationLevel,
+}
+
+impl Default for ExecutionOptions {
+    fn default() -> Self {
+        Self {
+            small_scan_threshold: 0,
+            quad_table_switching: true,
+            optimization_level: OptimizationLevel::default(),
+        }
+    }
+}
+
+/// Defines how many optimizations the query optimizer should apply.
+///
+/// The level can be set with the `rdf_fusion.execution.optimization_level` config key or the
+/// `RDF_FUSION_EXECUTION_OPTIMIZATION_LEVEL` environment variable (`none`, `default`, or `full`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OptimizationLevel {
+    /// No optimizations, except rewrites that are necessary for a working query.
+    None,
+    /// Runs the subset of DataFusion's optimizations that is useful for SPARQL queries. Rules that
+    /// never apply to the plans created for SPARQL queries or that do not pay off are skipped,
+    /// as each rule adds to the planning time.
+    #[default]
+    Default,
+    /// Runs all of DataFusion's optimizations.
+    Full,
+}
+
+impl Display for OptimizationLevel {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let value = match self {
+            OptimizationLevel::None => "none",
+            OptimizationLevel::Default => "default",
+            OptimizationLevel::Full => "full",
+        };
+        f.write_str(value)
+    }
+}
+
+impl FromStr for OptimizationLevel {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.to_ascii_lowercase().as_str() {
+            "none" => Ok(OptimizationLevel::None),
+            "default" => Ok(OptimizationLevel::Default),
+            "full" => Ok(OptimizationLevel::Full),
+            _ => Err(format!(
+                "Expected one of \"none\", \"default\", or \"full\" but got \"{value}\""
+            )),
+        }
+    }
 }
 
 /// Local configuration for RDF Fusion.
@@ -50,23 +115,30 @@ pub struct StorageOptions {
 /// Parquet storage configuration for RDF Fusion.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParquetStorageOptions {
-    /// The sort order for the Parquet files.
-    pub sort_order: Option<RdfSortOrder>,
+    /// The sort orders of the Parquet files that are written by the loader. Each sort order is
+    /// written as a separate quad table, such that the storage can choose the best sort order for
+    /// each triple pattern. If empty, the quads are not sorted.
+    pub sort_orders: Vec<RdfSortOrder>,
     /// Whether data caching is enabled for Parquet storage.
     pub data_cache_enabled: bool,
     /// The size of the blocks used for caching object store reads in bytes.
     pub data_cache_block_size: usize,
     /// The number of blocks to cache for object store reads.
     pub data_cache_num_blocks: usize,
+    /// The number of leading sort columns that the Parquet writers write with page-level
+    /// statistics. The remaining sort columns only have chunk-level statistics, which keeps the
+    /// page index small. By default, all columns have page-level statistics.
+    pub page_statistics_columns: usize,
 }
 
 impl Default for ParquetStorageOptions {
     fn default() -> Self {
         Self {
-            sort_order: None,
+            sort_orders: Vec::new(),
             data_cache_enabled: false,
             data_cache_block_size: 2 * 1024 * 1024,
             data_cache_num_blocks: 1024,
+            page_statistics_columns: 4,
         }
     }
 }
@@ -108,10 +180,22 @@ impl Default for DeltaStorageOptions {
 }
 
 /// Options related to working with RDF files (e.g., Turtle).
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RdfFileStorageOptions {
     /// Whether the query engine should assume that the quads within one file are unique.
     pub assume_quads_unique_in_single_file: bool,
+    /// The minimum size in bytes of a chunk of a line-based RDF file (N-Triples, N-Quads) that is
+    /// parsed in parallel. A file is split into at most `target_partitions` chunks.
+    pub parallel_parsing_min_chunk_size: usize,
+}
+
+impl Default for RdfFileStorageOptions {
+    fn default() -> Self {
+        Self {
+            assume_quads_unique_in_single_file: false,
+            parallel_parsing_min_chunk_size: 16 * 1024 * 1024, // 16 MiB
+        }
+    }
 }
 
 impl ExtensionOptions for RdfFusionOptions {
@@ -132,9 +216,23 @@ impl ExtensionOptions for RdfFusionOptions {
             .strip_prefix(&format!("{}.", Self::PREFIX))
             .unwrap_or(key);
         match key {
-            "execution.small_scan_buffering_threshold" => {
-                self.execution.small_scan_buffering_threshold =
+            "execution.small_scan_threshold" => {
+                self.execution.small_scan_threshold =
                     SessionContext::parse_capacity_limit(key, value)?;
+            }
+            "execution.quad_table_switching" => {
+                self.execution.quad_table_switching = value.parse().map_err(|e| {
+                    DataFusionError::Configuration(format!(
+                        "Invalid value for execution.quad_table_switching: {e}"
+                    ))
+                })?;
+            }
+            "execution.optimization_level" => {
+                self.execution.optimization_level = value.parse().map_err(|e| {
+                    DataFusionError::Configuration(format!(
+                        "Invalid value for execution.optimization_level: {e}"
+                    ))
+                })?;
             }
             "local.work_dir" => {
                 self.local.work_dir = Some(value.to_string());
@@ -216,13 +314,27 @@ impl ExtensionOptions for RdfFusionOptions {
                 })?;
                 self.storage.parquet.data_cache_num_blocks = size;
             }
-            "storage.parquet.sort_order" => {
-                let value: RdfSortOrder = value.parse().map_err(|e| {
+            "storage.parquet.page_statistics_columns" => {
+                let columns: usize = value.parse().map_err(|e| {
                     DataFusionError::Configuration(format!(
-                        "Invalid value for storage.parquet.sort_order: {e}"
+                        "Invalid value for storage.parquet.page_statistics_columns: {e}"
                     ))
                 })?;
-                self.storage.parquet.sort_order = Some(value);
+                self.storage.parquet.page_statistics_columns = columns;
+            }
+            "storage.parquet.sort_orders" => {
+                let value = value
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|order| !order.is_empty())
+                    .map(|order| order.parse::<RdfSortOrder>())
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| {
+                        DataFusionError::Configuration(format!(
+                            "Invalid value for storage.parquet.sort_orders: {e}"
+                        ))
+                    })?;
+                self.storage.parquet.sort_orders = value;
             }
             "storage.rdf.assume_quads_unique_in_single_file" => {
                 let value: bool = value.parse().map_err(|e| {
@@ -232,6 +344,10 @@ impl ExtensionOptions for RdfFusionOptions {
                 })?;
 
                 self.storage.rdf_files.assume_quads_unique_in_single_file = value;
+            }
+            "storage.rdf.parallel_parsing_min_chunk_size" => {
+                self.storage.rdf_files.parallel_parsing_min_chunk_size =
+                    SessionContext::parse_capacity_limit(key, value)?;
             }
             _ => {
                 return Err(DataFusionError::Configuration(format!(
@@ -245,9 +361,19 @@ impl ExtensionOptions for RdfFusionOptions {
     fn entries(&self) -> Vec<ConfigEntry> {
         vec![
             ConfigEntry {
-                key: format!("{}.execution.small_scan_buffering_threshold", Self::PREFIX),
-                value: Some(self.execution.small_scan_buffering_threshold.to_string()),
+                key: format!("{}.execution.small_scan_threshold", Self::PREFIX),
+                value: Some(self.execution.small_scan_threshold.to_string()),
                 description: "The size in bytes below which a quad pattern scan is eagerly buffered during planning to allow parallel execution (e.g. \"1K\", \"1M\", \"1G\"; 0 disables).",
+            },
+            ConfigEntry {
+                key: format!("{}.execution.quad_table_switching", Self::PREFIX),
+                value: Some(self.execution.quad_table_switching.to_string()),
+                description: "Whether a Parquet quad pattern scan may switch to another quad table at execution time, once the dynamic filter of a hash join restricts a column to a few values.",
+            },
+            ConfigEntry {
+                key: format!("{}.execution.optimization_level", Self::PREFIX),
+                value: Some(self.execution.optimization_level.to_string()),
+                description: "How many optimizations the query optimizer applies to SPARQL queries (\"none\", \"default\", or \"full\"). Only read when the RDF Fusion context is created.",
             },
             ConfigEntry {
                 key: format!("{}.local.work_dir", Self::PREFIX),
@@ -318,15 +444,22 @@ impl ExtensionOptions for RdfFusionOptions {
                 description: "The number of blocks to cache for object store reads.",
             },
             ConfigEntry {
-                key: format!("{}.storage.parquet.sort_order", Self::PREFIX),
-                value: self
-                    .storage
-                    .parquet
-                    .sort_order
-                    .as_ref()
-                    .map(|so| so.to_string())
-                    .clone(),
-                description: "The sort order for the Parquet files.",
+                key: format!("{}.storage.parquet.page_statistics_columns", Self::PREFIX),
+                value: Some(self.storage.parquet.page_statistics_columns.to_string()),
+                description: "The number of leading sort columns that are written with page-level statistics. The remaining sort columns only have chunk-level statistics, which keeps the page index small. The default (4) writes page-level statistics for all columns.",
+            },
+            ConfigEntry {
+                key: format!("{}.storage.parquet.sort_orders", Self::PREFIX),
+                value: (!self.storage.parquet.sort_orders.is_empty()).then(|| {
+                    self.storage
+                        .parquet
+                        .sort_orders
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(";")
+                }),
+                description: "The sort orders of the Parquet files that are written by the loader, separated by \";\" (e.g., \"NATIVE(GPOS);NATIVE(GSPO)\"). Each sort order is written as a separate quad table.",
             },
             ConfigEntry {
                 key: format!(
@@ -340,6 +473,19 @@ impl ExtensionOptions for RdfFusionOptions {
                         .to_string(),
                 ),
                 description: "Sets whether the query engine should assume that the quads within a single file are unique.",
+            },
+            ConfigEntry {
+                key: format!(
+                    "{}.storage.rdf.parallel_parsing_min_chunk_size",
+                    Self::PREFIX
+                ),
+                value: Some(
+                    self.storage
+                        .rdf_files
+                        .parallel_parsing_min_chunk_size
+                        .to_string(),
+                ),
+                description: "The minimum size in bytes of a chunk of an N-Triples or N-Quads file that is parsed in parallel (e.g. \"1K\", \"16M\").",
             },
         ]
     }
@@ -453,9 +599,21 @@ mod tests {
     }
 
     #[test]
+    fn test_config_from_env_optimization_level() {
+        unsafe {
+            std::env::set_var("RDF_FUSION_EXECUTION_OPTIMIZATION_LEVEL", "full");
+        }
+        let config = RdfFusionOptions::from_env().unwrap();
+        unsafe {
+            std::env::remove_var("RDF_FUSION_EXECUTION_OPTIMIZATION_LEVEL");
+        }
+        assert_eq!(config.execution.optimization_level, OptimizationLevel::Full);
+    }
+
+    #[test]
     fn test_env_mappings() {
         let mappings = RdfFusionOptions::env_mappings();
-        assert_eq!(mappings.len(), 15);
+        assert_eq!(mappings.len(), 19);
         assert!(mappings.iter().any(|(env, id)| {
             env == "RDF_FUSION_STORAGE_DELTA_LOG_MAX_AGE"
                 && id == "storage.delta.log_max_age"
@@ -465,9 +623,47 @@ mod tests {
                 && id == "storage.parquet.data_cache_enabled"
         }));
         assert!(mappings.iter().any(|(env, id)| {
-            env == "RDF_FUSION_EXECUTION_SMALL_SCAN_BUFFERING_THRESHOLD"
-                && id == "execution.small_scan_buffering_threshold"
+            env == "RDF_FUSION_EXECUTION_SMALL_SCAN_THRESHOLD"
+                && id == "execution.small_scan_threshold"
         }));
+    }
+
+    #[test]
+    fn test_set_sort_orders() {
+        let mut config = RdfFusionOptions::default();
+        config
+            .set(
+                "rdf_fusion.storage.parquet.sort_orders",
+                "NATIVE(GPOS); NATIVE(GSPO)",
+            )
+            .unwrap();
+        assert_eq!(
+            config.storage.parquet.sort_orders,
+            vec![
+                "NATIVE(GPOS)".parse::<RdfSortOrder>().unwrap(),
+                "NATIVE(GSPO)".parse::<RdfSortOrder>().unwrap()
+            ]
+        );
+        assert!(
+            config
+                .set("rdf_fusion.storage.parquet.sort_orders", "NATIVE(GPOS);X")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn test_set_page_statistics_columns() {
+        let mut config = RdfFusionOptions::default();
+        assert_eq!(config.storage.parquet.page_statistics_columns, 4);
+        config
+            .set("rdf_fusion.storage.parquet.page_statistics_columns", "3")
+            .unwrap();
+        assert_eq!(config.storage.parquet.page_statistics_columns, 3);
+        assert!(
+            config
+                .set("rdf_fusion.storage.parquet.page_statistics_columns", "x")
+                .is_err()
+        );
     }
 
     #[test]
@@ -480,9 +676,42 @@ mod tests {
     }
 
     #[test]
+    fn test_set_quad_table_switching() {
+        let mut config = RdfFusionOptions::default();
+        assert!(config.execution.quad_table_switching);
+        config
+            .set("rdf_fusion.execution.quad_table_switching", "false")
+            .unwrap();
+        assert!(!config.execution.quad_table_switching);
+        assert!(
+            config
+                .set("rdf_fusion.execution.quad_table_switching", "x")
+                .is_err()
+        );
+    }
+
+    #[test]
     fn test_config_extension_options() {
         let config = RdfFusionOptions::default();
         let entries = config.entries();
-        assert_eq!(entries.len(), 15);
+        assert_eq!(entries.len(), 19);
+    }
+
+    #[test]
+    fn test_set_optimization_level() {
+        let mut config = RdfFusionOptions::default();
+        assert_eq!(
+            config.execution.optimization_level,
+            OptimizationLevel::Default
+        );
+        config
+            .set("rdf_fusion.execution.optimization_level", "None")
+            .unwrap();
+        assert_eq!(config.execution.optimization_level, OptimizationLevel::None);
+        assert!(
+            config
+                .set("rdf_fusion.execution.optimization_level", "some")
+                .is_err()
+        );
     }
 }

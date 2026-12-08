@@ -13,6 +13,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::Request;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
+use axum::serve::ListenerExt;
 use axum::{Router, middleware, routing::get};
 use std::net::SocketAddr;
 use std::str::FromStr;
@@ -25,15 +26,24 @@ mod config;
 mod error;
 mod repositories;
 mod state;
+mod task_stream;
 
 use crate::app::create_app_routes;
 use crate::repositories::create_repositories_routes;
 pub use config::ServerConfig;
 pub use state::AppState;
 
+/// Serves the Web API until `shutdown` resolves.
+///
+/// Once `shutdown` resolves, the server stops accepting new connections, closes idle keep-alive
+/// connections, and waits for in-flight requests to finish. Bounding how long this may take is
+/// the responsibility of the caller.
 // TODO: proper logging
 #[allow(clippy::print_stdout)]
-pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
+pub async fn serve(
+    config: ServerConfig,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
     let addr = SocketAddr::from_str(&config.bind)?;
 
     let app_state = AppState {
@@ -52,8 +62,18 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
 
     println!("Listening on {addr}");
 
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    Ok(axum::serve(listener, app).await?)
+    // Results are streamed in several writes. With Nagle's algorithm, a write that follows a
+    // not-yet-acknowledged write is delayed until the client's (delayed) ACK arrives, which stalls
+    // responses on keep-alive connections by up to 40 ms on Linux.
+    let listener = tokio::net::TcpListener::bind(addr).await?.tap_io(|tcp| {
+        if let Err(err) = tcp.set_nodelay(true) {
+            error!("Failed to set TCP_NODELAY on incoming connection: {err}");
+        }
+    });
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown)
+        .await?;
+    Ok(())
 }
 
 pub fn create_router(app_state: AppState) -> Router {

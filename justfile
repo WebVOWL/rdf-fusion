@@ -34,9 +34,15 @@ lint-web:
 test profile="test":
     cargo test --workspace --exclude rdf-fusion-examples --exclude rdf-fusion-wasm --profile {{ profile }}
 
-# Run GeoSPARQL 1.0 compliance benchmark
+# Run GeoSPARQL 1.0 compliance benchmark (note that it will "fail" if compliance isn't 100%)
 test-geo profile="test":
     cargo test --test geosparql
+
+# Builds the `rdf-fusion` binary and runs the integration tests (`cli/tests/integration.py`) that use
+# every command on the demo data, including smoke tests of the SPARQL endpoint.
+test-integration profile="dev":
+    cargo build --package rdf-fusion-cli --bin rdf-fusion --profile {{ profile }}
+    python3 cli/tests/integration.py --bin target/{{ if profile =~ '^(dev|test)$' { "debug" } else { profile } }}/rdf-fusion
 
 # Run the Playwright webdriver tests for the playground / Wasm bindings.
 test-web:

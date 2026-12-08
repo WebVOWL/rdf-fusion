@@ -1,0 +1,8 @@
+---
+source: testsuite/tests/parser/mod.rs
+expression: snapshot
+---
+Variant: Select
+Projection: s AS s, ENC_PT(count) AS count
+  Aggregate: groupBy=[[s]], aggr=[[COUNT(DISTINCT o) AS count]]
+    QuadPattern: triple_pattern=[?s ?p ?o]

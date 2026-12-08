@@ -25,6 +25,10 @@ use crate::util::projections::to_wm;
 use crate::util::uom::{meters_to_uom, square_meters_to_uom};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "enum is named after function input/output, where each variant is the type of output"
+)]
 pub(crate) enum GeometryToFloat {
     MetricArea,
     MetricLength,
