@@ -2,46 +2,46 @@ use crate::scalar::relation::GeoRelationOp;
 use std::fmt::{Debug, Display, Formatter};
 use std::hash::Hash;
 
-geo_relation_udf!(rcc_dc_udf, RegionConnectionCalculus::DC);
-geo_relation_udf!(rcc_ec_udf, RegionConnectionCalculus::EC);
-geo_relation_udf!(rcc_eq_udf, RegionConnectionCalculus::EQ);
-geo_relation_udf!(rcc_ntpp_udf, RegionConnectionCalculus::NTPP);
-geo_relation_udf!(rcc_ntppi_udf, RegionConnectionCalculus::NTPPI);
-geo_relation_udf!(rcc_po_udf, RegionConnectionCalculus::PO);
-geo_relation_udf!(rcc_tpp_udf, RegionConnectionCalculus::TPP);
-geo_relation_udf!(rcc_tppi_udf, RegionConnectionCalculus::TPPI);
+geo_relation_udf!(rcc_dc_udf, RegionConnectionCalculus::Dc);
+geo_relation_udf!(rcc_ec_udf, RegionConnectionCalculus::Ec);
+geo_relation_udf!(rcc_eq_udf, RegionConnectionCalculus::Eq);
+geo_relation_udf!(rcc_ntpp_udf, RegionConnectionCalculus::Ntpp);
+geo_relation_udf!(rcc_ntppi_udf, RegionConnectionCalculus::Ntppi);
+geo_relation_udf!(rcc_po_udf, RegionConnectionCalculus::Po);
+geo_relation_udf!(rcc_tpp_udf, RegionConnectionCalculus::Tpp);
+geo_relation_udf!(rcc_tppi_udf, RegionConnectionCalculus::Tppi);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RegionConnectionCalculus {
     /// Disconnected.
-    DC,
+    Dc,
     /// Externally connected.
-    EC,
+    Ec,
     /// Equals.
-    EQ,
+    Eq,
     /// Non-tangential proper part.
-    NTPP,
+    Ntpp,
     /// Non-tangential proper part inverse.
-    NTPPI,
+    Ntppi,
     /// Partially overlapping.
-    PO,
+    Po,
     /// Tangential proper part.
-    TPP,
+    Tpp,
     /// Tangential proper part inverse.
-    TPPI,
+    Tppi,
 }
 
 impl Display for RegionConnectionCalculus {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let name = match self {
-            Self::DC => "http://www.opengis.net/def/function/geosparql/rcc8dc",
-            Self::EC => "http://www.opengis.net/def/function/geosparql/rcc8ec",
-            Self::EQ => "http://www.opengis.net/def/function/geosparql/rcc8eq",
-            Self::NTPP => "http://www.opengis.net/def/function/geosparql/rcc8ntpp",
-            Self::NTPPI => "http://www.opengis.net/def/function/geosparql/rcc8ntppi",
-            Self::PO => "http://www.opengis.net/def/function/geosparql/rcc8po",
-            Self::TPP => "http://www.opengis.net/def/function/geosparql/rcc8tpp",
-            Self::TPPI => "http://www.opengis.net/def/function/geosparql/rcc8tppi",
+            Self::Dc => "http://www.opengis.net/def/function/geosparql/rcc8dc",
+            Self::Ec => "http://www.opengis.net/def/function/geosparql/rcc8ec",
+            Self::Eq => "http://www.opengis.net/def/function/geosparql/rcc8eq",
+            Self::Ntpp => "http://www.opengis.net/def/function/geosparql/rcc8ntpp",
+            Self::Ntppi => "http://www.opengis.net/def/function/geosparql/rcc8ntppi",
+            Self::Po => "http://www.opengis.net/def/function/geosparql/rcc8po",
+            Self::Tpp => "http://www.opengis.net/def/function/geosparql/rcc8tpp",
+            Self::Tppi => "http://www.opengis.net/def/function/geosparql/rcc8tppi",
         };
         f.write_str(name)
     }
@@ -50,14 +50,14 @@ impl Display for RegionConnectionCalculus {
 impl GeoRelationOp for RegionConnectionCalculus {
     fn get_specs(&self) -> &[&'static str] {
         match self {
-            Self::DC => &["FFTFFTTTT"],
-            Self::EC => &["FFTFTTTTT"],
-            Self::EQ => &["TFFFTFFFT"],
-            Self::NTPP => &["TFFTFFTTT"],
-            Self::NTPPI => &["TTTFFTFFT"],
-            Self::PO => &["TTTTTTTTT"],
-            Self::TPP => &["TFFTTFTTT"],
-            Self::TPPI => &["TTTFTTFFT"],
+            Self::Dc => &["FFTFFTTTT"],
+            Self::Ec => &["FFTFTTTTT"],
+            Self::Eq => &["TFFFTFFFT"],
+            Self::Ntpp => &["TFFTFFTTT"],
+            Self::Ntppi => &["TTTFFTFFT"],
+            Self::Po => &["TTTTTTTTT"],
+            Self::Tpp => &["TFFTTFTTT"],
+            Self::Tppi => &["TTTFTTFFT"],
         }
     }
 }

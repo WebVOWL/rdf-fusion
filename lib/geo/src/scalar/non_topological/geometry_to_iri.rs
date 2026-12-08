@@ -363,7 +363,7 @@ mod tests {
             udf.name(),
             "http://www.opengis.net/def/function/geosparql/geometryType"
         );
-        assert_eq!(NonTopological::GeometryType.to_string(), udf.name());
+        assert_eq!(GEOF_GEOMETRY_TYPE, udf.name());
     }
 
     const EPSG_25832: &str = "http://www.opengis.net/def/crs/EPSG/0/25832";
