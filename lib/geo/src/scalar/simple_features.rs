@@ -1,4 +1,6 @@
-use crate::scalar::relation::GeoRelationOp;
+use crate::scalar::relation::{GeoRelationOp, is_topologically_equal, matches_any_spec};
+use geo::{CoordNum, GeoFloat, Geometry};
+use rdf_fusion_common::DFResult;
 use std::fmt::{Debug, Display, Formatter};
 
 geo_relation_udf!(sf_contains_udf, SimpleFeatures::Contains);
@@ -41,6 +43,17 @@ impl Display for SimpleFeatures {
 }
 
 impl GeoRelationOp for SimpleFeatures {
+    fn apply<T: CoordNum + GeoFloat>(
+        &self,
+        lhs: &Geometry<T>,
+        rhs: &Geometry<T>,
+    ) -> DFResult<bool> {
+        match self {
+            Self::Equals => Ok(is_topologically_equal(lhs, rhs)),
+            _ => matches_any_spec(lhs, rhs, self.get_specs()),
+        }
+    }
+
     fn get_specs(&self) -> &[&'static str] {
         match self {
             Self::Contains => &["T*****FF*"],
@@ -58,34 +71,22 @@ impl GeoRelationOp for SimpleFeatures {
 #[cfg(test)]
 mod tests {
     use crate::constants::GEO_WKT_LITERAL;
-    use crate::scalar::sf_within_udf;
     use crate::scalar::simple_features::SimpleFeatures;
-    use crate::test_utils::{
-        create_default_encodings, evaluate_binary_function_for_test,
+    use crate::scalar::{
+        sf_disjoint_udf, sf_equals_udf, sf_intersects_udf, sf_within_udf,
     };
-    use datafusion::arrow::array::{Array, ArrayRef, StringArray};
-    use rdf_fusion_encoding::EncodingArray;
-    use rdf_fusion_encoding::plain_term::PlainTermArray;
-    use rdf_fusion_encoding::typed_family::{TypedFamilyArray, TypedFamilyEncodingRef};
+    use crate::test_utils::{
+        create_default_encodings, evaluate_binary_function_for_test, literals,
+    };
+    use datafusion::arrow::array::Array;
+    use datafusion::logical_expr::ScalarUDF;
+    use rdf_fusion_encoding::RdfFusionEncodings;
+    use rdf_fusion_encoding::typed_family::TypedFamilyArray;
     use std::sync::Arc;
 
     const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
     const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
     const PARK: &str = "POLYGON ((0 0, 10 0, 10 10, 0 0))";
-
-    fn literals(encoding: &TypedFamilyEncodingRef, values: &[(&str, &str)]) -> ArrayRef {
-        let input = PlainTermArray::try_new_literals(
-            StringArray::from(values.iter().map(|(v, _)| *v).collect::<Vec<_>>()),
-            StringArray::from(values.iter().map(|(_, d)| *d).collect::<Vec<_>>()),
-            StringArray::new_null(values.len()),
-            None,
-        )
-        .unwrap();
-        encoding
-            .cast_from_plain_term_array(&input)
-            .unwrap()
-            .into_array_ref()
-    }
 
     #[tokio::test]
     async fn test_sf_within() {
@@ -133,5 +134,69 @@ mod tests {
         assert_eq!(parts.value.value(2), "false");
         assert!(parts.struct_array.is_null(3));
         assert!(parts.struct_array.is_null(4));
+    }
+
+    /// Creates the UDF of a relation.
+    type RelationUdf = fn(RdfFusionEncodings) -> Arc<ScalarUDF>;
+
+    /// Evaluates the relation for each pair of WKT literals.
+    async fn relate(udf: RelationUdf, pairs: &[(&str, &str)]) -> Vec<String> {
+        let encodings = create_default_encodings();
+        let tf_encoding = Arc::clone(encodings.typed_family());
+        let wkt = |values: Vec<&str>| {
+            let values = values
+                .into_iter()
+                .map(|value| (value, GEO_WKT_LITERAL))
+                .collect::<Vec<_>>();
+            literals(&tf_encoding, &values)
+        };
+        let lhs = wkt(pairs.iter().map(|(lhs, _)| *lhs).collect());
+        let rhs = wkt(pairs.iter().map(|(_, rhs)| *rhs).collect());
+
+        let batches = evaluate_binary_function_for_test(lhs, rhs, udf(encodings))
+            .collect()
+            .await
+            .unwrap();
+        let output = TypedFamilyArray::try_new(
+            Arc::clone(&tf_encoding),
+            Arc::clone(batches[0].column(2)),
+        )
+        .unwrap()
+        .as_plain_term_array()
+        .unwrap();
+        let parts = output.as_parts();
+        (0..pairs.len())
+            .map(|i| {
+                assert_eq!(parts.data_type.value(i), XSD_BOOLEAN, "{:?}", pairs[i]);
+                parts.value.value(i).to_owned()
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn test_relations_of_empty_geometries() {
+        let pairs = [
+            // The queries of requirement 13 (wkt-literal-empty) of the GeoSPARQL compliance
+            // benchmark. An empty literal is an empty geometry.
+            ("LINESTRING EMPTY", ""),
+            ("POINT EMPTY", ""),
+            ("POINT EMPTY", "GEOMETRYCOLLECTION (POINT EMPTY)"),
+            ("POINT EMPTY", PARK),
+            // Empty points are left out of the point set.
+            ("MULTIPOINT ((5 2), EMPTY)", PARK),
+        ];
+        let expected: [(RelationUdf, [&str; 5]); 4] = [
+            (sf_equals_udf, ["true", "true", "true", "false", "false"]),
+            (sf_disjoint_udf, ["true", "true", "true", "true", "false"]),
+            (
+                sf_intersects_udf,
+                ["false", "false", "false", "false", "true"],
+            ),
+            (sf_within_udf, ["false", "false", "false", "false", "true"]),
+        ];
+        for (udf, values) in expected {
+            let name = udf(create_default_encodings()).name().to_owned();
+            assert_eq!(relate(udf, &pairs).await, values, "{name}");
+        }
     }
 }

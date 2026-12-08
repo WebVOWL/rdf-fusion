@@ -1,4 +1,6 @@
-use crate::scalar::relation::GeoRelationOp;
+use crate::scalar::relation::{GeoRelationOp, is_topologically_equal, matches_any_spec};
+use geo::{CoordNum, GeoFloat, Geometry};
+use rdf_fusion_common::DFResult;
 use std::fmt::{Debug, Display, Formatter};
 use std::hash::Hash;
 
@@ -48,6 +50,17 @@ impl Display for RegionConnectionCalculus {
 }
 
 impl GeoRelationOp for RegionConnectionCalculus {
+    fn apply<T: CoordNum + GeoFloat>(
+        &self,
+        lhs: &Geometry<T>,
+        rhs: &Geometry<T>,
+    ) -> DFResult<bool> {
+        match self {
+            Self::Eq => Ok(is_topologically_equal(lhs, rhs)),
+            _ => matches_any_spec(lhs, rhs, self.get_specs()),
+        }
+    }
+
     fn get_specs(&self) -> &[&'static str] {
         match self {
             Self::Dc => &["FFTFFTTTT"],
