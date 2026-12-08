@@ -18,7 +18,7 @@
 //! e.g. `geof:aggUnion(?geometries)`, as defined by the GeoSPARQL standard.
 
 mod aggregate;
-mod constants;
+pub mod constants;
 mod encoding;
 mod scalar;
 #[cfg(test)]
