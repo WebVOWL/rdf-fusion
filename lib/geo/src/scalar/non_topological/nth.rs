@@ -35,7 +35,7 @@ impl ModularUDFImpl for GeometryN {
         |args| {
             args.and_then(|(g, n, crs)| match g {
                 Geometry::GeometryCollection(g) => g.into_iter().nth(n).map(|g| (g, crs)),
-                _ => None,
+                _ => Some((g, crs)),
             })
         }
     }
