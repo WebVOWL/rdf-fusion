@@ -81,22 +81,22 @@ impl AggregateUDFImpl for CentroidUDAF {
             Arc::new(Field::new(
                 format_state_name(args.name, "weight"),
                 DataType::Float64,
-                false,
+                true,
             )),
             Arc::new(Field::new(
                 format_state_name(args.name, "xs"),
                 DataType::Float64,
-                false,
+                true,
             )),
             Arc::new(Field::new(
                 format_state_name(args.name, "ys"),
                 DataType::Float64,
-                false,
+                true,
             )),
             Arc::new(Field::new(
                 format_state_name(args.name, "dimension"),
                 DataType::Int32,
-                false,
+                true,
             )),
         ])
     }
@@ -173,7 +173,7 @@ impl Accumulator for CentroidAccumulator {
 
     fn evaluate(&mut self) -> DFResult<ScalarValue> {
         self.centroid_op.centroid().map_or_else(
-            || Ok(ScalarValue::Null),
+            || Ok(ScalarValue::Float64(None)),
             |centroid| {
                 let arr: GeometryArray = PointBuilder::from_nullable_geometries(
                     &[Some(centroid)],
@@ -197,19 +197,26 @@ impl Accumulator for CentroidAccumulator {
 
     fn state(&mut self) -> DFResult<Vec<ScalarValue>> {
         let scalars = match &self.centroid_op.0 {
-            Some(acc) => vec![
-                ScalarValue::from(acc.weight),
-                ScalarValue::from(acc.accumulated.x),
-                ScalarValue::from(acc.accumulated.y),
-                ScalarValue::from(match acc.dimensions {
-                    Dimensions::Empty => 0,
-                    Dimensions::ZeroDimensional => 1,
-                    Dimensions::OneDimensional => 2,
-                    Dimensions::TwoDimensional => 3,
-                }),
-            ],
+            Some(acc) => {
+                vec![
+                    ScalarValue::from(acc.weight),
+                    ScalarValue::from(acc.accumulated.x),
+                    ScalarValue::from(acc.accumulated.y),
+                    ScalarValue::from(match acc.dimensions {
+                        Dimensions::Empty => 0,
+                        Dimensions::ZeroDimensional => 1,
+                        Dimensions::OneDimensional => 2,
+                        Dimensions::TwoDimensional => 3,
+                    }),
+                ]
+            }
             None => {
-                vec![ScalarValue::Null; 4]
+                vec![
+                    ScalarValue::Float64(None),
+                    ScalarValue::Float64(None),
+                    ScalarValue::Float64(None),
+                    ScalarValue::Int32(None),
+                ]
             }
         };
         Ok(scalars)

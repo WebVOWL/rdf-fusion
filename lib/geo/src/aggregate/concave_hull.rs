@@ -74,18 +74,11 @@ impl AggregateUDFImpl for ConcaveHullUDAF {
     }
 
     fn state_fields(&self, args: StateFieldsArgs) -> DFResult<Vec<FieldRef>> {
-        Ok(vec![
-            Arc::new(Field::new(
-                format_state_name(args.name, "xs"),
-                self.encoding.data_type().clone(),
-                true,
-            )),
-            Arc::new(Field::new(
-                format_state_name(args.name, "ys"),
-                self.encoding.data_type().clone(),
-                true,
-            )),
-        ])
+        Ok(vec![Arc::new(Field::new(
+            format_state_name(args.name, "multipoint"),
+            self.encoding.data_type().clone(),
+            true,
+        ))])
     }
 }
 
