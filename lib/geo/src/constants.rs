@@ -34,10 +34,19 @@ pub mod crs {
     /// This is the default CRS used when a geometry has none.
     pub const CRS84: &str = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
 
+    /// The `World Geodetic System` 84 coordinate reference system (CRS).
+    ///
+    /// Similar to [`CRS84`], except longitude and lattitude are reversed.
+    pub const WGS84: &str = "http://www.opengis.net/def/crs/EPSG/0/4326";
+
     /// The `Web Mercator` coordinate reference system (CRS).
     ///
     /// This CRS is used in most algorithms.
-    pub const EPSG3857: &str = "http://www.opengis.net/def/crs/EPSG/0/3857";
+    pub const WEB_MERCATOR: &str = "http://www.opengis.net/def/crs/EPSG/0/3857";
+
+    /// UTM zone 32N is a map grid for the Northern Hemisphere between 6°E and 12°E,
+    /// using coordinates in metres (easting, northing).
+    pub const UTM_ZONE_32N: &str = "http://www.opengis.net/def/crs/EPSG/0/25832";
 }
 
 pub mod serialization {

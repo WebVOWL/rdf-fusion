@@ -8,7 +8,8 @@
 //! - Aggregate functions
 //! - Projections between Coordinate Reference Systems (CRS)
 //! - Support for units of measurement
-//! - and more.
+//! - Parsing of GML, GeoJSON, and WKT.
+//! - Standard properties for geo:SpatialObject and geo:Feature.
 //!
 //!
 //! Currently, 63 % of the GeoSPARQL 1.0 standard is supported.
@@ -23,6 +24,8 @@
 mod aggregate;
 pub mod constants;
 mod encoding;
+#[cfg(test)]
+mod geo_tests;
 mod scalar;
 #[cfg(test)]
 mod test_utils;
