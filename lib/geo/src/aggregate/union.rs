@@ -171,7 +171,7 @@ impl Accumulator for UnionAccumulator {
         let arr: GeometryArray = builder.finish().into();
         Ok(vec![create_scalar_from_geometry_array(
             arr,
-            StringArray::from(vec![EPSG3857]),
+            StringArray::from(vec![WEB_MERCATOR]),
             &self.encoding,
         )?])
     }
