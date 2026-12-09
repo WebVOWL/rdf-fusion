@@ -23,6 +23,7 @@ use rdf_fusion_encoding::typed_family::{
     TypedFamilyEncodingRef,
 };
 use std::iter::FromIterator;
+use std::ops::Index;
 use std::sync::Arc;
 
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
@@ -345,14 +346,17 @@ pub fn get_raw<const BUFFER_INDEX: usize>(g: ArrowGeometry) -> Option<ScalarBuff
 
 /// Returns true iff the input [Geometry] intersects with itself.
 ///
-/// Always false for [Geometry::Point], [Geometry::Line], [Geometry::MultiPoint], [Geometry::Rect], and [Geometry::Triangle].
+/// Always false for [Geometry::Point], [Geometry::Line].
 pub fn self_intersects(g: &Geometry) -> bool {
     match g {
-        Geometry::Point(_)
-        | Geometry::Line(_)
-        | Geometry::MultiPoint(_)
-        | Geometry::Rect(_)
-        | Geometry::Triangle(_) => false,
+        Geometry::Point(_) | Geometry::Line(_) => false,
+        Geometry::MultiPoint(g) => {
+            (0..g.len()).any(|i| ((i + 1)..g.len()).any(|j| g.index(i) == g.index(j)))
+        }
+        Geometry::Rect(g) => g.height() == 0. || g.width() == 0.,
+        Geometry::Triangle(g) => {
+            g.first() == g.second() || g.first() == g.third() || g.second() == g.third()
+        }
         Geometry::LineString(g) => Intersections::from_iter(g.lines()).any(|_| true),
         Geometry::Polygon(g) => Intersections::from_iter(g.lines_iter()).any(|_| true),
         Geometry::MultiLineString(g) => {
