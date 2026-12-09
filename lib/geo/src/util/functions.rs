@@ -354,9 +354,7 @@ pub fn self_intersects(g: &Geometry) -> bool {
             (0..g.len()).any(|i| ((i + 1)..g.len()).any(|j| g.index(i) == g.index(j)))
         }
         Geometry::Rect(g) => g.height() == 0. || g.width() == 0.,
-        Geometry::Triangle(g) => {
-            g.first() == g.second() || g.first() == g.third() || g.second() == g.third()
-        }
+        Geometry::Triangle(g) => g.v1() == g.v2() || g.v1() == g.v3() || g.v2() == g.v3(),
         Geometry::LineString(g) => Intersections::from_iter(g.lines()).any(|_| true),
         Geometry::Polygon(g) => Intersections::from_iter(g.lines_iter()).any(|_| true),
         Geometry::MultiLineString(g) => {
