@@ -23,6 +23,8 @@
 mod aggregate;
 pub mod constants;
 mod encoding;
+#[cfg(test)]
+mod geo_tests;
 mod scalar;
 #[cfg(test)]
 mod test_utils;

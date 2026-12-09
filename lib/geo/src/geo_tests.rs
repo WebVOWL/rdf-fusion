@@ -1,14 +1,18 @@
 #![cfg(test)]
 
+use crate::constants::crs::{CRS84, WGS84};
+use crate::util::projections::to_wm;
+use crate::{RdfFusionGeoExt, WktLiteral, parse_wkt_literal};
 use futures::StreamExt;
-use geo::{Coord, CoordsIter, Polygon, coord};
+use geo::{Coord, CoordsIter, Polygon, coord, point};
+use geo_traits::to_geo::ToGeoGeometry;
 use insta::assert_snapshot;
 use rdf_fusion::execution::results::QueryResults;
-use rdf_fusion::store::{Store, StoreBuilder};
+use rdf_fusion::store::Store;
 use rdf_fusion_common::vocab::xsd;
 use rdf_fusion_common::{RdfFormat, Term};
+use rdf_fusion_execution::RdfFusionContextBuilder;
 use rdf_fusion_execution::results::QueryResultsFormat;
-use rdf_fusion_geo::{RdfFusionGeoExt, WktLiteral, parse_wkt_literal};
 use rdf_fusion_storage::rdf_files::RdfFileScanOptions;
 use regex::regex;
 use std::{
@@ -172,10 +176,10 @@ async fn store_with_data() -> Result<Store, Box<dyn Error>> {
 
 /// Creates a store with the GeoSPARQL extension and the given Turtle data.
 async fn store_with(data: &str) -> Result<Store, Box<dyn Error>> {
-    let store = StoreBuilder::new()
+    let store: Store = RdfFusionContextBuilder::new()
         .in_memory()
-        .with_extension(RdfFusionGeoExt)
-        .build()?;
+        .with_geo()?
+        .try_into()?;
     store
         .load_from_reader(
             std::io::Cursor::new(data.to_owned().into_bytes()),
@@ -261,6 +265,18 @@ fn parse_point_str(input: &str) -> Coord {
     };
     let c = point.coord().unwrap();
     coord! {x: c.x, y: c.y}
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_r12() -> Result<(), Box<dyn Error>> {
+    let p1 = point!(x: 10.0, y:20.0);
+    let p2 = point!(x: 20.0, y:10.0);
+    let p1_wm = to_wm(p1.to_geometry(), CRS84)?;
+    let p2_wm = to_wm(p2.to_geometry(), WGS84)?;
+
+    assert_eq!(p1_wm, p2_wm);
+
+    Ok(())
 }
 
 // ------------- Aggregate
