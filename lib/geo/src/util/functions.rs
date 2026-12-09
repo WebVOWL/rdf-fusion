@@ -2,8 +2,11 @@
 
 use algorithm::sweep::Intersections;
 use datafusion::arrow::buffer::ScalarBuffer;
-use geo::{Euclidean, Geometry, Length, LinesIter, algorithm};
-use geo_traits::to_geo::ToGeoGeometry;
+use geo::{Euclidean, Geometry, GeometryCollection, Length, LinesIter, algorithm};
+use geo_traits::to_geo::{
+    ToGeoGeometry, ToGeoLine, ToGeoLineString, ToGeoMultiLineString, ToGeoMultiPolygon,
+    ToGeoPoint, ToGeoPolygon, ToGeoRect, ToGeoTriangle,
+};
 use geo_traits::{
     GeometryCollectionTrait, GeometryTrait, LineStringTrait, MultiLineStringTrait,
     MultiPointTrait, MultiPolygonTrait, PointTrait, PolygonTrait, RectTrait,
@@ -24,6 +27,47 @@ use std::sync::Arc;
 
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::util::projections::{from_wm, to_wm};
+
+/// Converts a geometry to a [`geo::Geometry`] that keeps its point set. `geo` has no empty points,
+/// so they are left out: an empty point becomes an empty geometry collection (also as a member of
+/// a collection), and the empty points of multi points are dropped. Unlike
+/// [`ToGeoGeometry::try_to_geometry`], this never fails, so geometries with empty points can be
+/// related to others and tested for emptiness.
+pub fn to_relatable_geometry(geometry: &impl GeometryTrait<T = f64>) -> Geometry {
+    use geo_traits::GeometryType;
+
+    match geometry.as_type() {
+        GeometryType::Point(point) => match point.try_to_point() {
+            Some(point) => Geometry::Point(point),
+            None => Geometry::GeometryCollection(GeometryCollection::empty()),
+        },
+        GeometryType::LineString(line_string) => {
+            Geometry::LineString(line_string.to_line_string())
+        }
+        GeometryType::Polygon(polygon) => Geometry::Polygon(polygon.to_polygon()),
+        GeometryType::MultiPoint(multi_point) => Geometry::MultiPoint(
+            multi_point
+                .points()
+                .filter_map(|point| point.try_to_point())
+                .collect(),
+        ),
+        GeometryType::MultiLineString(multi_line_string) => {
+            Geometry::MultiLineString(multi_line_string.to_multi_line_string())
+        }
+        GeometryType::MultiPolygon(multi_polygon) => {
+            Geometry::MultiPolygon(multi_polygon.to_multi_polygon())
+        }
+        GeometryType::GeometryCollection(collection) => Geometry::GeometryCollection(
+            collection
+                .geometries()
+                .map(|member| to_relatable_geometry(&member))
+                .collect(),
+        ),
+        GeometryType::Rect(rect) => Geometry::Rect(rect.to_rect()),
+        GeometryType::Triangle(triangle) => Geometry::Triangle(triangle.to_triangle()),
+        GeometryType::Line(line) => Geometry::Line(line.to_line()),
+    }
+}
 
 /// Turns a [Vec] of [DowncastTypedFamilyArray]s into a [GeometryFamilyArray], assuming its first
 /// element is a [DowncastTypedFamilyArray::Extension] with the ID [GeometryFamily::FAMILY_ID].
@@ -330,5 +374,29 @@ pub fn has_interiors(g: &Geometry) -> bool {
         Geometry::MultiPolygon(g) => g.polygons().any(|g| g.num_interiors() > 0),
         Geometry::GeometryCollection(g) => g.iter().any(has_interiors),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geo::Point;
+
+    #[test]
+    fn converts_empty_points_to_empty_geometries() {
+        let empty = Geometry::GeometryCollection(GeometryCollection::empty());
+        let wkt = |value: &str| crate::encoding::parse_wkt(value).unwrap();
+        assert_eq!(to_relatable_geometry(&wkt("POINT EMPTY")), empty);
+        assert_eq!(
+            to_relatable_geometry(&wkt("MULTIPOINT ((1 2), EMPTY)")),
+            Geometry::MultiPoint(vec![Point::new(1.0, 2.0)].into())
+        );
+        assert_eq!(
+            to_relatable_geometry(&wkt("GEOMETRYCOLLECTION (POINT EMPTY, POINT (1 2))")),
+            Geometry::GeometryCollection(GeometryCollection(vec![
+                empty,
+                Geometry::Point(Point::new(1.0, 2.0)),
+            ]))
+        );
     }
 }
