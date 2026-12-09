@@ -3,8 +3,9 @@ use geo::Geometry;
 use proj::Transform;
 use rdf_fusion_common::DFResult;
 
-use crate::constants::proj::{
-    EPSG3857_PROJ, EPSG4326_PROJ, EPSG4979_PROJ, EPSG25832_PROJ,
+use crate::constants::{
+    crs::{CRS84, UTM_ZONE_32N, WEB_MERCATOR, WGS84},
+    proj::{EPSG3857_PROJ, EPSG4326_PROJ, EPSG4979_PROJ, EPSG25832_PROJ},
 };
 
 /// Converts a supported CRS IRI to the equivalent [proj](https://proj.org/en/stable/) string.
@@ -15,10 +16,10 @@ use crate::constants::proj::{
 /// If any other CRS is encountered besides the supported ones (in function body).
 pub fn iri_to_proj(iri: &str) -> DFResult<&str> {
     Ok(match iri {
-        "http://www.opengis.net/def/crs/OGC/1.3/CRS84" => EPSG4979_PROJ, // CRS84
-        "http://www.opengis.net/def/crs/EPSG/0/4326" => EPSG4326_PROJ,   // WGS84
-        "http://www.opengis.net/def/crs/EPSG/0/25832" => EPSG25832_PROJ, // UTM zone 32N
-        "http://www.opengis.net/def/crs/EPSG/0/3857" => EPSG3857_PROJ,   // Web Mercator
+        CRS84 => EPSG4979_PROJ,         // CRS84
+        WGS84 => EPSG4326_PROJ,         // WGS84
+        UTM_ZONE_32N => EPSG25832_PROJ, // UTM zone 32N
+        WEB_MERCATOR => EPSG3857_PROJ,  // Web Mercator
         _ => exec_err!("Unsupported CRS: {iri}")?,
     })
 }

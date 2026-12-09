@@ -27,7 +27,7 @@ use std::iter::once;
 use std::sync::Arc;
 
 use crate::aggregate::SpatialAggregate;
-use crate::constants::crs::EPSG3857;
+use crate::constants::crs::WEB_MERCATOR;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::util::create_scalar_from_geometry_array;
 use crate::util::projections::to_wm;

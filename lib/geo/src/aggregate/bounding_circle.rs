@@ -25,7 +25,7 @@ use rdf_fusion_encoding::{TermEncoding, typed_family::TypedFamilyEncodingRef};
 use std::sync::Arc;
 
 use crate::aggregate::{SpatialAggregate, geo_convex_hull_udaf};
-use crate::constants::crs::EPSG3857;
+use crate::constants::crs::WEB_MERCATOR;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::util::create_scalar_from_geometry_array;
 use crate::util::welzl::welzl;
@@ -164,7 +164,7 @@ impl Accumulator for BoundingCircleAccumulator {
                             )
                             .finish(),
                         ),
-                        StringArray::from(vec![EPSG3857]),
+                        StringArray::from(vec![WEB_MERCATOR]),
                         &self.encoding,
                     )
                 },
