@@ -12,7 +12,7 @@
 //! - Standard properties for geo:SpatialObject and geo:Feature.
 //!
 //!
-//! Currently, 63 % of the GeoSPARQL 1.0 standard is supported.
+//! Currently, 73 % of the GeoSPARQL 1.0 standard is supported.
 //! Note that a comprehensive compliance benchmark for GeoSPARQL 1.1 was not available at the time of making this extension.
 //! Thus, a compliance benchmark of GeoSPARQL 1.0 is used for now.
 //!

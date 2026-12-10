@@ -3,13 +3,13 @@ source: testsuite/tests/geosparql.rs
 expression: "ComplianceReport::new(&result).to_string()"
 ---
 GeoSPARQL Compliance Benchmark
-Correct answers:      145/206
-GeoSPARQL compliance: 70.00%
+Correct answers:      147/206
+GeoSPARQL compliance: 73.33%
 
 Extension  Fulfilled    Score  Support
 CORE       3/3        100.00%  Full
 TOP        3/3        100.00%  Full
-GEOEXT     11/14       78.57%  Partial
+GEOEXT     12/14       85.71%  Partial
 GTOP       4/4        100.00%  Full
 RDFSE      0/3          0.00%  None
 QRW        0/3          0.00%  None
@@ -34,7 +34,7 @@ R16   GEOEXT     2/2      100.00%  geometry-extension/gml-literal-empty
 R17   GEOEXT     -        100.00%  geometry-extension/gml-profile
 R18   GEOEXT     1/1      100.00%  geometry-extension/geometry-as-gml-literal
 R19   GEOEXT     0/28       0.00%  geometry-extension/query-functions
-R20   GEOEXT     0/2        0.00%  geometry-extension/srid-function
+R20   GEOEXT     2/2      100.00%  geometry-extension/srid-function
 R21   GTOP       4/4      100.00%  geometry-topology-extension/relate-query-function
 R22   GTOP       32/32    100.00%  geometry-topology-extension/sf-query-functions
 R23   GTOP       32/32    100.00%  geometry-topology-extension/eh-query-functions
