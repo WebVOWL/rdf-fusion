@@ -92,3 +92,8 @@ pub mod encoding {
     /// The radius in metres of the sphere on which a nautical mile is an arc minute.
     pub const EARTH_RADIUS: f64 = 360.0 * 60.0 * 1852.0 / TAU;
 }
+
+pub mod math {
+    // The absolute difference between two points must be smaller than this value for the points to be considered equal.
+    pub const POINT_EQUALITY_THRESHOLD: f64 = 1e-6;
+}

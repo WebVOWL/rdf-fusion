@@ -1,6 +1,5 @@
-use geo::{
-    BoundingRect, Centroid, ConcaveHull, ConvexHull, CoordsIter, Geometry, LineString,
-};
+use crate::util::functions::boundary;
+use geo::{BoundingRect, Centroid, ConcaveHull, ConvexHull, CoordsIter, Geometry};
 use geo_traits::to_geo::ToGeoGeometry;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
@@ -47,11 +46,7 @@ impl ModularUDFImpl for GeometryToGeometry {
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| match args {
             Some(Ok((g, crs))) => match self {
-                Self::Boundary => g
-                    .exterior_coords_iter()
-                    .collect::<LineString<f64>>()
-                    .try_to_geometry()
-                    .map(|g| Ok((g, crs))),
+                Self::Boundary => Some(Ok((boundary(g), crs))),
                 Self::BoundingCircle => welzl(g.coords_iter().collect())
                     .try_to_geometry()
                     .map(|g| Ok((g, crs))),

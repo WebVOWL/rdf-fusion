@@ -4,8 +4,9 @@ use algorithm::sweep::Intersections;
 use datafusion::arrow::buffer::ScalarBuffer;
 use geo::line_measures::LengthMeasurable;
 use geo::{
-    Area, ChamberlainDuquetteArea, Euclidean, Geodesic, GeodesicArea, Geometry,
-    GeometryCollection, Haversine, Length, LinesIter, algorithm,
+    Area, ChamberlainDuquetteArea, CoordsIter, Euclidean, Geodesic, GeodesicArea,
+    Geometry, GeometryCollection, Haversine, Length, Line, LineString, LinesIter,
+    MultiLineString, Point, algorithm,
 };
 use geo_traits::to_geo::{
     ToGeoGeometry, ToGeoLine, ToGeoLineString, ToGeoMultiLineString, ToGeoMultiPolygon,
@@ -20,16 +21,17 @@ use geoarrow::array::{
     SeparatedCoordBufferBuilder,
 };
 use geoarrow::datatypes::GeometryType;
-use itertools::izip;
+use itertools::{Itertools, izip};
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, TypedFamily, TypedFamilyArray,
     TypedFamilyEncodingRef,
 };
-use std::iter::FromIterator;
+use std::iter::{FromIterator, once};
 use std::ops::Index;
 use std::sync::Arc;
 
+use crate::constants::math::POINT_EQUALITY_THRESHOLD;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::util::projections::{Model, from_wm, project_to_common, to_wm};
 
@@ -398,6 +400,99 @@ pub fn has_interiors(g: &Geometry) -> bool {
         Geometry::MultiPolygon(g) => g.polygons().any(|g| g.num_interiors() > 0),
         Geometry::GeometryCollection(g) => g.iter().any(has_interiors),
         _ => false,
+    }
+}
+
+fn get_end_points(ls: &LineString) -> Option<impl Iterator<Item = Point>> {
+    if ls.is_closed() {
+        None
+    } else {
+        let mut points = ls.points();
+        Some(
+            [
+                points.next().expect("Open LineString should not be empty"),
+                points
+                    .next_back()
+                    .expect("Open LineString should have at least two points"),
+            ]
+            .into_iter(),
+        )
+    }
+}
+
+// Rust won't let me compare f64s so now we're doing it like this. >:(
+fn approx_eq(a: &Point, b: &Point) -> bool {
+    f64::abs(a.x() - b.x()) + f64::abs(a.y() - b.y()) < POINT_EQUALITY_THRESHOLD
+}
+
+/// Returns the boundary of a given [Geometry] as either a [Geometry::LineString] or a [Geometry::MultiLineString].
+/// Based on the definitions for boundaries given in this resource:
+///
+/// https://github.com/opengeospatial/geosemantics-semantic-resources/blob/main/resources/geosparql-swg/geosparql-1.1/ontologies/sf_geometries.ttl
+pub fn boundary(g: Geometry) -> Geometry {
+    match g {
+        Geometry::Point(_)
+        | Geometry::MultiPoint(_)
+        | Geometry::GeometryCollection(_) => LineString::empty().into(),
+        Geometry::Line(l) => if l.start == l.end {
+            LineString::empty()
+        } else {
+            LineString::from(l)
+        }
+        .into(),
+        Geometry::LineString(ls) => get_end_points(&ls)
+            .map_or_else(|| LineString::empty(), LineString::from_iter)
+            .into(),
+        Geometry::Polygon(p) => MultiLineString::from_iter(
+            once(p.exterior())
+                .chain(PolygonTrait::interiors(&p))
+                .cloned(),
+        )
+        .into(),
+        Geometry::MultiLineString(mls) => {
+            // The MultiLineString's boundary consists of all the points that appear an odd number of times
+            // in the boundaries of its LineStrings.
+            // This definition is not particularly compatible with Rust. Excuse the mess.
+            let points = mls
+                .line_strings()
+                .filter_map(|ls| get_end_points(ls))
+                .flatten()
+                .collect_vec();
+            let mut odd_times_points = Vec::new();
+            for a in points.iter() {
+                let mut count = 0;
+                for b in points.iter() {
+                    if approx_eq(&a, &b) {
+                        count += 1
+                    }
+                    if count > 2 {
+                        odd_times_points.push(a);
+                    }
+                }
+            }
+            let mut deduped_points = Vec::new();
+            for a in odd_times_points.into_iter() {
+                if !deduped_points.iter().any(|b| approx_eq(&a, b)) {
+                    deduped_points.push(*a)
+                }
+            }
+            LineString::from_iter(deduped_points.into_iter()).into()
+        }
+        Geometry::MultiPolygon(mp) => {
+            let lines = mp.lines_iter().collect_vec();
+            let mut deduped_lines = Vec::new();
+            for a in lines {
+                if !deduped_lines.iter().any(|b: &Line| {
+                    a.coords_iter()
+                        .any(|a| b.coords_iter().any(|b| approx_eq(&a.into(), &b.into())))
+                }) {
+                    deduped_lines.push(a)
+                }
+            }
+            MultiLineString::from_iter(deduped_lines.into_iter()).into()
+        }
+        Geometry::Rect(r) => boundary(r.to_polygon().into()),
+        Geometry::Triangle(t) => boundary(t.to_polygon().into()),
     }
 }
 
