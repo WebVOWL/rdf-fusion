@@ -15,17 +15,22 @@ pub(crate) const GEO_KML_LITERAL: &str =
     "http://www.opengis.net/ont/geosparql#kmlLiteral";
 
 pub(crate) mod proj {
+    use crate::util::projections::{AxisOrder, CrsData, Model};
+
     /// [proj](https://proj.org/en/stable/) string for the `CRS84` coordinate reference system.
-    pub const EPSG4979_PROJ: &str = "EPSG:4979";
+    pub const EPSG4979_PROJ: CrsData =
+        ("EPSG:4979", AxisOrder::Standard, Model::Ellipsoid);
 
     /// [proj](https://proj.org/en/stable/) string for the `WGS84` coordinate reference system.
-    pub const EPSG4326_PROJ: &str = "EPSG:4326";
+    pub const EPSG4326_PROJ: CrsData =
+        ("EPSG:4326", AxisOrder::Reversed, Model::Ellipsoid);
 
     /// [proj](https://proj.org/en/stable/) string for the `UTM zone 32N` coordinate reference system.
-    pub const EPSG25832_PROJ: &str = "EPSG:25832";
+    pub const EPSG25832_PROJ: CrsData =
+        ("EPSG:25832", AxisOrder::Standard, Model::Ellipsoid);
 
     /// [proj](https://proj.org/en/stable/) string for the `Web Mercator` coordinate reference system.
-    pub const EPSG3857_PROJ: &str = "EPSG:3857";
+    pub const EPSG3857_PROJ: CrsData = ("EPSG:3857", AxisOrder::Standard, Model::Plane);
 }
 
 pub mod crs {

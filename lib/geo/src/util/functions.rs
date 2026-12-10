@@ -2,7 +2,11 @@
 
 use algorithm::sweep::Intersections;
 use datafusion::arrow::buffer::ScalarBuffer;
-use geo::{Euclidean, Geometry, GeometryCollection, Length, LinesIter, algorithm};
+use geo::line_measures::LengthMeasurable;
+use geo::{
+    Area, ChamberlainDuquetteArea, Euclidean, Geodesic, GeodesicArea, Geometry,
+    GeometryCollection, Haversine, Length, LinesIter, algorithm,
+};
 use geo_traits::to_geo::{
     ToGeoGeometry, ToGeoLine, ToGeoLineString, ToGeoMultiLineString, ToGeoMultiPolygon,
     ToGeoPoint, ToGeoPolygon, ToGeoRect, ToGeoTriangle,
@@ -27,7 +31,7 @@ use std::ops::Index;
 use std::sync::Arc;
 
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
-use crate::util::projections::{from_wm, to_wm};
+use crate::util::projections::{Model, from_wm, project_to_common, to_wm};
 
 /// Converts a geometry to a [`geo::Geometry`] that keeps its point set. `geo` has no empty points,
 /// so they are left out: an empty point becomes an empty geometry collection (also as a member of
@@ -129,17 +133,17 @@ pub fn make_unary_arrow_geometry_args_with_crs(
 }
 
 /// Collect the geometries from the given [GeometryFamilyArray]
-/// into an [Iterator] yielding [geo::Geometries](geo::Geometry) projected to [EPSG:3857](to_wm),
+/// into an [Iterator] yielding [geo::Geometries](geo::Geometry) projected to a common CRS, and the [Model] for said CRS,
 /// or [None] if a geometry is empty or invalid.
-pub fn make_unary_wm_geometry_args(
+pub fn make_unary_geometry_model_args(
     downcast_arg: &GeometryFamilyArray,
-) -> impl Iterator<Item = Option<DFResult<Geometry>>> {
+) -> impl Iterator<Item = Option<DFResult<(Geometry, Model)>>> {
     downcast_arg
         .geometries()
         .iter()
         .zip(downcast_arg.crs_iter())
         .map(|p| match p {
-            (Some(Ok(x)), crs) => x.try_to_geometry().map(|g| to_wm(g, crs)),
+            (Some(Ok(x)), crs) => x.try_to_geometry().map(|g| project_to_common(g, crs)),
             _ => None,
         })
 }
@@ -269,21 +273,39 @@ pub fn dimensions(g: &Geometry) -> Option<i32> {
     }
 }
 
-/// Returns the perimeter of a given geometry.
+/// Returns the area of a given geometry, respecting its model of the Earth.
+pub fn area(g: &Geometry, m: Model) -> f64 {
+    match m {
+        Model::Plane => g.unsigned_area(),
+        Model::Sphere => g.chamberlain_duquette_unsigned_area(),
+        Model::Ellipsoid => g.geodesic_area_unsigned(),
+    }
+}
+
+/// Returns the length of a measurable geometry, respecting its model of the Earth.
+pub fn length(g: &impl LengthMeasurable<f64>, m: Model) -> f64 {
+    match m {
+        Model::Plane => Euclidean.length(g),
+        Model::Sphere => Haversine.length(g),
+        Model::Ellipsoid => Geodesic.length(g),
+    }
+}
+
+/// Returns the perimeter of a given geometry, respecting its model of the Earth..
 /// Geometries that have no area (e.g. lines) will have their perimeter equal their length.
 /// Geometries that have no area or length (e.g. points) will have a perimeter of zero.
-pub fn perimeter(g: &Geometry) -> f64 {
+pub fn perimeter(g: &Geometry, m: Model) -> f64 {
     use Geometry as G;
     match g {
-        G::Line(g) => Euclidean.length(g),
-        G::LineString(g) => Euclidean.length(g),
-        G::MultiLineString(g) => Euclidean.length(g),
+        G::Line(g) => length(g, m),
+        G::LineString(g) => length(g, m),
+        G::MultiLineString(g) => length(g, m),
         G::Point(_) | G::MultiPoint(_) => 0.0,
-        G::Polygon(g) => Euclidean.length(g.exterior()),
-        G::MultiPolygon(g) => g.polygons().map(|g| Euclidean.length(g.exterior())).sum(),
-        G::GeometryCollection(g) => g.geometries().map(perimeter).sum(),
-        G::Rect(g) => g.height() * 2.0 + g.width() * 2.0,
-        G::Triangle(g) => Euclidean.length(g.to_polygon().exterior()),
+        G::Polygon(g) => length(g.exterior(), m),
+        G::MultiPolygon(g) => g.polygons().map(|g| length(g.exterior(), m)).sum(),
+        G::GeometryCollection(g) => g.geometries().map(|g| perimeter(g, m)).sum(),
+        G::Rect(g) => perimeter(&G::Polygon(g.to_polygon()), m),
+        G::Triangle(g) => perimeter(&G::Polygon(g.to_polygon()), m),
     }
 }
 
