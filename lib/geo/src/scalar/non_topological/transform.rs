@@ -3,10 +3,11 @@ use geo::Geometry;
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::GeoArrowArrayAccessor;
 use itertools::izip;
+use rdf_fusion_common::vocab::xsd;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, TypedFamily, TypedFamilyArray,
-    TypedFamilyEncodingRef,
+    TypedFamilyEncodingRef, UnknownFamilyArray,
 };
 use std::fmt::{Debug, Display, Formatter};
 
@@ -61,6 +62,15 @@ impl ModularUDFImpl for Transform {
                 GeometryFamilyArray::from_array_unchecked(Arc::clone(lhs_array)),
                 iris.inner().clone(),
             )),
+            // The standard types the target as an `xsd:anyURI` (e.g., the result of
+            // geof:getSRID), which is an unknown literal.
+            (
+                DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, lhs_array),
+                DowncastTypedFamilyArray::Unknown(literals),
+            ) => Some((
+                GeometryFamilyArray::from_array_unchecked(Arc::clone(lhs_array)),
+                any_uri_values(literals),
+            )),
             _ => None,
         }
     }
@@ -81,6 +91,17 @@ impl ModularUDFImpl for Transform {
             _ => None,
         })
     }
+}
+
+/// Returns the values of the `xsd:anyURI` literals, and null for other literals.
+fn any_uri_values(literals: &UnknownFamilyArray) -> StringArray {
+    let any_uri = Some(xsd::ANY_URI.as_str());
+    literals
+        .values()
+        .iter()
+        .zip(literals.data_types().iter())
+        .map(|(value, datatype)| value.filter(|_| datatype == any_uri))
+        .collect()
 }
 
 #[cfg(test)]
