@@ -16,7 +16,7 @@ use std::sync::Arc;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
-use crate::util::functions::wm_results_to_geo_family_arr;
+use crate::util::functions::results_to_geo_family_arr;
 use crate::util::projections::{iri_to_proj, transform_crs};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -47,8 +47,12 @@ impl ModularUDFImpl for Transform {
         results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        // According to the specification, geof:transform must raise an error if a transformation is not (mathematically) possible.
-        wm_results_to_geo_family_arr(results, tf_encoding)
+        // The geometries are already in the target CRS, so they are not projected from
+        // Web Mercator. A transformation that is not possible (e.g., to an unsupported
+        // CRS) raises an error, which leaves only its own result unbound instead of
+        // failing the query.
+        let results = results.map(|result| result.and_then(Result::ok)).collect();
+        results_to_geo_family_arr(results, tf_encoding)
     }
 
     fn get_downcast_args(
@@ -206,8 +210,9 @@ mod tests {
         assert_eq!(crs, Some(EPSG_25832));
         assert!(close(x, 500_000.0, 1e-3) && close(y, 0.0, 1e-3), "{x} {y}");
 
+        // The target CRS is written explicitly, also for CRS84.
         let (crs, x, y) = parse_point(parts.value.value(2));
-        assert_eq!(crs, None);
+        assert_eq!(crs, Some(CRS84));
         assert!(close(x, 9.0, 1e-9) && close(y, 0.0, 1e-9), "{x} {y}");
 
         assert!(parts.struct_array.is_null(3));
