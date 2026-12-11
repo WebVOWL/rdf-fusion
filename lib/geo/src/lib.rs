@@ -26,6 +26,7 @@ pub mod constants;
 mod encoding;
 #[cfg(test)]
 mod geo_tests;
+mod logical;
 mod scalar;
 #[cfg(test)]
 mod test_utils;
