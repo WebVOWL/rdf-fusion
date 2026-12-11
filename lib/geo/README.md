@@ -2,4 +2,4 @@
 
 This crate extends RDF Fusion with GeoSPARQL.
 
-It currently implements 46% of the GeoSPARQL specification.
+It currently implements 73% of the GeoSPARQL specification.

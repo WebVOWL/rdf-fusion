@@ -8,7 +8,7 @@ use rdf_fusion_common::vocab::xsd;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::plain_term::{PlainTermArray, PlainTermType};
 use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, IriFamilyArray, TypedFamily, TypedFamilyArray,
+    DowncastTypedFamilyArray, FamilyArray, TypedFamily, TypedFamilyArray,
     TypedFamilyEncodingRef,
 };
 use rdf_fusion_encoding::{
@@ -32,6 +32,9 @@ use crate::util::modular_helpers::get_downcast_to_geo_family_arr;
 pub const GEOF_GEOMETRY_TYPE: &str =
     "http://www.opengis.net/def/function/geosparql/geometryType";
 
+/// `geof:getSRID(geom)`, which returns the IRI of the spatial reference system of a geometry as an
+/// `xsd:anyURI`. Literals that do not declare one (e.g., WKT without an IRI) are in CRS84, and
+/// arguments that are not valid geometries yield an unbound result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GetSrid;
 
@@ -55,7 +58,7 @@ impl ModularUDFImpl for GetSrid {
         results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        tf_encoding.create_array_from_family(IriFamilyArray::new(results.collect()))
+        tf_encoding.cast_from_plain_term_array(&any_uri_literals(results.collect()))
     }
 
     fn get_downcast_args(
@@ -67,7 +70,11 @@ impl ModularUDFImpl for GetSrid {
     fn make_args(
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
-        downcast_args.crs_array().iter()
+        // The CRS of a row is null for CRS84, but also if its literal cannot be parsed.
+        downcast_args
+            .crs_iter()
+            .enumerate()
+            .map(move |(i, crs)| downcast_args.is_valid(i).then_some(crs))
     }
 }
 
@@ -366,22 +373,66 @@ mod tests {
         assert_eq!(GEOF_GEOMETRY_TYPE, udf.name());
     }
 
+    const EPSG_4326: &str = "http://www.opengis.net/def/crs/EPSG/0/4326";
     const EPSG_25832: &str = "http://www.opengis.net/def/crs/EPSG/0/25832";
     const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
 
     #[tokio::test]
     async fn test_get_srid() {
+        // Literals, and the IRI of their spatial reference system (`None` if unbound).
+        let cases = [
+            ("POINT (10 20)".to_owned(), GEO_WKT_LITERAL, Some(CRS84)),
+            (
+                format!("<{EPSG_25832}> POINT (724000 6176000)"),
+                GEO_WKT_LITERAL,
+                Some(EPSG_25832),
+            ),
+            // The other identifiers of CRS84 become its IRI.
+            (
+                "<urn:ogc:def:crs:OGC:1.3:CRS84> POINT (1 2)".to_owned(),
+                GEO_WKT_LITERAL,
+                Some(CRS84),
+            ),
+            // An empty literal is an empty geometry.
+            (String::new(), GEO_WKT_LITERAL, Some(CRS84)),
+            (
+                format!(r#"<Point srsName="{CRS84}"><pos>1 2</pos></Point>"#),
+                GEO_GML_LITERAL,
+                Some(CRS84),
+            ),
+            (
+                "<Point><pos>1 2</pos></Point>".to_owned(),
+                GEO_GML_LITERAL,
+                Some(CRS84),
+            ),
+            (
+                format!(r#"<Point srsName="{EPSG_4326}"><pos>2 1</pos></Point>"#),
+                GEO_GML_LITERAL,
+                Some(EPSG_4326),
+            ),
+            (
+                r#"{"type":"Point","coordinates":[1,2]}"#.to_owned(),
+                GEO_GEOJSON_LITERAL,
+                Some(CRS84),
+            ),
+            (
+                "<Point><coordinates>1,2</coordinates></Point>".to_owned(),
+                GEO_KML_LITERAL,
+                Some(CRS84),
+            ),
+            // Invalid literals and other terms are unbound.
+            ("garbage".to_owned(), GEO_WKT_LITERAL, None),
+            ("5".to_owned(), XSD_INTEGER, None),
+        ];
         let encodings = create_default_encodings();
         let tf_encoding = Arc::clone(encodings.typed_family());
 
         let input = PlainTermArray::try_new_literals(
-            StringArray::from(vec![
-                "POINT (10 20)".to_owned(),
-                format!("<{EPSG_25832}> POINT (724000 6176000)"),
-                "5".to_owned(),
-            ]),
-            StringArray::from(vec![GEO_WKT_LITERAL, GEO_WKT_LITERAL, XSD_INTEGER]),
-            StringArray::new_null(3),
+            StringArray::from(
+                cases.iter().map(|(v, _, _)| v.as_str()).collect::<Vec<_>>(),
+            ),
+            StringArray::from(cases.iter().map(|(_, d, _)| *d).collect::<Vec<_>>()),
+            StringArray::new_null(cases.len()),
             None,
         )
         .unwrap();
@@ -403,8 +454,24 @@ mod tests {
                 .unwrap();
         let parts = output.as_parts();
 
-        assert_eq!(parts.value.value(0), CRS84);
-        assert_eq!(parts.value.value(1), EPSG_25832);
-        assert!(parts.struct_array.is_null(2));
+        for (i, (literal, _, expected)) in cases.iter().enumerate() {
+            match expected {
+                Some(iri) => {
+                    // An `xsd:anyURI` literal, not an IRI.
+                    assert_eq!(
+                        PlainTermType::try_from(parts.term_type.value(i)),
+                        Ok(PlainTermType::Literal),
+                        "{literal}"
+                    );
+                    assert_eq!(parts.value.value(i), *iri, "{literal}");
+                    assert_eq!(
+                        parts.data_type.value(i),
+                        xsd::ANY_URI.as_str(),
+                        "{literal}"
+                    );
+                }
+                None => assert!(parts.struct_array.is_null(i), "{literal}"),
+            }
+        }
     }
 }

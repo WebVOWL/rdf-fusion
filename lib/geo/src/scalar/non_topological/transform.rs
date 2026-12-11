@@ -3,10 +3,11 @@ use geo::Geometry;
 use geo_traits::to_geo::ToGeoGeometry;
 use geoarrow::array::GeoArrowArrayAccessor;
 use itertools::izip;
+use rdf_fusion_common::vocab::xsd;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, TypedFamily, TypedFamilyArray,
-    TypedFamilyEncodingRef,
+    TypedFamilyEncodingRef, UnknownFamilyArray,
 };
 use std::fmt::{Debug, Display, Formatter};
 
@@ -45,8 +46,12 @@ impl ModularUDFImpl for Transform {
         results: impl Iterator<Item = Self::Return<'d>>,
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
-        // According to the specification, geof:transform must raise an error if a transformation is not (mathematically) possible.
-        wm_results_to_geo_family_arr(results, tf_encoding)
+        // The geometries are already in the target CRS, so they are not projected from
+        // Web Mercator. A transformation that is not possible (e.g., to an unsupported
+        // CRS) raises an error, which leaves only its own result unbound instead of
+        // failing the query.
+        let results = results.map(|result| result.and_then(Result::ok)).collect();
+        results_to_geo_family_arr(results, tf_encoding)
     }
 
     fn get_downcast_args(
@@ -59,6 +64,15 @@ impl ModularUDFImpl for Transform {
             ) => Some((
                 GeometryFamilyArray::from_array_unchecked(Arc::clone(lhs_array)),
                 iris.inner().clone(),
+            )),
+            // The standard types the target as an `xsd:anyURI` (e.g., the result of
+            // geof:getSRID), which is an unknown literal.
+            (
+                DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, lhs_array),
+                DowncastTypedFamilyArray::Unknown(literals),
+            ) => Some((
+                GeometryFamilyArray::from_array_unchecked(Arc::clone(lhs_array)),
+                any_uri_values(literals),
             )),
             _ => None,
         }
@@ -80,6 +94,17 @@ impl ModularUDFImpl for Transform {
             _ => None,
         })
     }
+}
+
+/// Returns the values of the `xsd:anyURI` literals, and null for other literals.
+fn any_uri_values(literals: &UnknownFamilyArray) -> StringArray {
+    let any_uri = Some(xsd::ANY_URI.as_str());
+    literals
+        .values()
+        .iter()
+        .zip(literals.data_types().iter())
+        .map(|(value, datatype)| value.filter(|_| datatype == any_uri))
+        .collect()
 }
 
 #[cfg(test)]
@@ -184,8 +209,9 @@ mod tests {
         assert_eq!(crs, Some(EPSG_25832));
         assert!(close(x, 500_000.0, 1e-3) && close(y, 0.0, 1e-3), "{x} {y}");
 
+        // The target CRS is written explicitly, also for CRS84.
         let (crs, x, y) = parse_point(parts.value.value(2));
-        assert_eq!(crs, None);
+        assert_eq!(crs, Some(CRS84));
         assert!(close(x, 9.0, 1e-9) && close(y, 0.0, 1e-9), "{x} {y}");
 
         assert!(parts.struct_array.is_null(3));

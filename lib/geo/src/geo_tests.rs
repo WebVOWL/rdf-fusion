@@ -1377,6 +1377,39 @@ async fn test_geometry_type_is_parsed_from_the_literal() -> Result<(), Box<dyn E
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_get_srid_returns_any_uri_literals() -> Result<(), Box<dyn Error>> {
+    // The GML literal is the one of the GeoSPARQL compliance benchmark (R20).
+    let store = store_with(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:a ex:shape "POINT (-83.4 34.3)"^^geo:wktLiteral .
+        ex:b ex:shape "<http://www.opengis.net/def/crs/EPSG/0/4326> POINT (34.3 -83.4)"^^geo:wktLiteral .
+        ex:c ex:shape "<gml:Point xmlns:gml='http://www.opengis.net/ont/gml' srsName='http://www.opengis.net/def/crs/OGC/1.3/CRS84'><gml:pos>-83.4 34.3</gml:pos></gml:Point>"^^geo:gmlLiteral .
+        ex:d ex:shape "garbage"^^geo:wktLiteral ."#,
+    )
+    .await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?srid WHERE {
+            ?s ex:shape ?shape .
+            BIND(geof:getSRID(?shape) AS ?srid)
+        }
+        ORDER BY ?s",
+        &["srid"],
+    )
+    .await?;
+
+    assert_eq!(rows.len(), 4);
+    assert_eq!(literal_value(&rows[0][0], xsd::ANY_URI.as_str()), CRS84);
+    assert_eq!(literal_value(&rows[1][0], xsd::ANY_URI.as_str()), WGS84);
+    assert_eq!(literal_value(&rows[2][0], xsd::ANY_URI.as_str()), CRS84);
+    // An invalid literal is unbound, and does not fail the query.
+    assert_eq!(rows[3][0], None);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_invalid_geojson_and_kml_literals_are_unbound() -> Result<(), Box<dyn Error>>
 {
     // The kml crate hung on an unclosed element and panicked on a point whose last coordinates
