@@ -4,9 +4,9 @@ use algorithm::sweep::Intersections;
 use datafusion::arrow::buffer::ScalarBuffer;
 use geo::line_measures::LengthMeasurable;
 use geo::{
-    Area, ChamberlainDuquetteArea, CoordsIter, Euclidean, Geodesic, GeodesicArea,
-    Geometry, GeometryCollection, Haversine, Length, Line, LineString, LinesIter,
-    MultiLineString, Point, algorithm,
+    Area, ChamberlainDuquetteArea, Euclidean, Geodesic, GeodesicArea, Geometry,
+    GeometryCollection, Haversine, Length, LineString, LinesIter, MultiLineString,
+    MultiPoint, Point, Polygon, algorithm,
 };
 use geo_traits::to_geo::{
     ToGeoGeometry, ToGeoLine, ToGeoLineString, ToGeoMultiLineString, ToGeoMultiPolygon,
@@ -21,7 +21,7 @@ use geoarrow::array::{
     SeparatedCoordBufferBuilder,
 };
 use geoarrow::datatypes::GeometryType;
-use itertools::{Itertools, izip};
+use itertools::izip;
 use rdf_fusion_common::{AResult, DFResult};
 use rdf_fusion_encoding::typed_family::{
     DowncastTypedFamilyArray, FamilyArray, TypedFamily, TypedFamilyArray,
@@ -403,7 +403,7 @@ pub fn has_interiors(g: &Geometry) -> bool {
     }
 }
 
-fn get_end_points(ls: &LineString) -> Option<impl Iterator<Item = Point>> {
+fn end_points(ls: &LineString) -> Option<impl Iterator<Item = Point>> {
     if ls.is_closed() {
         None
     } else {
@@ -425,72 +425,59 @@ fn approx_eq(a: &Point, b: &Point) -> bool {
     f64::abs(a.x() - b.x()) + f64::abs(a.y() - b.y()) < POINT_EQUALITY_THRESHOLD
 }
 
-/// Returns the boundary of a given [Geometry] as either a [Geometry::LineString] or a [Geometry::MultiLineString].
+fn polygon_rings(p: &Polygon) -> impl Iterator<Item = &LineString> {
+    once(p.exterior()).chain(PolygonTrait::interiors(p))
+}
+
+/// Returns the boundary of a given [Geometry] as either a [Geometry::MultiPoint] or a [Geometry::MultiLineString].
 /// Based on the definitions for boundaries given in this resource:
 ///
 /// https://github.com/opengeospatial/geosemantics-semantic-resources/blob/main/resources/geosparql-swg/geosparql-1.1/ontologies/sf_geometries.ttl
 pub fn boundary(g: Geometry) -> Geometry {
     match g {
+        // The boundary of a Point or MultiPoint is empty. The boundary of a GeometryCollection is not defined.
         Geometry::Point(_)
         | Geometry::MultiPoint(_)
-        | Geometry::GeometryCollection(_) => LineString::empty().into(),
+        | Geometry::GeometryCollection(_) => MultiPoint::empty().into(),
+        // The boundary of a Line or LineString is their endpoints if the endpoints are not the same.
         Geometry::Line(l) => if l.start == l.end {
-            LineString::empty()
+            MultiPoint::empty()
         } else {
-            LineString::from(l)
+            MultiPoint::from_iter([l.start, l.end].into_iter())
         }
         .into(),
-        Geometry::LineString(ls) => get_end_points(&ls)
-            .map_or_else(|| LineString::empty(), LineString::from_iter)
+        Geometry::LineString(ls) => end_points(&ls)
+            .map_or_else(|| MultiPoint::empty(), MultiPoint::from_iter)
             .into(),
-        Geometry::Polygon(p) => MultiLineString::from_iter(
-            once(p.exterior())
-                .chain(PolygonTrait::interiors(&p))
-                .cloned(),
+        // The boundary of a Polygon is the set of rings that make up its exterior and interiors.
+        Geometry::Polygon(p) => {
+            MultiLineString::from_iter(polygon_rings(&p).cloned()).into()
+        }
+        // The boundary of a MultiLineString consists of all the points that appear an odd number of times
+        // in the boundaries of its elements.
+        Geometry::MultiLineString(mls) => {
+            // If a Point is not present in the boundary, add it.
+            // If a Point is present in the boundary and we find something equal to it, remove it.
+            let mut boundary = Vec::with_capacity(mls.num_line_strings() * 2);
+            mls.line_strings()
+                .filter_map(|ls| end_points(ls))
+                .flatten()
+                .for_each(|p0| {
+                    if let Some(i) = boundary.iter().position(|p| approx_eq(&p0, p)) {
+                        boundary.swap_remove(i);
+                    } else {
+                        boundary.push(p0);
+                    }
+                });
+            boundary.shrink_to_fit();
+            MultiPoint::from(boundary).into()
+        }
+        // The boundary of a MultiPolygon is the union of the sets of rings of its elements.
+        Geometry::MultiPolygon(mp) => MultiLineString::from_iter(
+            mp.polygons().map(|p| polygon_rings(p)).flatten().cloned(),
         )
         .into(),
-        Geometry::MultiLineString(mls) => {
-            // The MultiLineString's boundary consists of all the points that appear an odd number of times
-            // in the boundaries of its LineStrings.
-            // This definition is not particularly compatible with Rust. Excuse the mess.
-            let points = mls
-                .line_strings()
-                .filter_map(|ls| get_end_points(ls))
-                .flatten()
-                .collect_vec();
-            let mut odd_times_points = Vec::new();
-            for a in points.iter() {
-                let mut count = 0;
-                for b in points.iter() {
-                    if approx_eq(&a, &b) {
-                        count += 1
-                    }
-                    if count > 2 {
-                        odd_times_points.push(a);
-                    }
-                }
-            }
-            let mut deduped_points = Vec::new();
-            for a in odd_times_points.into_iter() {
-                if !deduped_points.iter().any(|b| approx_eq(&a, b)) {
-                    deduped_points.push(*a)
-                }
-            }
-            LineString::from_iter(deduped_points.into_iter()).into()
-        }
-        Geometry::MultiPolygon(mp) => {
-            let lines = mp.lines_iter().collect_vec();
-            let mut deduped_lines = Vec::new();
-            for a in lines {
-                if !deduped_lines.iter().any(|b: &Line| {
-                    a.coords_iter()
-                        .any(|a| b.coords_iter().any(|b| approx_eq(&a.into(), &b.into())))
-                }) {
-                    deduped_lines.push(a)
-                }
-            }
-            MultiLineString::from_iter(deduped_lines.into_iter()).into()
-        }
+        // Rectangles and Triangles can be treated as Polygons.
         Geometry::Rect(r) => boundary(r.to_polygon().into()),
         Geometry::Triangle(t) => boundary(t.to_polygon().into()),
     }
