@@ -26,7 +26,7 @@ use crate::encoding::{
 };
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
-use crate::util::functions::get_downcast_to_geo_family_arr;
+use crate::util::modular_helpers::get_downcast_to_geo_family_arr;
 
 /// geof:geometryType
 pub const GEOF_GEOMETRY_TYPE: &str =

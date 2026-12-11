@@ -9,6 +9,7 @@ use rdf_fusion_encoding::{
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 
 pub mod functions;
+pub mod modular_helpers;
 pub mod projections;
 pub(crate) mod uom;
 pub(crate) mod welzl;

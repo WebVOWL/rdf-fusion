@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
-use crate::util::functions::results_to_geo_family_arr;
+use crate::util::modular_helpers::results_to_geo_family_arr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GeometryN;

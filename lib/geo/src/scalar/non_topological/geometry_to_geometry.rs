@@ -12,7 +12,7 @@ use crate::{
     encoding::GeometryFamilyArray,
     scalar::{modular::ModularUDFImpl, non_topological::NonTopological},
     util::{
-        functions::{
+        modular_helpers::{
             get_downcast_to_geo_family_arr, make_unary_wm_geometry_args_with_crs,
             wm_results_to_geo_family_arr,
         },

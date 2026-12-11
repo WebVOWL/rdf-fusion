@@ -26,7 +26,8 @@ use std::sync::Arc;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::geo_modular_udf;
 use crate::scalar::modular::ModularUDFImpl;
-use crate::util::functions::{to_relatable_geometry, transpose_results};
+use crate::util::functions::to_relatable_geometry;
+use crate::util::modular_helpers::transpose_results;
 use crate::util::projections::to_wm;
 
 /// Defines a function that produces a [GeoSparqlRelationUDF] from a given `op`.

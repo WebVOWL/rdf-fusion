@@ -17,10 +17,10 @@ use std::sync::Arc;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
-use crate::util::functions::{
-    area, dimensions, get_downcast_to_geo_family_arr, get_raw, length,
-    make_unary_arrow_geometry_args, make_unary_geometry_model_args, perimeter,
-    transpose_results,
+use crate::util::functions::{area, dimensions, get_raw, length, perimeter};
+use crate::util::modular_helpers::{
+    get_downcast_to_geo_family_arr, make_unary_arrow_geometry_args,
+    make_unary_geometry_model_args, transpose_results,
 };
 use crate::util::projections::{Model, project_to_common};
 use crate::util::uom::{meters_to_uom, square_meters_to_uom};
