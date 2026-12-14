@@ -253,7 +253,11 @@ pub fn boundary(g: Geometry) -> Geometry {
             .into(),
         // The boundary of a Polygon is the set of rings that make up its exterior and interiors.
         Geometry::Polygon(p) => {
-            MultiLineString::from_iter(polygon_rings(&p).cloned()).into()
+            if p.num_interior_rings() > 0 {
+                MultiLineString::from_iter(polygon_rings(&p).cloned()).into()
+            } else {
+                p.exterior().clone().into()
+            }
         }
         // The boundary of a MultiLineString consists of all the points that appear an odd number of times
         // in the boundaries of its elements.
