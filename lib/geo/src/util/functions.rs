@@ -27,6 +27,8 @@ use std::ops::Index;
 /// a collection), and the empty points of multi points are dropped. Unlike
 /// [`ToGeoGeometry::try_to_geometry`], this never fails, so geometries with empty points can be
 /// related to others and tested for emptiness.
+///
+/// [`ToGeoGeometry::try_to_geometry`]: geo_traits::to_geo::ToGeoGeometry::try_to_geometry
 pub fn to_relatable_geometry(geometry: &impl GeometryTrait<T = f64>) -> Geometry {
     use geo_traits::GeometryType;
 
