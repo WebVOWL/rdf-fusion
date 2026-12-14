@@ -1,16 +1,19 @@
-use crate::scalar::relation::{GeoRelationOp, is_topologically_equal, matches_any_spec};
+use crate::{
+    geo_modular_udf,
+    scalar::relation::{GeoRelationOp, is_topologically_equal, matches_any_spec},
+};
 use geo::{CoordNum, GeoFloat, Geometry};
 use rdf_fusion_common::DFResult;
 use std::fmt::{Debug, Display, Formatter};
 
-geo_relation_udf!(sf_contains_udf, SimpleFeatures::Contains);
-geo_relation_udf!(sf_crosses_udf, SimpleFeatures::Crosses);
-geo_relation_udf!(sf_disjoint_udf, SimpleFeatures::Disjoint);
-geo_relation_udf!(sf_equals_udf, SimpleFeatures::Equals);
-geo_relation_udf!(sf_intersects_udf, SimpleFeatures::Intersects);
-geo_relation_udf!(sf_overlaps_udf, SimpleFeatures::Overlaps);
-geo_relation_udf!(sf_touches_udf, SimpleFeatures::Touches);
-geo_relation_udf!(sf_within_udf, SimpleFeatures::Within);
+geo_modular_udf!(sf_contains_udf, SimpleFeatures::Contains);
+geo_modular_udf!(sf_crosses_udf, SimpleFeatures::Crosses);
+geo_modular_udf!(sf_disjoint_udf, SimpleFeatures::Disjoint);
+geo_modular_udf!(sf_equals_udf, SimpleFeatures::Equals);
+geo_modular_udf!(sf_intersects_udf, SimpleFeatures::Intersects);
+geo_modular_udf!(sf_overlaps_udf, SimpleFeatures::Overlaps);
+geo_modular_udf!(sf_touches_udf, SimpleFeatures::Touches);
+geo_modular_udf!(sf_within_udf, SimpleFeatures::Within);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SimpleFeatures {
@@ -43,7 +46,7 @@ impl Display for SimpleFeatures {
 }
 
 impl GeoRelationOp for SimpleFeatures {
-    fn apply<T: CoordNum + GeoFloat>(
+    fn evaluate<T: CoordNum + GeoFloat>(
         &self,
         lhs: &Geometry<T>,
         rhs: &Geometry<T>,
