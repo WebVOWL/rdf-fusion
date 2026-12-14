@@ -32,7 +32,7 @@ use std::num::NonZeroUsize;
 ///
 /// # Examples
 /// ```
-/// geo_relation_udf!(geo_relate_udf, RelateOp);
+/// geo_modular_udf!(geo_relate_udf, RelateOp);
 /// ```
 /// generates the following function:
 /// ```

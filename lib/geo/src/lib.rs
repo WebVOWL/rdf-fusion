@@ -65,7 +65,7 @@ pub use crate::scalar::{
 // Not public API. Used by the exported macros.
 #[doc(hidden)]
 pub mod __private {
-    pub use crate::scalar::{GeoSparqlRelationUDF, ModularScalarUDF};
+    pub use crate::scalar::ModularScalarUDF;
     pub use datafusion::logical_expr::ScalarUDF;
     pub use rdf_fusion_encoding::RdfFusionEncodings;
 }

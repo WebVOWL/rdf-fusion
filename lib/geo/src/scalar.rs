@@ -20,7 +20,7 @@ pub use crate::scalar::{
         rcc_dc_udf, rcc_ec_udf, rcc_eq_udf, rcc_ntpp_udf, rcc_ntppi_udf, rcc_po_udf,
         rcc_tpp_udf, rcc_tppi_udf,
     },
-    relation::{GeoRelationOp, GeoSparqlRelationUDF, geo_relate_udf},
+    relation::{GeoRelationOp, geo_relate_udf},
     serialization::{geo_as_geojson_udf, geo_as_gml_udf, geo_as_kml_udf, geo_as_wkt_udf},
     simple_features::{
         sf_contains_udf, sf_crosses_udf, sf_disjoint_udf, sf_equals_udf,
