@@ -33,9 +33,19 @@ impl ModularUDFImpl for GeometryN {
 
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
-            args.and_then(|(g, n, crs)| match g {
-                Geometry::GeometryCollection(g) => g.into_iter().nth(n).map(|g| (g, crs)),
-                _ => Some((g, crs)),
+            args.and_then(|(g, n, crs)| {
+                match g {
+                    Geometry::MultiPoint(g) => g.into_iter().nth(n).map(Geometry::Point),
+                    Geometry::MultiLineString(g) => {
+                        g.into_iter().nth(n).map(Geometry::LineString)
+                    }
+                    Geometry::MultiPolygon(g) => {
+                        g.into_iter().nth(n).map(Geometry::Polygon)
+                    }
+                    Geometry::GeometryCollection(g) => g.into_iter().nth(n),
+                    g => Some(g),
+                }
+                .map(|g| (g, crs))
             })
         }
     }
