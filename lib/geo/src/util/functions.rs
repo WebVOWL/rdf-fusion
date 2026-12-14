@@ -27,6 +27,8 @@ use std::ops::Index;
 /// a collection), and the empty points of multi points are dropped. Unlike
 /// [`ToGeoGeometry::try_to_geometry`], this never fails, so geometries with empty points can be
 /// related to others and tested for emptiness.
+///
+/// [`ToGeoGeometry::try_to_geometry`]: geo_traits::to_geo::ToGeoGeometry::try_to_geometry
 pub fn to_relatable_geometry(geometry: &impl GeometryTrait<T = f64>) -> Geometry {
     use geo_traits::GeometryType;
 
@@ -234,7 +236,7 @@ fn polygon_rings(p: &Polygon) -> impl Iterator<Item = &LineString> {
 /// Returns the boundary of a given [Geometry] as either a [Geometry::MultiPoint] or a [Geometry::MultiLineString].
 /// Based on the definitions for boundaries given in this resource:
 ///
-/// https://github.com/opengeospatial/geosemantics-semantic-resources/blob/main/resources/geosparql-swg/geosparql-1.1/ontologies/sf_geometries.ttl
+/// <https://github.com/opengeospatial/geosemantics-semantic-resources/blob/main/resources/geosparql-swg/geosparql-1.1/ontologies/sf_geometries.ttl>
 pub fn boundary(g: Geometry) -> Geometry {
     match g {
         // The boundary of a Point or MultiPoint is empty. The boundary of a GeometryCollection is not defined.
@@ -245,11 +247,11 @@ pub fn boundary(g: Geometry) -> Geometry {
         Geometry::Line(l) => if l.start == l.end {
             MultiPoint::empty()
         } else {
-            MultiPoint::from_iter([l.start, l.end].into_iter())
+            MultiPoint::from_iter([l.start, l.end])
         }
         .into(),
         Geometry::LineString(ls) => end_points(&ls)
-            .map_or_else(|| MultiPoint::empty(), MultiPoint::from_iter)
+            .map_or_else(MultiPoint::empty, MultiPoint::from_iter)
             .into(),
         // The boundary of a Polygon is the set of rings that make up its exterior and interiors.
         Geometry::Polygon(p) => {
@@ -279,10 +281,10 @@ pub fn boundary(g: Geometry) -> Geometry {
             MultiPoint::from(boundary).into()
         }
         // The boundary of a MultiPolygon is the union of the sets of rings of its elements.
-        Geometry::MultiPolygon(mp) => MultiLineString::from_iter(
-            mp.polygons().map(|p| polygon_rings(p)).flatten().cloned(),
-        )
-        .into(),
+        Geometry::MultiPolygon(mp) => {
+            MultiLineString::from_iter(mp.polygons().flat_map(polygon_rings).cloned())
+                .into()
+        }
         // Rectangles and Triangles can be treated as Polygons.
         Geometry::Rect(r) => boundary(r.to_polygon().into()),
         Geometry::Triangle(t) => boundary(t.to_polygon().into()),
