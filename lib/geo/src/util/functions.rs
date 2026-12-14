@@ -245,7 +245,7 @@ pub fn boundary(g: Geometry) -> Geometry {
         Geometry::Line(l) => if l.start == l.end {
             MultiPoint::empty()
         } else {
-            MultiPoint::from_iter([l.start, l.end].into_iter())
+            MultiPoint::from_iter([l.start, l.end])
         }
         .into(),
         Geometry::LineString(ls) => end_points(&ls)
