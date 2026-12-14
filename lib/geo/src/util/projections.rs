@@ -55,7 +55,7 @@ static SUPPORTED_CRS: LazyLock<HashMap<&str, CrsData>> = LazyLock::new(|| {
 pub fn lookup_crs(iri: &str) -> DFResult<&CrsData> {
     SUPPORTED_CRS
         .get(iri)
-        .map_or_else(|| exec_err!("Unsupported CRS: {iri}"), |data| Ok(data))
+        .map_or_else(|| exec_err!("Unsupported CRS: {iri}"), Ok)
 }
 
 /// Reverses the axis order of all coordinates in a geometry in-place.
