@@ -42,6 +42,23 @@ Also compliance benchmark involving DGGS and GeoSPARQL (https://ceur-ws.org/Vol-
 
 ### Running the benchmark
 
+First you must start the server you wish to benchmark:
+
+- RDF Fusion CLI
+
+    ```bash
+    # Load data
+    ./target/release/rdf-fusion --storage-type delta-quads --location file://tmp/geo_bench_db load OSM_extended.nt
+
+    # Serve
+    ./target/release/rdf-fusion --storage-type delta-quads --location file://tmp/geo_bench_db serve
+    ```
+
+- Apache Jena Fuseki GeoSPARQL
+    ```bash
+    java -Xmx80G -jar jena-fuseki-geosparql-6.3.0.jar -rf "OSM_extended.nt"
+    ```
+
 To build:
 
 ```bash
