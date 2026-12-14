@@ -19,10 +19,15 @@ macro_rules! geof {
     };
 }
 
-/// Generates pairs of property and query function-IRIs.
-macro_rules! relation_pair {
-    ($e:expr) => {
-        (geo!($e), geof!($e))
+/// Generates a function with a match-statement based on the &str pairs provided.
+macro_rules! make_str_matcher {
+    ($fn_name:ident; $($from:expr => $to:expr),* $(,)?) => {
+        fn $fn_name(input: &str) -> Option<&str> {
+            match input {
+                $( $from => Some($to), )*
+                _ => None,
+            }
+        }
     };
 }
 

@@ -1,5 +1,3 @@
-use std::{collections::HashMap, sync::LazyLock};
-
 use datafusion::{
     common::tree_node::{Transformed, TreeNode},
     config::ConfigOptions,
@@ -20,38 +18,51 @@ use rdf_fusion_extensions::RdfFusionContextView;
 
 use crate::logical::{create_geosparql_function_expr, predicate_pattern};
 
-static RELATIONAL_OPERATORS: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
-    HashMap::from([
-        relation_pair!("sfEquals"),
-        relation_pair!("sfDisjoint"),
-        relation_pair!("sfIntersects"),
-        relation_pair!("sfTouches"),
-        relation_pair!("sfWithin"),
-        relation_pair!("sfContains"),
-        relation_pair!("sfOverlaps"),
-        relation_pair!("sfCrosses"),
-        relation_pair!("ehEquals"),
-        relation_pair!("ehDisjoint"),
-        relation_pair!("ehMeet"),
-        relation_pair!("ehOverlap"),
-        relation_pair!("ehCovers"),
-        relation_pair!("ehCoveredBy"),
-        relation_pair!("ehInside"),
-        relation_pair!("ehContains"),
-        relation_pair!("rcc8eq"),
-        relation_pair!("rcc8dc"),
-        relation_pair!("rcc8ec"),
-        relation_pair!("rcc8po"),
-        relation_pair!("rcc8tppi"),
-        relation_pair!("rcc8tpp"),
-        relation_pair!("rcc8ntpp"),
-        relation_pair!("rcc8ntppi"),
-    ])
-});
+/// Generates a function with a match-statement based on the &strs provided.
+///
+/// For each case, the lhs will be prefixed with [geo!] and the rhs will be prefixed with [geof!].
+macro_rules! make_relation_entailment {
+    ($fn_name:ident; $($case:expr),* $(,)?) => {
+        make_str_matcher!(
+            $fn_name;
+            $(geo!($case) => geof!($case)),*
+        );
+    };
+}
+
+make_relation_entailment!(
+relational_operator;
+    "sfEquals",
+    "sfDisjoint",
+    "sfIntersects",
+    "sfTouches",
+    "sfWithin",
+    "sfContains",
+    "sfOverlaps",
+    "sfCrosses",
+    "ehEquals",
+    "ehDisjoint",
+    "ehMeet",
+    "ehOverlap",
+    "ehCovers",
+    "ehCoveredBy",
+    "ehInside",
+    "ehContains",
+    "rcc8eq",
+    "rcc8dc",
+    "rcc8ec",
+    "rcc8po",
+    "rcc8tppi",
+    "rcc8tpp",
+    "rcc8ntpp",
+    "rcc8ntppi",
+);
 
 #[derive(Debug)]
-struct RelationRewriteRule {
+struct RelationRewriteRule<'a> {
     context: RdfFusionContextView,
+    active_graph: ActiveGraph,
+    graph_variables: Option<&'a Variable>,
 }
 
 /// Triple pattern `?s "geo:hasDefaultGeometry" ?o`.
@@ -78,121 +89,128 @@ fn as_geom_literal_patterns(subject: &Variable, object: &Variable) -> [TriplePat
     ]
 }
 
-/// Return any pairs of `geo:SpatialObject`s whose default geometries' literal representations fulfill the predicate given by the IRI.
-fn feature_feature_plan(
-    builder: &RdfFusionLogicalPlanBuilderContext,
-    so1: &Variable,
-    so2: &Variable,
-    iri: &str,
-) -> DFResult<RdfFusionLogicalPlanBuilder> {
-    let g1 = &Variable::new_unchecked("g1");
-    let g2 = &Variable::new_unchecked("g2");
-    let g1serial = &Variable::new_unchecked("g1serial");
-    let g2serial = &Variable::new_unchecked("g2serial");
+impl RelationRewriteRule<'_> {
+    /// Return any pairs of `geo:SpatialObject`s whose default geometries' literal representations fulfill the predicate given by the IRI.
+    fn feature_feature_plan(
+        &self,
+        builder: &RdfFusionLogicalPlanBuilderContext,
+        so1: &Variable,
+        so2: &Variable,
+        iri: &str,
+    ) -> DFResult<RdfFusionLogicalPlanBuilder> {
+        let g1 = &Variable::new_unchecked("g1");
+        let g2 = &Variable::new_unchecked("g2");
+        let g1serial = &Variable::new_unchecked("g1serial");
+        let g2serial = &Variable::new_unchecked("g2serial");
 
-    let plan = builder.create_bgp(
-        &ActiveGraph::DefaultGraph,
-        None,
-        &[
-            has_default_geometry_patterns(so1, g1).as_slice(),
-            has_default_geometry_patterns(so2, g2).as_slice(),
-            as_geom_literal_patterns(g1, g1serial).as_slice(),
-            as_geom_literal_patterns(g2, g2serial).as_slice(),
-        ]
-        .concat(),
-    )?;
+        let plan = builder.create_bgp(
+            &self.active_graph,
+            self.graph_variables,
+            &[
+                has_default_geometry_patterns(so1, g1).as_slice(),
+                has_default_geometry_patterns(so2, g2).as_slice(),
+                as_geom_literal_patterns(g1, g1serial).as_slice(),
+                as_geom_literal_patterns(g2, g2serial).as_slice(),
+            ]
+            .concat(),
+        )?;
 
-    let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
-    plan.filter(expr)
-}
+        let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
+        plan.filter(expr)
+    }
 
-/// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object's geometry and the second object fulfill the predicate given by the IRI.
-fn feature_geometry_plan(
-    builder: &RdfFusionLogicalPlanBuilderContext,
-    so1: &Variable,
-    so2: &Variable,
-    iri: &str,
-) -> DFResult<RdfFusionLogicalPlanBuilder> {
-    let g1 = &Variable::new_unchecked("g1");
-    let g1serial = &Variable::new_unchecked("g1serial");
-    let g2serial = &Variable::new_unchecked("g2serial");
+    /// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object's geometry and the second object fulfill the predicate given by the IRI.
+    fn feature_geometry_plan(
+        &self,
+        builder: &RdfFusionLogicalPlanBuilderContext,
+        so1: &Variable,
+        so2: &Variable,
+        iri: &str,
+    ) -> DFResult<RdfFusionLogicalPlanBuilder> {
+        let g1 = &Variable::new_unchecked("g1");
+        let g1serial = &Variable::new_unchecked("g1serial");
+        let g2serial = &Variable::new_unchecked("g2serial");
 
-    let plan = builder.create_bgp(
-        &ActiveGraph::DefaultGraph,
-        None,
-        &[
-            has_default_geometry_patterns(so1, g1).as_slice(),
-            as_geom_literal_patterns(g1, g1serial).as_slice(),
-            as_geom_literal_patterns(so2, g2serial).as_slice(),
-        ]
-        .concat(),
-    )?;
+        let plan = builder.create_bgp(
+            &self.active_graph,
+            self.graph_variables,
+            &[
+                has_default_geometry_patterns(so1, g1).as_slice(),
+                as_geom_literal_patterns(g1, g1serial).as_slice(),
+                as_geom_literal_patterns(so2, g2serial).as_slice(),
+            ]
+            .concat(),
+        )?;
 
-    let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
-    plan.filter(expr)
-}
+        let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
+        plan.filter(expr)
+    }
 
-/// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object and the second object's geometry fulfill the predicate given by the IRI.
-fn geometry_feature_plan(
-    builder: &RdfFusionLogicalPlanBuilderContext,
-    so1: &Variable,
-    so2: &Variable,
-    iri: &str,
-) -> DFResult<RdfFusionLogicalPlanBuilder> {
-    // This rule is the same as the one above, just with the variables swapped!
-    feature_geometry_plan(builder, so2, so1, iri)
-}
+    /// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object and the second object's geometry fulfill the predicate given by the IRI.
+    fn geometry_feature_plan(
+        &self,
+        builder: &RdfFusionLogicalPlanBuilderContext,
+        so1: &Variable,
+        so2: &Variable,
+        iri: &str,
+    ) -> DFResult<RdfFusionLogicalPlanBuilder> {
+        // This rule is the same as the one above, just with the variables swapped!
+        self.feature_geometry_plan(builder, so2, so1, iri)
+    }
 
-/// Return any pairs of `geo:SpatialObject`s whose literal representations fulfill the predicate given by the IRI.
-fn geometry_geometry_plan(
-    builder: &RdfFusionLogicalPlanBuilderContext,
-    so1: &Variable,
-    so2: &Variable,
-    iri: &str,
-) -> DFResult<RdfFusionLogicalPlanBuilder> {
-    let g1serial = &Variable::new_unchecked("g1serial");
-    let g2serial = &Variable::new_unchecked("g2serial");
+    /// Return any pairs of `geo:SpatialObject`s whose literal representations fulfill the predicate given by the IRI.
+    fn geometry_geometry_plan(
+        &self,
+        builder: &RdfFusionLogicalPlanBuilderContext,
+        so1: &Variable,
+        so2: &Variable,
+        iri: &str,
+    ) -> DFResult<RdfFusionLogicalPlanBuilder> {
+        let g1serial = &Variable::new_unchecked("g1serial");
+        let g2serial = &Variable::new_unchecked("g2serial");
 
-    let plan = builder.create_bgp(
-        &ActiveGraph::DefaultGraph,
-        None,
-        &[
-            as_geom_literal_patterns(so1, g1serial),
-            as_geom_literal_patterns(so2, g2serial),
-        ]
-        .as_flattened(),
-    )?;
+        let plan = builder.create_bgp(
+            &self.active_graph,
+            self.graph_variables,
+            &[
+                as_geom_literal_patterns(so1, g1serial),
+                as_geom_literal_patterns(so2, g2serial),
+            ]
+            .as_flattened(),
+        )?;
 
-    let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
-    plan.filter(expr)
-}
+        let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
+        plan.filter(expr)
+    }
 
-/// Combine all plans in a union and deduplicate the results.
-fn geometry_relation_plan(
-    builder: &RdfFusionLogicalPlanBuilderContext,
-    so1: &Variable,
-    so2: &Variable,
-    iri: &str,
-) -> DFResult<RdfFusionLogicalPlanBuilder> {
-    let feature_feature = feature_feature_plan(builder, so1, so2, iri)?;
+    /// Combine all plans in a union and deduplicate the results.
+    fn geometry_relation_plan(
+        &self,
+        builder: &RdfFusionLogicalPlanBuilderContext,
+        so1: &Variable,
+        so2: &Variable,
+        iri: &str,
+    ) -> DFResult<RdfFusionLogicalPlanBuilder> {
+        let feature_feature = self.feature_feature_plan(builder, so1, so2, iri)?;
 
-    let feature_geometry = feature_geometry_plan(builder, so1, so2, iri)?;
+        let feature_geometry = self.feature_geometry_plan(builder, so1, so2, iri)?;
 
-    let geometry_feature = geometry_feature_plan(builder, so1, so2, iri)?;
+        let geometry_feature = self.geometry_feature_plan(builder, so1, so2, iri)?;
 
-    let geometry_geometry = geometry_geometry_plan(builder, so1, so2, iri)?;
+        let geometry_geometry = self.geometry_geometry_plan(builder, so1, so2, iri)?;
 
-    feature_feature
-        .union(feature_geometry.build()?)?
-        .union(geometry_feature.build()?)?
-        .union(geometry_geometry.build()?)?
-        .distinct()
+        feature_feature
+            .union(feature_geometry.build()?)?
+            .union(geometry_feature.build()?)?
+            .union(geometry_geometry.build()?)?
+            .distinct()
+    }
 }
 
 //NOTE we currently ignore the case where the predicate is a variable.
 // This is fine, according to the GeoSPARQL 1.1, section 13.5, which says that when the predicate is a variable,
 // all *or* none of the rewriting rules may apply, with implementations being free to decide for themselves.
-impl AnalyzerRule for RelationRewriteRule {
+impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
     fn analyze(
         &self,
         plan: LogicalPlan,
@@ -209,12 +227,13 @@ impl AnalyzerRule for RelationRewriteRule {
                     predicate: NamedNodePattern::NamedNode(ref predicate),
                     object: TermPattern::Variable(ref so2),
                 } = quad_pattern_node.quad_pattern().triple_pattern
-                && let Some(iri) = RELATIONAL_OPERATORS.get(predicate.as_str())
+                && let Some(iri) = relational_operator(predicate.as_str())
             {
                 let builder =
                     RdfFusionLogicalPlanBuilderContext::new(self.context.clone());
 
-                let final_plan = geometry_relation_plan(&builder, so1, so2, iri)?
+                let final_plan = self
+                    .geometry_relation_plan(&builder, so1, so2, iri)?
                     .minus(plan.clone())? // If the original plan already includes a result, don't include it again.
                     .union(plan)? // The original plan is allowed to have duplicate results, so we don't use .distinct() here.
                     .build()?;
