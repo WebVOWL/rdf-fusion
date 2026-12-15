@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use datafusion::{
-    common::tree_node::{Transformed, TreeNode},
+    common::tree_node::{Transformed, TreeNode, TreeNodeRecursion},
     config::ConfigOptions,
     logical_expr::LogicalPlan,
     optimizer::AnalyzerRule,
 };
 use rdf_fusion::logical::{
-    RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext,
-    quad_pattern::QuadPatternNode,
+    RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext, bgp::BgpNode,
+    join::SparqlJoinType, quad_pattern::QuadPatternNode,
 };
 use rdf_fusion_common::{
     ActiveGraph, DFResult,
@@ -67,30 +67,6 @@ struct RelationRewriteRule<'a> {
     graph_variables: Option<&'a Variable>,
 }
 
-/// Triple pattern `?s "geo:hasDefaultGeometry" ?o`.
-fn has_default_geometry_patterns(
-    subject: &Variable,
-    object: &Variable,
-) -> [TriplePattern; 1] {
-    [predicate_pattern(
-        subject,
-        geo!("hasDefaultGeometry"),
-        object,
-    )]
-}
-
-/// Triple pattern `?s "ogc:asGeomLiteral" ?o` as defined in the Query Rewrite Extension.
-fn as_geom_literal_patterns(subject: &Variable, object: &Variable) -> [TriplePattern; 6] {
-    [
-        predicate_pattern(subject, geo!("hasSerialization"), object),
-        predicate_pattern(subject, geo!("asWKT"), object),
-        predicate_pattern(subject, geo!("asGML"), object),
-        predicate_pattern(subject, geo!("asGeoJSON"), object),
-        predicate_pattern(subject, geo!("asKML"), object),
-        predicate_pattern(subject, geo!("asDGGS"), object),
-    ]
-}
-
 impl<'a> RelationRewriteRule<'a> {
     pub fn new(
         context: RdfFusionContextView,
@@ -104,68 +80,122 @@ impl<'a> RelationRewriteRule<'a> {
         }
     }
 
+    /// Triple pattern `?s "geo:hasDefaultGeometry" ?o`.
+    fn has_default_geometry_plan(
+        &self,
+        builder: &RdfFusionLogicalPlanBuilderContext,
+        subject: &Variable,
+        object: &Variable,
+    ) -> RdfFusionLogicalPlanBuilder {
+        builder.create_pattern(
+            self.active_graph.clone(),
+            self.graph_variables.cloned(),
+            predicate_pattern(subject, geo!("hasDefaultGeometry"), object),
+        )
+    }
+
+    /// Triple pattern `?s "ogc:asGeomLiteral" ?o` as defined in the Query Rewrite Extension.
+    // REVIEW If we implement subPropertyOf-entailment, we only need the pattern with "hasSerialization"!
+    fn as_geom_literal_plan(
+        &self,
+        builder: &RdfFusionLogicalPlanBuilderContext,
+        subject: &Variable,
+        object: &Variable,
+    ) -> DFResult<RdfFusionLogicalPlanBuilder> {
+        builder
+            .create_pattern(
+                self.active_graph.clone(),
+                self.graph_variables.cloned(),
+                predicate_pattern(subject, geo!("hasSerialization"), object),
+            )
+            .union(
+                builder
+                    .create_pattern(
+                        self.active_graph.clone(),
+                        self.graph_variables.cloned(),
+                        predicate_pattern(subject, geo!("asWKT"), object),
+                    )
+                    .build()?,
+            )?
+            .union(
+                builder
+                    .create_pattern(
+                        self.active_graph.clone(),
+                        self.graph_variables.cloned(),
+                        predicate_pattern(subject, geo!("asGML"), object),
+                    )
+                    .build()?,
+            )?
+            .union(
+                builder
+                    .create_pattern(
+                        self.active_graph.clone(),
+                        self.graph_variables.cloned(),
+                        predicate_pattern(subject, geo!("asGeoJSON"), object),
+                    )
+                    .build()?,
+            )?
+            .union(
+                builder
+                    .create_pattern(
+                        self.active_graph.clone(),
+                        self.graph_variables.cloned(),
+                        predicate_pattern(subject, geo!("asKML"), object),
+                    )
+                    .build()?,
+            )?
+            .union(
+                builder
+                    .create_pattern(
+                        self.active_graph.clone(),
+                        self.graph_variables.cloned(),
+                        predicate_pattern(subject, geo!("asDGGS"), object),
+                    )
+                    .build()?,
+            )
+    }
+
     /// Return any pairs of `geo:SpatialObject`s whose default geometries' literal representations fulfill the predicate given by the IRI.
     fn feature_feature_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        so1: &Variable,
-        so2: &Variable,
+        so1: &Variable, // geo:Feature
+        so2: &Variable, // geo:Feature
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
-        let g1 = &Variable::new_unchecked("g1");
         let g2 = &Variable::new_unchecked("g2");
-        let g1serial = &Variable::new_unchecked("g1serial");
-        let g2serial = &Variable::new_unchecked("g2serial");
 
-        let plan = builder.create_bgp(
-            &self.active_graph,
-            self.graph_variables,
-            &[
-                has_default_geometry_patterns(so1, g1).as_slice(),
-                has_default_geometry_patterns(so2, g2).as_slice(),
-                as_geom_literal_patterns(g1, g1serial).as_slice(),
-                as_geom_literal_patterns(g2, g2serial).as_slice(),
-            ]
-            .concat(),
-        )?;
-
-        let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
-        plan.filter(expr)?.project(&[so1.clone(), so2.clone()])
+        self.has_default_geometry_plan(builder, so2, g2).join(
+            self.feature_geometry_plan(builder, so1, g2, iri)?.build()?,
+            SparqlJoinType::Inner,
+            None,
+        )
     }
 
     /// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object's geometry and the second object fulfill the predicate given by the IRI.
     fn feature_geometry_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        so1: &Variable,
-        so2: &Variable,
+        so1: &Variable, // geo:Feature
+        so2: &Variable, // geo:Geometry
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         let g1 = &Variable::new_unchecked("g1");
-        let g1serial = &Variable::new_unchecked("g1serial");
-        let g2serial = &Variable::new_unchecked("g2serial");
 
-        let plan = builder.create_bgp(
-            &self.active_graph,
-            self.graph_variables,
-            &[
-                has_default_geometry_patterns(so1, g1).as_slice(),
-                as_geom_literal_patterns(g1, g1serial).as_slice(),
-                as_geom_literal_patterns(so2, g2serial).as_slice(),
-            ]
-            .concat(),
-        )?;
-
-        let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
-        plan.filter(expr)?.project(&[so1.clone(), so2.clone()])
+        self.has_default_geometry_plan(builder, so1, g1).join(
+            self.geometry_geometry_plan(builder, g1, so2, iri)?
+                .build()?,
+            SparqlJoinType::Inner,
+            None,
+        )
     }
 
     /// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object and the second object's geometry fulfill the predicate given by the IRI.
     fn geometry_feature_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        so1: &Variable,
-        so2: &Variable,
+        so1: &Variable, // geo:Geometry
+        so2: &Variable, // geo:Feature
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         // This rule is the same as the one above, just with the variables swapped!
@@ -176,22 +206,18 @@ impl<'a> RelationRewriteRule<'a> {
     fn geometry_geometry_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        so1: &Variable,
-        so2: &Variable,
+        so1: &Variable, // geo:Geometry
+        so2: &Variable, // geo:Geometry
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         let g1serial = &Variable::new_unchecked("g1serial");
         let g2serial = &Variable::new_unchecked("g2serial");
 
-        let plan = builder.create_bgp(
-            &self.active_graph,
-            self.graph_variables,
-            &[
-                as_geom_literal_patterns(so1, g1serial),
-                as_geom_literal_patterns(so2, g2serial),
-            ]
-            .as_flattened(),
-        )?;
+        let plan1 = self.as_geom_literal_plan(builder, so1, g1serial)?;
+        let plan2 = self.as_geom_literal_plan(builder, so2, g2serial)?;
+
+        // Note that an inner join on columns with no shared variables acts as a cross join.
+        let plan = plan1.join(plan2.build()?, SparqlJoinType::Inner, None)?;
 
         let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
         plan.filter(expr)?.project(&[so1.clone(), so2.clone()])
@@ -231,23 +257,43 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
         _config: &ConfigOptions,
     ) -> DFResult<LogicalPlan> {
         let transformed_plan = plan.transform(|plan| {
-            // Check if we have a QuadPatternNode with a relevant predicate.
-            // Downcast copied from rdf-fusion\lib\logical\src\bgp\pushdown.rs
             if let LogicalPlan::Extension(ref ext) = plan
-                && let Some(quad_pattern_node) =
-                    ext.node.as_any().downcast_ref::<QuadPatternNode>()
-                && let TriplePattern {
-                    subject: TermPattern::Variable(ref so1),
-                    predicate: NamedNodePattern::NamedNode(ref predicate),
-                    object: TermPattern::Variable(ref so2),
-                } = quad_pattern_node.quad_pattern().triple_pattern
-                && let Some(iri) = relational_operator(predicate.as_str())
+                && let Some(bgp_node) = ext.node.as_any().downcast_ref::<BgpNode>()
             {
+                let mut plan_extensions = Vec::new();
                 let builder =
                     RdfFusionLogicalPlanBuilderContext::new(self.context.clone());
 
-                let extended_plan =
-                    self.geometry_relation_plan(&builder, so1, so2, iri)?;
+                for pattern in bgp_node.patterns.iter() {
+                    pattern.apply(|bgp_plan| {
+                        // Check if we have a QuadPatternNode with a relevant predicate.
+                        if let LogicalPlan::Extension(ext) = bgp_plan
+                            && let Some(quad_pattern_node) =
+                                ext.node.as_any().downcast_ref::<QuadPatternNode>()
+                            && let TriplePattern {
+                                subject: TermPattern::Variable(ref so1),
+                                predicate: NamedNodePattern::NamedNode(ref predicate),
+                                object: TermPattern::Variable(ref so2),
+                            } = quad_pattern_node.quad_pattern().triple_pattern
+                            && let Some(iri) = relational_operator(predicate.as_str())
+                        {
+                            // Build a plan for the associated query function.
+                            plan_extensions.push(
+                                self.geometry_relation_plan(&builder, so1, so2, iri)?, //self.geometry_geometry_plan(&builder, so1, so2, iri)?,
+                            );
+                        }
+                        Ok(TreeNodeRecursion::Continue)
+                    })?;
+                }
+
+                if plan_extensions.is_empty() {
+                    return Ok(Transformed::no(plan));
+                }
+
+                let mut extended_plan = builder.create_empty_solution();
+                for extension in plan_extensions {
+                    extended_plan = extended_plan.union(extension.build()?)?;
+                }
 
                 // If the original plan already includes a result, don't include it again.
                 let not_exists = extended_plan

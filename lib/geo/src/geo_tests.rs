@@ -1459,23 +1459,23 @@ async fn test_invalid_geojson_and_kml_literals_are_unbound() -> Result<(), Box<d
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
     let query1 = "
-    SELECT ?o1 ?o2 WHERE {
+    SELECT ?s1 ?s2 WHERE {
         ?s1 geo:asWKT ?o1 .
         ?s2 geo:asWKT ?o2 .
-        ?o1 geo:sfWithin ?o2 .
-    }
+        ?s1 geo:sfWithin ?s2 .
+    } ORDER BY ?s1 ?s2
     ";
     let query2 = "
-    SELECT ?o1 ?o2 WHERE {
+    SELECT ?s1 ?s2 WHERE {
         ?s1 geo:asWKT ?o1 .
         ?s2 geo:asWKT ?o2 .
         FILTER(geof:sfWithin(?o1, ?o2))
-    }
+    } ORDER BY ?s1 ?s2
     ";
-    let result1 = query_store(store_with_data().await?, query1).await?;
-    let result2 = query_store(store_with_data().await?, query2).await?;
-    assert_ne!(result1, "");
-    assert_ne!(result2, "");
-    assert_eq!(result1, result2);
+    let result = query_store(store_with_data().await?, query1).await?;
+    let answers = query_store(store_with_data().await?, query2).await?;
+    assert_ne!(result, "");
+    assert_ne!(answers, "");
+    assert_eq!(result, answers);
     Ok(())
 }
