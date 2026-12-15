@@ -69,13 +69,13 @@ pub fn to_relatable_geometry(geometry: &impl GeometryTrait<T = f64>) -> Geometry
 ///
 /// When passed a [GeometryCollection](Geometry::GeometryCollection),
 /// will return the highest dimension of any contained geometries, or [None] if the collection is empty.
-pub fn dimensions(g: &Geometry) -> Option<i32> {
+pub fn dimensions(g: &Geometry) -> Option<i64> {
     use Geometry as G;
     match g {
         G::Point(_) | G::MultiPoint(_) => Some(0),
         G::Line(_) | G::LineString(_) | G::MultiLineString(_) => Some(1),
         G::Polygon(_) | G::MultiPolygon(_) | G::Rect(_) | G::Triangle(_) => Some(2),
-        G::GeometryCollection(g) => g.iter().filter_map(dimensions).reduce(i32::max),
+        G::GeometryCollection(g) => g.iter().filter_map(dimensions).reduce(i64::max),
     }
 }
 

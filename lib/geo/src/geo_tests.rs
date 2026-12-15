@@ -1455,3 +1455,55 @@ async fn test_invalid_geojson_and_kml_literals_are_unbound() -> Result<(), Box<d
     );
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_dimension_functions_return_integer_literals() -> Result<(), Box<dyn Error>>
+{
+    let store = store_with(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:a ex:shape "POINT (1 2)"^^geo:wktLiteral .
+        ex:b ex:shape "LINESTRING Z (0 0 0, 1 1 1)"^^geo:wktLiteral .
+        ex:c ex:shape "MULTIPOLYGON (((0 0, 1 0, 1 1, 0 0)), ((2 2, 3 2, 3 3, 2 2)))"^^geo:wktLiteral .
+        ex:d ex:shape "POINT M (1 2 3)"^^geo:wktLiteral ."#,
+    )
+    .await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?coordinateDimension ?dimension ?numGeometries ?spatialDimension WHERE {
+            ?s ex:shape ?shape .
+            BIND(geof:coordinateDimension(?shape) AS ?coordinateDimension)
+            BIND(geof:dimension(?shape) AS ?dimension)
+            BIND(geof:numGeometries(?shape) AS ?numGeometries)
+            BIND(geof:spatialDimension(?shape) AS ?spatialDimension)
+        }
+        ORDER BY ?s",
+        &[
+            "coordinateDimension",
+            "dimension",
+            "numGeometries",
+            "spatialDimension",
+        ],
+    )
+    .await?;
+
+    let values = rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|term| literal_value(term, xsd::INTEGER.as_str()))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        values,
+        [
+            ["2", "0", "1", "2"],
+            ["3", "1", "1", "3"],
+            ["2", "2", "2", "2"],
+            ["3", "0", "1", "2"],
+        ]
+    );
+    Ok(())
+}

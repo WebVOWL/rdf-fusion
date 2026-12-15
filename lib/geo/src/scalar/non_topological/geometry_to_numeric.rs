@@ -109,13 +109,13 @@ impl ModularUDFImpl for GeometryToInt {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = Option<ArrowGeometry<'a>>;
-    type Return<'b> = Option<i32>;
+    type Return<'b> = Option<i64>;
 
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.and_then(match self {
                 Self::CoordinateDimension => {
-                    |g: ArrowGeometry| Some(g.dim().size() as i32)
+                    |g: ArrowGeometry| Some(g.dim().size() as i64)
                 }
                 Self::Dimension => |g: ArrowGeometry| dimensions(&g.try_to_geometry()?),
                 Self::NumGeometries => |g: ArrowGeometry| {
@@ -125,13 +125,13 @@ impl ModularUDFImpl for GeometryToInt {
                         Geometry::MultiPolygon(g) => g.num_polygons(),
                         Geometry::GeometryCollection(g) => g.num_geometries(),
                         _ => 1,
-                    } as i32)
+                    } as i64)
                 },
                 Self::SpatialDimension => |g: ArrowGeometry| {
                     Some(match g.dim() {
                         Dimensions::Xym => 2,
                         Dimensions::Xyzm => 3,
-                        d => d.size() as i32,
+                        d => d.size() as i64,
                     })
                 },
             })
@@ -155,7 +155,7 @@ impl ModularUDFImpl for GeometryToInt {
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding
-            .create_array_from_family(NumericFamilyArray::new_ints(results.collect()))
+            .create_array_from_family(NumericFamilyArray::new_integers(results.collect()))
     }
 }
 
