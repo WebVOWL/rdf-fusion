@@ -1,11 +1,24 @@
+use crate::RdfFusionPlanner;
 use crate::engine::RdfFusionContext;
+use crate::sparql::{create_optimizer_rules, create_pyhsical_optimizer_rules};
+use datafusion::execution::SessionStateBuilder;
 use datafusion::execution::runtime_env::{RuntimeEnv, RuntimeEnvBuilder};
+use datafusion::functions_aggregate::first_last::FirstValue;
+use datafusion::logical_expr::AggregateUDF;
 use datafusion::prelude::SessionConfig;
 use rdf_fusion_common::DFResult;
-use rdf_fusion_common::config::RdfFusionOptions;
+use rdf_fusion_common::config::{RdfFusionOptions, RdfFusionSessionConfigExt};
+use rdf_fusion_encoding::RdfFusionEncodings;
+use rdf_fusion_encoding::plain_term::PLAIN_TERM_ENCODING;
+use rdf_fusion_encoding::string::STRING_ENCODING;
 use rdf_fusion_encoding::typed_family::{TypedFamilyEncoding, TypedFamilyRef};
+use rdf_fusion_extensions::functions::RdfFusionFunctionRegistry;
 use rdf_fusion_extensions::storage::QuadStorage;
-use rdf_fusion_extensions::{FnAggregateUDF, FnScalarUDF};
+use rdf_fusion_extensions::{
+    FnAggregateUDF, FnAnalyzerRule, FnOptimizerRule, FnPhysicalOptimizerRule,
+    FnScalarUDF, RdfFusionContextView,
+};
+use rdf_fusion_functions::registry::DefaultRdfFusionFunctionRegistry;
 use rdf_fusion_storage::memory::MemoryQuadStorage;
 use std::iter::once;
 use std::sync::Arc;
@@ -20,6 +33,9 @@ pub struct RdfFusionContextBuilder {
     scalar_functions: Vec<FnScalarUDF>,
     aggregate_functions: Vec<FnAggregateUDF>,
     typed_families: Vec<TypedFamilyRef>,
+    analyzer_rules: Vec<FnAnalyzerRule>,
+    optimizer_rules: Vec<FnOptimizerRule>,
+    physical_optimizer_rules: Vec<FnPhysicalOptimizerRule>,
 }
 
 impl Default for RdfFusionContextBuilder {
@@ -39,6 +55,9 @@ impl RdfFusionContextBuilder {
             scalar_functions: Vec::new(),
             aggregate_functions: Vec::new(),
             typed_families: Vec::new(),
+            analyzer_rules: Vec::new(),
+            optimizer_rules: Vec::new(),
+            physical_optimizer_rules: Vec::new(),
         }
     }
 
@@ -138,6 +157,45 @@ impl RdfFusionContextBuilder {
         self
     }
 
+    /// Add extra analyzer rules to this RDF Fusion instance.
+    ///
+    /// This is mostly useful for users seeking to integrate their functions with RDF Fusion.
+    ///
+    /// # Important
+    /// The default analyzer rules are always registered and must not
+    /// be supplied as argument to this method.
+    // NOTE There are no default analyzer rules as of writing this but better safe than sorry..
+    pub fn with_analyzer_rules(mut self, rules: Vec<FnAnalyzerRule>) -> Self {
+        self.analyzer_rules.extend(rules);
+        self
+    }
+
+    /// Add extra optimizer rules to this RDF Fusion instance.
+    ///
+    /// This is mostly useful for users seeking to integrate their functions with RDF Fusion.
+    ///
+    /// # Important
+    /// The default optimizer rules are always registered and must not
+    /// be supplied as argument to this method.
+    pub fn with_optimizer_rules(mut self, rules: Vec<FnOptimizerRule>) -> Self {
+        self.optimizer_rules.extend(rules);
+        self
+    }
+    /// Add extra physical optimizer rules to this RDF Fusion instance.
+    ///
+    /// This is mostly useful for users seeking to integrate their functions with RDF Fusion.
+    ///
+    /// # Important
+    /// The default physical optimizer rules are always registered and must not
+    /// be supplied as argument to this method.
+    pub fn with_physical_optimizer_rules(
+        mut self,
+        rules: Vec<FnPhysicalOptimizerRule>,
+    ) -> Self {
+        self.physical_optimizer_rules.extend(rules);
+        self
+    }
+
     /// Consumes the builder to create the [`RdfFusionContext`].
     pub fn build(self) -> DFResult<RdfFusionContext> {
         let mut session_config = match self.session_config {
@@ -192,22 +250,87 @@ impl RdfFusionContextBuilder {
                 .collect()
         };
 
-        let encoding = Arc::new(TypedFamilyEncoding::new_with_families(families)?);
+        let typed_family_encoding =
+            Arc::new(TypedFamilyEncoding::new_with_families(families)?);
 
         let storage = self
             .storage
             .unwrap_or_else(|| Arc::new(MemoryQuadStorage::new()));
 
-        let ctx = RdfFusionContext::new(session_config, query_runtime, storage, encoding);
+        // We need the SessionStateBuilder to register rules,
+        // since we need to access an RdfFusionContextView.
+        // This part was originally inside RdfFusionContext::new
+        let object_id_encoding = storage.encoding().object_id_encoding().cloned();
+        let encodings = RdfFusionEncodings::new(
+            Arc::clone(&PLAIN_TERM_ENCODING),
+            typed_family_encoding,
+            object_id_encoding,
+            Arc::clone(&STRING_ENCODING),
+        );
 
+        let registry: Arc<dyn RdfFusionFunctionRegistry> =
+            Arc::new(DefaultRdfFusionFunctionRegistry::new(encodings.clone()));
         // Register custom functions.
-        let registry = ctx.functions();
         for udf in self.scalar_functions {
-            registry.register_udf(udf(ctx.encodings().clone()))?;
+            registry.register_udf(udf(encodings.clone()))?;
         }
         for udaf in self.aggregate_functions {
-            registry.register_udaf(udaf(ctx.encodings().clone()))?;
+            registry.register_udaf(udaf(encodings.clone()))?;
         }
+
+        let context_view = RdfFusionContextView::new(
+            Arc::clone(&registry),
+            encodings.clone(),
+            storage.encoding(),
+        );
+
+        let optimization_level = session_config
+            .rdf_fusion_options()
+            .map(|options| options.execution.optimization_level)
+            .unwrap_or_default();
+        // No standard analyzer rules as of now
+        let analyzer_rules = self
+            .analyzer_rules
+            .into_iter()
+            .map(|rule| rule(context_view.clone()))
+            .collect();
+        // Extend the standard optimizer rules with the user-defined ones
+        let optimizer_rules =
+            create_optimizer_rules(context_view.clone(), optimization_level)
+                .into_iter()
+                .chain(
+                    self.optimizer_rules
+                        .into_iter()
+                        .map(|rule| rule(context_view.clone())),
+                )
+                .collect();
+        // Extend the physical standard optimizer rules with the user-defined ones
+        let physical_optimizer_rules =
+            create_pyhsical_optimizer_rules(optimization_level)
+                .into_iter()
+                .chain(
+                    self.physical_optimizer_rules
+                        .into_iter()
+                        .map(|rule| rule(context_view.clone())),
+                )
+                .collect();
+
+        let state = SessionStateBuilder::new()
+            .with_config(session_config)
+            .with_runtime_env(query_runtime)
+            .with_scalar_functions(registry.udfs())
+            .with_aggregate_functions(vec![AggregateUDF::from(FirstValue::new()).into()]) // REVIEW Why are we not using the registry's UDAFs?
+            .with_analyzer_rules(analyzer_rules)
+            .with_optimizer_rules(optimizer_rules)
+            .with_physical_optimizer_rules(physical_optimizer_rules)
+            .with_query_planner(Arc::new(RdfFusionPlanner::new(
+                context_view,
+                Arc::clone(&storage),
+            )))
+            .build();
+
+        // Now we can finally create the context.
+        let ctx = RdfFusionContext::new(state, registry, encodings, storage);
 
         Ok(ctx)
     }

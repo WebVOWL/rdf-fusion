@@ -1,31 +1,20 @@
-use crate::planner::RdfFusionPlanner;
 use crate::results::QueryResults;
 use crate::sparql::QueryEvaluationError;
 use crate::sparql::{
     QueryExplanation, QueryOptions, RdfFusionQuery, RdfFusionUpdate, UpdateOptions,
-    create_optimizer_rules, create_pyhsical_optimizer_rules, evaluate_query,
-    evaluate_update,
+    evaluate_query, evaluate_update,
 };
 use datafusion::dataframe::DataFrame;
 use datafusion::error::DataFusionError;
-use datafusion::execution::SessionStateBuilder;
-use datafusion::execution::runtime_env::RuntimeEnv;
-use datafusion::functions_aggregate::first_last::FirstValue;
-use datafusion::logical_expr::AggregateUDF;
-use datafusion::prelude::{SessionConfig, SessionContext};
+use datafusion::execution::SessionState;
+use datafusion::prelude::SessionContext;
 use rdf_fusion_common::config::{RdfFusionOptions, RdfFusionSessionConfigExt};
 use rdf_fusion_common::{DFResult, NamedOrBlankNodeRef};
 use rdf_fusion_common::{GraphName, GraphNameRef, NamedNodeRef, QuadRef, TermRef};
-use rdf_fusion_encoding::plain_term::PLAIN_TERM_ENCODING;
-use rdf_fusion_encoding::string::STRING_ENCODING;
-use rdf_fusion_encoding::typed_family::TypedFamilyEncodingRef;
 use rdf_fusion_encoding::{EncodingName, RdfFusionEncodings};
 use rdf_fusion_extensions::RdfFusionContextView;
-use rdf_fusion_extensions::functions::{
-    RdfFusionFunctionRegistry, RdfFusionFunctionRegistryRef,
-};
+use rdf_fusion_extensions::functions::RdfFusionFunctionRegistryRef;
 use rdf_fusion_extensions::storage::QuadStorage;
-use rdf_fusion_functions::registry::DefaultRdfFusionFunctionRegistry;
 use rdf_fusion_logical::{
     ActiveGraph, RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext,
 };
@@ -53,54 +42,15 @@ pub struct RdfFusionContext {
 impl RdfFusionContext {
     /// Creates a new [RdfFusionContext] with the default configuration and the given `storage`.
     pub fn new(
-        config: SessionConfig,
-        runtime_env: Arc<RuntimeEnv>,
+        state: SessionState,
+        functions: RdfFusionFunctionRegistryRef,
+        encodings: RdfFusionEncodings,
         storage: Arc<dyn QuadStorage>,
-        typed_family_encoding: TypedFamilyEncodingRef,
     ) -> Self {
-        let object_id_encoding = storage.encoding().object_id_encoding().cloned();
-        let encodings = RdfFusionEncodings::new(
-            Arc::clone(&PLAIN_TERM_ENCODING),
-            typed_family_encoding,
-            object_id_encoding,
-            Arc::clone(&STRING_ENCODING),
-        );
-
-        let registry: Arc<dyn RdfFusionFunctionRegistry> =
-            Arc::new(DefaultRdfFusionFunctionRegistry::new(encodings.clone()));
-
-        let context_view = RdfFusionContextView::new(
-            Arc::clone(&registry),
-            encodings.clone(),
-            storage.encoding(),
-        );
-
-        let optimization_level = config
-            .rdf_fusion_options()
-            .map(|options| options.execution.optimization_level)
-            .unwrap_or_default();
-        let optimizer_rules =
-            create_optimizer_rules(context_view.clone(), optimization_level);
-        let physical_optimizer_rules =
-            create_pyhsical_optimizer_rules(optimization_level);
-
-        let state = SessionStateBuilder::new()
-            .with_query_planner(Arc::new(RdfFusionPlanner::new(
-                context_view,
-                Arc::clone(&storage),
-            )))
-            .with_aggregate_functions(vec![AggregateUDF::from(FirstValue::new()).into()])
-            .with_optimizer_rules(optimizer_rules)
-            .with_physical_optimizer_rules(physical_optimizer_rules)
-            .with_runtime_env(runtime_env)
-            .with_config(config)
-            .with_scalar_functions(registry.udfs())
-            .build();
-
         let session_context = SessionContext::from(state);
         Self {
             ctx: session_context,
-            functions: registry,
+            functions,
             encodings,
             storage,
         }
