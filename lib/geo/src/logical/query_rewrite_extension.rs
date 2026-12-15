@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use datafusion::{
     common::tree_node::{Transformed, TreeNode},
     config::ConfigOptions,
@@ -89,7 +91,19 @@ fn as_geom_literal_patterns(subject: &Variable, object: &Variable) -> [TriplePat
     ]
 }
 
-impl RelationRewriteRule<'_> {
+impl<'a> RelationRewriteRule<'a> {
+    pub fn new(
+        context: RdfFusionContextView,
+        active_graph: ActiveGraph,
+        graph_variables: Option<&'a Variable>,
+    ) -> Self {
+        Self {
+            context,
+            active_graph,
+            graph_variables,
+        }
+    }
+
     /// Return any pairs of `geo:SpatialObject`s whose default geometries' literal representations fulfill the predicate given by the IRI.
     fn feature_feature_plan(
         &self,
@@ -116,7 +130,7 @@ impl RelationRewriteRule<'_> {
         )?;
 
         let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
-        plan.filter(expr)
+        plan.filter(expr)?.project(&[so1.clone(), so2.clone()])
     }
 
     /// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object's geometry and the second object fulfill the predicate given by the IRI.
@@ -143,7 +157,7 @@ impl RelationRewriteRule<'_> {
         )?;
 
         let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
-        plan.filter(expr)
+        plan.filter(expr)?.project(&[so1.clone(), so2.clone()])
     }
 
     /// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object and the second object's geometry fulfill the predicate given by the IRI.
@@ -180,7 +194,7 @@ impl RelationRewriteRule<'_> {
         )?;
 
         let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
-        plan.filter(expr)
+        plan.filter(expr)?.project(&[so1.clone(), so2.clone()])
     }
 
     /// Combine all plans in a union and deduplicate the results.
@@ -232,11 +246,18 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
                 let builder =
                     RdfFusionLogicalPlanBuilderContext::new(self.context.clone());
 
-                let final_plan = self
-                    .geometry_relation_plan(&builder, so1, so2, iri)?
-                    .minus(plan.clone())? // If the original plan already includes a result, don't include it again.
-                    .union(plan)? // The original plan is allowed to have duplicate results, so we don't use .distinct() here.
+                let extended_plan =
+                    self.geometry_relation_plan(&builder, so1, so2, iri)?;
+
+                // If the original plan already includes a result, don't include it again.
+                let not_exists = extended_plan
+                    .expr_builder_root()
+                    .not_exists(plan.clone())?
                     .build()?;
+
+                let final_plan =
+                    extended_plan.filter(not_exists)?.union(plan)?.build()?;
+
                 Ok(Transformed::yes(final_plan))
             } else {
                 Ok(Transformed::no(plan))
@@ -248,4 +269,15 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
     fn name(&self) -> &str {
         "query_rewrite_extension"
     }
+}
+
+pub fn geo_relation_rewrite_rule(
+    context: RdfFusionContextView,
+) -> Arc<dyn AnalyzerRule + Send + Sync> {
+    Arc::new(RelationRewriteRule::new(
+        context,
+        ActiveGraph::DefaultGraph,
+        None,
+        // TODO: Get these from somewhere
+    ))
 }

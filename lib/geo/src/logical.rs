@@ -5,6 +5,8 @@ use rdf_fusion_common::{
 };
 use rdf_fusion_extensions::functions::FunctionName;
 
+pub use crate::logical::query_rewrite_extension::geo_relation_rewrite_rule;
+
 /// Adds the prefix `http://www.opengis.net/ont/geosparql#` to an expression.
 macro_rules! geo {
     ($e:expr) => {

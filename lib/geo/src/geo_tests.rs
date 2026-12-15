@@ -38,21 +38,21 @@ ex:alice ex:location "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (10 20)
 ex:bob ex:location "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (5 2)"^^geo:wktLiteral .
 ex:carol ex:gmlLocation "<gml:Point xmlns:gml='http://www.opengis.net/gml/3.2'><gml:pos>3 1</gml:pos></gml:Point>"^^geo:gmlLiteral .
 
-ex:street ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> LINESTRING(8 6, 14 2)"^^geo:wktLiteral .
+ex:street geo:asWKT "<http://www.opengis.net/def/crs/EPSG/0/3857> LINESTRING(8 6, 14 2)"^^geo:wktLiteral .
 
 # Geometry with clockwise winding order (all other here are counterclockwise)
-# ex:park ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((0 0, 10 0, 10 10))"^^geo:wktLiteral .
+# ex:park geo:asWKT "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((0 0, 10 0, 10 10))"^^geo:wktLiteral .
 # Same geometry with counterclockwise winding order
-ex:park ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((0 0, 10 10, 10 0))"^^geo:wktLiteral .
+ex:park geo:asWKT "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((0 0, 10 10, 10 0))"^^geo:wktLiteral .
 
 
 
-ex:lake ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((6 2, 8 2, 8 4, 6 4))"^^geo:wktLiteral .
+ex:lake geo:asWKT "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((6 2, 8 2, 8 4, 6 4))"^^geo:wktLiteral .
 
-ex:right ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((4 0, 4 4, 8 4, 8 0))"^^geo:wktLiteral .
-ex:left ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0, 0 4, 4 4, 4 0))"^^geo:wktLiteral .
-ex:left_id ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0, 0 4, 4 4, 4 0))"^^geo:wktLiteral .
-ex:sep_pcs ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((14 10, 14 14, 18 14, 18 10))"^^geo:wktLiteral .
+ex:right geo:asWKT "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((4 0, 4 4, 8 4, 8 0))"^^geo:wktLiteral .
+ex:left geo:asWKT "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0, 0 4, 4 4, 4 0))"^^geo:wktLiteral .
+ex:left_id geo:asWKT "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0, 0 4, 4 4, 4 0))"^^geo:wktLiteral .
+ex:sep_pcs geo:asWKT "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((14 10, 14 14, 18 14, 18 10))"^^geo:wktLiteral .
 "#;
 
 const GEOJSON_DATA: &str = r#"
@@ -67,7 +67,7 @@ ex:geojson_bob ex:location
   """{"type":"Point","coordinates":[5,2]}"""
   ^^geo:geoJSONLiteral .
 
-ex:geojson_park ex:shape
+ex:geojson_park geo:asWKT
   """{
     "type": "Polygon",
     "coordinates": [
@@ -121,7 +121,7 @@ ex:kml_bob ex:location
      </Point>"""
   ^^geo:kmlLiteral .
 
-ex:kml_park ex:shape
+ex:kml_park geo:asWKT
   """<Polygon>
        <outerBoundaryIs>
          <LinearRing>
@@ -142,7 +142,7 @@ ex:kml_bob ex:location
   """<Point><coordinates>5,2,0</coordinates></Point>"""
   ^^geo:kmlLiteral .
 
-ex:wkt_park ex:shape
+ex:wkt_park geo:asWKT
   "POLYGON ((0 0, 10 0, 10 10, 0 0))"
   ^^geo:wktLiteral .
 "#;
@@ -286,7 +286,7 @@ async fn test_geo_aggregate_union() -> Result<(), Box<dyn Error>> {
     let query = "
     SELECT (geof:aggUnion(?o) AS ?r1)
     WHERE {
-        ?s ex:shape ?o
+        ?s geo:asWKT ?o
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -302,7 +302,7 @@ async fn test_geo_aggregate_bounding_box() -> Result<(), Box<dyn Error>> {
     let query = "
     SELECT (geof:aggBoundingBox(?o) AS ?r1)
     WHERE {
-        ?s ex:shape ?o
+        ?s geo:asWKT ?o
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -318,7 +318,7 @@ async fn test_geo_aggregate_bounding_circle() -> Result<(), Box<dyn Error>> {
     let query = "
     SELECT (geof:aggBoundingCircle(?o) AS ?r1)
     WHERE {
-        ?s ex:shape ?o
+        ?s geo:asWKT ?o
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -343,7 +343,7 @@ async fn test_geo_aggregate_centroid() -> Result<(), Box<dyn Error>> {
     let query = "
     SELECT (geof:aggCentroid(?o) AS ?r1)
     WHERE {
-        ?s ex:shape ?o
+        ?s geo:asWKT ?o
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -358,7 +358,7 @@ async fn test_geo_aggregate_concave_hull() -> Result<(), Box<dyn Error>> {
     let query = "
     SELECT (geof:aggConcaveHull(?o) AS ?r1)
     WHERE {
-        ?s ex:shape ?o
+        ?s geo:asWKT ?o
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -374,7 +374,7 @@ async fn test_geo_aggregate_convex() -> Result<(), Box<dyn Error>> {
     let query = "
     SELECT (geof:aggConvexHull(?o) AS ?r1)
     WHERE {
-        ?s ex:shape ?o
+        ?s geo:asWKT ?o
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -394,9 +394,9 @@ async fn test_geo_sf_contains() -> Result<(), Box<dyn Error>> {
         (geof:sfContains(?park, ?right) AS ?r1)
         (geof:sfContains(?park, ?left) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:right ex:shape ?right .
-        ex:left ex:shape ?left
+        ex:park geo:asWKT ?park .
+        ex:right geo:asWKT ?right .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -414,9 +414,9 @@ async fn test_geo_sf_crosses() -> Result<(), Box<dyn Error>> {
         (geof:sfCrosses(?street, ?park) AS ?r1)
         (geof:sfCrosses(?street, ?left) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:street ex:shape ?street .
-        ex:left ex:shape ?left
+        ex:park geo:asWKT ?park .
+        ex:street geo:asWKT ?street .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -434,9 +434,9 @@ async fn test_geo_sf_disjoint() -> Result<(), Box<dyn Error>> {
         (geof:sfDisjoint(?sep_pcs, ?park) AS ?r1)
         (geof:sfDisjoint(?left, ?left) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:sep_pcs ex:shape ?sep_pcs .
-        ex:left ex:shape ?left
+        ex:park geo:asWKT ?park .
+        ex:sep_pcs geo:asWKT ?sep_pcs .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -454,9 +454,9 @@ async fn test_geo_sf_equals() -> Result<(), Box<dyn Error>> {
         (geof:sfEquals(?left, ?left_id) AS ?r1)
         (geof:sfEquals(?left, ?right) AS ?r2)
     WHERE {
-        ex:right ex:shape ?right .
-        ex:left_id ex:shape ?left_id .
-        ex:left ex:shape ?left
+        ex:right geo:asWKT ?right .
+        ex:left_id geo:asWKT ?left_id .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -474,9 +474,9 @@ async fn test_geo_sf_intersects() -> Result<(), Box<dyn Error>> {
         (geof:sfIntersects(?left, ?park) AS ?r1)
         (geof:sfIntersects(?sep_pcs, ?left) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:sep_pcs ex:shape ?sep_pcs .
-        ex:left ex:shape ?left
+        ex:park geo:asWKT ?park .
+        ex:sep_pcs geo:asWKT ?sep_pcs .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -494,9 +494,9 @@ async fn test_geo_sf_overlaps() -> Result<(), Box<dyn Error>> {
         (geof:sfOverlaps(?left, ?park) AS ?r1)
         (geof:sfOverlaps(?right, ?left) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:right ex:shape ?right .
-        ex:left ex:shape ?left
+        ex:park geo:asWKT ?park .
+        ex:right geo:asWKT ?right .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -514,9 +514,9 @@ async fn test_geo_sf_touches() -> Result<(), Box<dyn Error>> {
         (geof:sfTouches(?left, ?right) AS ?r1)
         (geof:sfTouches(?park, ?left) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:right ex:shape ?right .
-        ex:left ex:shape ?left
+        ex:park geo:asWKT ?park .
+        ex:right geo:asWKT ?right .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -534,9 +534,9 @@ async fn test_geo_sf_within() -> Result<(), Box<dyn Error>> {
         (geof:sfWithin(?right, ?park) AS ?r1)
         (geof:sfWithin(?street, ?park) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:street ex:shape ?street .
-        ex:right ex:shape ?right
+        ex:park geo:asWKT ?park .
+        ex:street geo:asWKT ?street .
+        ex:right geo:asWKT ?right
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -554,8 +554,8 @@ async fn test_geo_eh_contains() -> Result<(), Box<dyn Error>> {
         (geof:ehContains(?park, ?bob) AS ?r1)
         (geof:ehContains(?park, ?sep_pcs) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:sep_pcs ex:shape ?sep_pcs .
+        ex:park geo:asWKT ?park .
+        ex:sep_pcs geo:asWKT ?sep_pcs .
         ex:bob ex:location ?bob
     }
     ";
@@ -574,9 +574,9 @@ async fn test_geo_eh_covered_by() -> Result<(), Box<dyn Error>> {
         (geof:ehCoveredBy(?right, ?park) AS ?r1)
         (geof:ehCoveredBy(?street, ?park) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:street ex:shape ?street .
-        ex:right ex:shape ?right
+        ex:park geo:asWKT ?park .
+        ex:street geo:asWKT ?street .
+        ex:right geo:asWKT ?right
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -594,9 +594,9 @@ async fn test_geo_eh_covers() -> Result<(), Box<dyn Error>> {
         (geof:ehCovers(?park, ?right) AS ?r1)
         (geof:ehCovers(?left, ?park) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:left ex:shape ?left .
-        ex:right ex:shape ?right
+        ex:park geo:asWKT ?park .
+        ex:left geo:asWKT ?left .
+        ex:right geo:asWKT ?right
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -614,9 +614,9 @@ async fn test_geo_eh_disjoint() -> Result<(), Box<dyn Error>> {
         (geof:ehDisjoint(?sep_pcs, ?park) AS ?r1)
         (geof:ehDisjoint(?right, ?park) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:sep_pcs ex:shape ?sep_pcs .
-        ex:right ex:shape ?right
+        ex:park geo:asWKT ?park .
+        ex:sep_pcs geo:asWKT ?sep_pcs .
+        ex:right geo:asWKT ?right
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -634,9 +634,9 @@ async fn test_geo_eh_equals() -> Result<(), Box<dyn Error>> {
         (geof:ehEquals(?left_id, ?left) AS ?r1)
         (geof:ehEquals(?left, ?park) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:left ex:shape ?left .
-        ex:left_id ex:shape ?left_id
+        ex:park geo:asWKT ?park .
+        ex:left geo:asWKT ?left .
+        ex:left_id geo:asWKT ?left_id
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -654,9 +654,9 @@ async fn test_geo_eh_meet() -> Result<(), Box<dyn Error>> {
         (geof:ehMeet(?right, ?left) AS ?r1)
         (geof:ehMeet(?right, ?park) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:left ex:shape ?left .
-        ex:right ex:shape ?right
+        ex:park geo:asWKT ?park .
+        ex:left geo:asWKT ?left .
+        ex:right geo:asWKT ?right
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -674,9 +674,9 @@ async fn test_geo_eh_overlap() -> Result<(), Box<dyn Error>> {
         (geof:ehOverlap(?left, ?park) AS ?r1)
         (geof:ehOverlap(?right, ?park) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:left ex:shape ?left .
-        ex:right ex:shape ?right
+        ex:park geo:asWKT ?park .
+        ex:left geo:asWKT ?left .
+        ex:right geo:asWKT ?right
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -694,8 +694,8 @@ async fn test_geo_eh_inside() -> Result<(), Box<dyn Error>> {
         (geof:ehInside(?bob, ?park) AS ?r1)
         (geof:ehInside(?sep_pcs, ?park) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:sep_pcs ex:shape ?sep_pcs .
+        ex:park geo:asWKT ?park .
+        ex:sep_pcs geo:asWKT ?sep_pcs .
         ex:bob ex:location ?bob
     }
     ";
@@ -714,9 +714,9 @@ async fn test_geo_rcc_diconnected() -> Result<(), Box<dyn Error>> {
         (geof:rcc8dc(?sep_pcs, ?park) AS ?r1)
         (geof:rcc8dc(?left, ?left) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:sep_pcs ex:shape ?sep_pcs .
-        ex:left ex:shape ?left
+        ex:park geo:asWKT ?park .
+        ex:sep_pcs geo:asWKT ?sep_pcs .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -734,9 +734,9 @@ async fn test_geo_rcc_externally_connected() -> Result<(), Box<dyn Error>> {
         (geof:rcc8ec(?left, ?right) AS ?r1)
         (geof:rcc8ec(?park, ?left) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:right ex:shape ?right .
-        ex:left ex:shape ?left
+        ex:park geo:asWKT ?park .
+        ex:right geo:asWKT ?right .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -754,9 +754,9 @@ async fn test_geo_rcc_equals() -> Result<(), Box<dyn Error>> {
         (geof:rcc8eq(?left, ?left_id) AS ?r1)
         (geof:rcc8eq(?left, ?right) AS ?r2)
     WHERE {
-        ex:right ex:shape ?right .
-        ex:left_id ex:shape ?left_id .
-        ex:left ex:shape ?left
+        ex:right geo:asWKT ?right .
+        ex:left_id geo:asWKT ?left_id .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -774,9 +774,9 @@ async fn test_geo_rcc_nontangential_proper_part() -> Result<(), Box<dyn Error>> 
         (geof:rcc8ntpp(?lake, ?park) AS ?r1)
         (geof:rcc8ntpp(?right, ?park) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:lake ex:shape ?lake .
-        ex:right ex:shape ?right
+        ex:park geo:asWKT ?park .
+        ex:lake geo:asWKT ?lake .
+        ex:right geo:asWKT ?right
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -794,9 +794,9 @@ async fn test_geo_rcc_nontangential_proper_part_inverse() -> Result<(), Box<dyn 
         (geof:rcc8ntppi(?park, ?lake) AS ?r1)
         (geof:rcc8ntppi(?park, ?right) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:lake ex:shape ?lake .
-        ex:right ex:shape ?right
+        ex:park geo:asWKT ?park .
+        ex:lake geo:asWKT ?lake .
+        ex:right geo:asWKT ?right
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -814,9 +814,9 @@ async fn test_geo_rcc_partially_overlapping() -> Result<(), Box<dyn Error>> {
         (geof:rcc8po(?left, ?park) AS ?r1)
         (geof:rcc8po(?right, ?left) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:right ex:shape ?right .
-        ex:left ex:shape ?left
+        ex:park geo:asWKT ?park .
+        ex:right geo:asWKT ?right .
+        ex:left geo:asWKT ?left
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -834,9 +834,9 @@ async fn test_geo_rcc_tangential_proper_part() -> Result<(), Box<dyn Error>> {
         (geof:rcc8tpp(?right, ?park) AS ?r1)
         (geof:rcc8tpp(?street, ?park) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:street ex:shape ?street .
-        ex:right ex:shape ?right
+        ex:park geo:asWKT ?park .
+        ex:street geo:asWKT ?street .
+        ex:right geo:asWKT ?right
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -854,9 +854,9 @@ async fn test_geo_rcc_tangential_proper_part_inverse() -> Result<(), Box<dyn Err
         (geof:rcc8tppi(?park, ?right) AS ?r1)
         (geof:rcc8tppi(?park, ?street) AS ?r2)
     WHERE {
-        ex:park ex:shape ?park .
-        ex:street ex:shape ?street .
-        ex:right ex:shape ?right
+        ex:park geo:asWKT ?park .
+        ex:street geo:asWKT ?street .
+        ex:right geo:asWKT ?right
     }
     ";
     let result = query_store(store_with_data().await?, query).await?;
@@ -888,7 +888,7 @@ async fn test_geo_get_x_and_get_y_of_point() -> Result<(), Box<dyn Error>> {
 async fn test_geo_get_x_of_non_point_is_unbound() -> Result<(), Box<dyn Error>> {
     let query = "
     SELECT ?x (BOUND(?x) AS ?bound) WHERE {
-        ex:park ex:shape ?shape .
+        ex:park geo:asWKT ?shape .
         BIND(geof:getX(?shape) AS ?x)
     }
     ";
@@ -1099,17 +1099,17 @@ async fn test_as_geojson_and_as_kml_functions() -> Result<(), Box<dyn Error>> {
     let store = store_with(
         r#"@prefix ex: <http://example.com/> .
         @prefix geo: <http://www.opengis.net/ont/geosparql#> .
-        ex:a ex:shape "POINT Z (1 2 3)"^^geo:wktLiteral .
-        ex:b ex:shape """{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[0,0],[1,1,5]]}}"""^^geo:geoJSONLiteral .
-        ex:c ex:shape "<Placemark><name>A</name><Point><coordinates>3,4</coordinates></Point></Placemark>"^^geo:kmlLiteral .
-        ex:d ex:shape "POINT M (1 2 3)"^^geo:wktLiteral ."#,
+        ex:a geo:asWKT "POINT Z (1 2 3)"^^geo:wktLiteral .
+        ex:b geo:asWKT """{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[0,0],[1,1,5]]}}"""^^geo:geoJSONLiteral .
+        ex:c geo:asWKT "<Placemark><name>A</name><Point><coordinates>3,4</coordinates></Point></Placemark>"^^geo:kmlLiteral .
+        ex:d geo:asWKT "POINT M (1 2 3)"^^geo:wktLiteral ."#,
     )
     .await?;
 
     let rows = select(
         &store,
         "SELECT ?s ?geojson ?kml WHERE {
-            ?s ex:shape ?shape .
+            ?s geo:asWKT ?shape .
             BIND(geof:asGeoJSON(?shape) AS ?geojson)
             BIND(geof:asKML(?shape) AS ?kml)
         }
@@ -1218,7 +1218,7 @@ async fn test_geojson_point_within_geojson_polygon() -> Result<(), Box<dyn Error
         &store,
         "SELECT ?inside WHERE {
             ex:geojson_bob ex:location ?point .
-            ex:geojson_park ex:shape ?park .
+            ex:geojson_park geo:asWKT ?park .
             BIND(geof:sfWithin(?point, ?park) AS ?inside)
         }",
         &["inside"],
@@ -1264,7 +1264,7 @@ async fn test_kml_point_within_kml_polygon() -> Result<(), Box<dyn Error>> {
         &store,
         "SELECT ?inside WHERE {
             ex:kml_bob ex:location ?point .
-            ex:kml_park ex:shape ?park .
+            ex:kml_park geo:asWKT ?park .
             BIND(geof:sfWithin(?point, ?park) AS ?inside)
         }",
         &["inside"],
@@ -1290,7 +1290,7 @@ async fn test_kml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
         &store,
         "SELECT ?inside WHERE {
             ex:kml_bob ex:location ?point .
-            ex:wkt_park ex:shape ?park .
+            ex:wkt_park geo:asWKT ?park .
             BIND(geof:sfWithin(?point, ?park) AS ?inside)
         }",
         &["inside"],
@@ -1348,15 +1348,15 @@ async fn test_geometry_type_is_parsed_from_the_literal() -> Result<(), Box<dyn E
     let store = store_with(
         r#"@prefix ex: <http://example.com/> .
         @prefix geo: <http://www.opengis.net/ont/geosparql#> .
-        ex:collection ex:shape "GEOMETRYCOLLECTION (POINT (1 2))"^^geo:wktLiteral .
-        ex:empty ex:shape "POINT EMPTY"^^geo:wktLiteral ."#,
+        ex:collection geo:asWKT "GEOMETRYCOLLECTION (POINT (1 2))"^^geo:wktLiteral .
+        ex:empty geo:asWKT "POINT EMPTY"^^geo:wktLiteral ."#,
     )
     .await?;
 
     let rows = select(
         &store,
         "SELECT ?shape ?type WHERE {
-            ?s ex:shape ?shape .
+            ?s geo:asWKT ?shape .
             BIND(geof:geometryType(?shape) AS ?type)
         }
         ORDER BY ?s",
@@ -1382,17 +1382,17 @@ async fn test_get_srid_returns_any_uri_literals() -> Result<(), Box<dyn Error>> 
     let store = store_with(
         r#"@prefix ex: <http://example.com/> .
         @prefix geo: <http://www.opengis.net/ont/geosparql#> .
-        ex:a ex:shape "POINT (-83.4 34.3)"^^geo:wktLiteral .
-        ex:b ex:shape "<http://www.opengis.net/def/crs/EPSG/0/4326> POINT (34.3 -83.4)"^^geo:wktLiteral .
-        ex:c ex:shape "<gml:Point xmlns:gml='http://www.opengis.net/ont/gml' srsName='http://www.opengis.net/def/crs/OGC/1.3/CRS84'><gml:pos>-83.4 34.3</gml:pos></gml:Point>"^^geo:gmlLiteral .
-        ex:d ex:shape "garbage"^^geo:wktLiteral ."#,
+        ex:a geo:asWKT "POINT (-83.4 34.3)"^^geo:wktLiteral .
+        ex:b geo:asWKT "<http://www.opengis.net/def/crs/EPSG/0/4326> POINT (34.3 -83.4)"^^geo:wktLiteral .
+        ex:c geo:asWKT "<gml:Point xmlns:gml='http://www.opengis.net/ont/gml' srsName='http://www.opengis.net/def/crs/OGC/1.3/CRS84'><gml:pos>-83.4 34.3</gml:pos></gml:Point>"^^geo:gmlLiteral .
+        ex:d geo:asWKT "garbage"^^geo:wktLiteral ."#,
     )
     .await?;
 
     let rows = select(
         &store,
         "SELECT ?srid WHERE {
-            ?s ex:shape ?shape .
+            ?s geo:asWKT ?shape .
             BIND(geof:getSRID(?shape) AS ?srid)
         }
         ORDER BY ?s",
@@ -1417,19 +1417,19 @@ async fn test_invalid_geojson_and_kml_literals_are_unbound() -> Result<(), Box<d
     let store = store_with(
         r#"@prefix ex: <http://example.com/> .
         @prefix geo: <http://www.opengis.net/ont/geosparql#> .
-        ex:a ex:shape "<Point><coordinates>1,2</coordinates>"^^geo:kmlLiteral .
-        ex:b ex:shape "<Point><coordinates>1,2</coordinates><coordinates></coordinates></Point>"^^geo:kmlLiteral .
-        ex:c ex:shape """{"type":"LineString","coordinates":[[1],[2,3]]}"""^^geo:geoJSONLiteral .
-        ex:d ex:shape "<foo>bar</foo>"^^geo:kmlLiteral .
-        ex:e ex:shape "<Point><coordinates>NaN,2</coordinates></Point>"^^geo:kmlLiteral .
-        ex:f ex:shape "<MultiGeometry><Point><coordinates>1,2,3</coordinates></Point></MultiGeometry>"^^geo:kmlLiteral ."#,
+        ex:a geo:asWKT "<Point><coordinates>1,2</coordinates>"^^geo:kmlLiteral .
+        ex:b geo:asWKT "<Point><coordinates>1,2</coordinates><coordinates></coordinates></Point>"^^geo:kmlLiteral .
+        ex:c geo:asWKT """{"type":"LineString","coordinates":[[1],[2,3]]}"""^^geo:geoJSONLiteral .
+        ex:d geo:asWKT "<foo>bar</foo>"^^geo:kmlLiteral .
+        ex:e geo:asWKT "<Point><coordinates>NaN,2</coordinates></Point>"^^geo:kmlLiteral .
+        ex:f geo:asWKT "<MultiGeometry><Point><coordinates>1,2,3</coordinates></Point></MultiGeometry>"^^geo:kmlLiteral ."#,
     )
     .await?;
 
     let rows = select(
         &store,
         "SELECT ?s ?x ?wkt ?type WHERE {
-            ?s ex:shape ?shape .
+            ?s geo:asWKT ?shape .
             BIND(geof:getX(?shape) AS ?x)
             BIND(geof:asWKT(?shape) AS ?wkt)
             BIND(geof:geometryType(?shape) AS ?type)
@@ -1453,5 +1453,29 @@ async fn test_invalid_geojson_and_kml_literals_are_unbound() -> Result<(), Box<d
         literal_value(&rows[5][3], xsd::ANY_URI.as_str()),
         "http://www.opengis.net/ont/sf#GeometryCollection"
     );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
+    let query1 = "
+    SELECT ?o1 ?o2 WHERE {
+        ?s1 geo:asWKT ?o1 .
+        ?s2 geo:asWKT ?o2 .
+        ?o1 geo:sfWithin ?o2 .
+    }
+    ";
+    let query2 = "
+    SELECT ?o1 ?o2 WHERE {
+        ?s1 geo:asWKT ?o1 .
+        ?s2 geo:asWKT ?o2 .
+        FILTER(geof:sfWithin(?o1, ?o2))
+    }
+    ";
+    let result1 = query_store(store_with_data().await?, query1).await?;
+    let result2 = query_store(store_with_data().await?, query2).await?;
+    assert_ne!(result1, "");
+    assert_ne!(result2, "");
+    assert_eq!(result1, result2);
     Ok(())
 }
