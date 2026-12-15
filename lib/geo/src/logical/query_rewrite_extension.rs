@@ -290,8 +290,10 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
                     return Ok(Transformed::no(plan));
                 }
 
-                let mut extended_plan = builder.create_empty_solution();
-                for extension in plan_extensions {
+                let mut iter = plan_extensions.into_iter();
+                let mut extended_plan =
+                    iter.next().expect("Iterator should not be empty");
+                for extension in iter {
                     extended_plan = extended_plan.union(extension.build()?)?;
                 }
 
@@ -300,7 +302,6 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
                     .expr_builder_root()
                     .not_exists(plan.clone())?
                     .build()?;
-
                 let final_plan =
                     extended_plan.filter(not_exists)?.union(plan)?.build()?;
 
