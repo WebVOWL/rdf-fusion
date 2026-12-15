@@ -31,18 +31,49 @@ use std::num::NonZeroUsize;
 /// - op: An object implementing the [ModularUDFImpl] trait.
 ///
 /// # Examples
+/// Given an op `WithinOp` that implements [ModularUDFImpl] (here through
+/// [GeoRelationOp](crate::GeoRelationOp), which implements it for DE-9IM relations),
 /// ```
-/// geo_modular_udf!(geo_relate_udf, RelateOp);
+/// # use rdf_fusion_geo::GeoRelationOp;
+/// # use std::fmt::{Display, Formatter};
+/// # #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct WithinOp;
+/// # impl Display for WithinOp {
+/// #     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+/// #         f.write_str("http://example.org/within")
+/// #     }
+/// # }
+/// # impl GeoRelationOp for WithinOp {
+/// #     fn get_specs(&self) -> &[&'static str] {
+/// #         &["T*F**F***"]
+/// #     }
+/// # }
+/// use rdf_fusion_geo::geo_modular_udf;
+///
+/// geo_modular_udf!(geo_within_udf, WithinOp);
 /// ```
 /// generates the following function:
 /// ```
-/// pub fn geo_relate_udf(
-///    encodings: RdfFusionEncodings,
-/// ) -> Arc<ScalarUDF> {
-///    let udf = ScalarUDF::new_from_impl(ModularScalarUDF::new(
-///        encodings,
-///        RelateOp,
-///    ));
+/// # use rdf_fusion_geo::GeoRelationOp;
+/// # use rdf_fusion_geo::__private::ModularScalarUDF;
+/// # use std::fmt::{Display, Formatter};
+/// # #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct WithinOp;
+/// # impl Display for WithinOp {
+/// #     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+/// #         f.write_str("http://example.org/within")
+/// #     }
+/// # }
+/// # impl GeoRelationOp for WithinOp {
+/// #     fn get_specs(&self) -> &[&'static str] {
+/// #         &["T*F**F***"]
+/// #     }
+/// # }
+/// # use datafusion::logical_expr::ScalarUDF;
+/// # use rdf_fusion_encoding::RdfFusionEncodings;
+/// # use std::sync::Arc;
+/// pub fn geo_within_udf(encodings: RdfFusionEncodings) -> Arc<ScalarUDF> {
+///     let udf = ScalarUDF::new_from_impl(ModularScalarUDF::new(encodings, WithinOp));
 ///     Arc::new(udf)
 /// }
 /// ```
@@ -133,6 +164,22 @@ impl<T: ModularUDFImpl> ScalarUDFImpl for ModularScalarUDF<T> {
 ///
 /// This function can be implemented using [ModularUDFImpl] as follows:
 /// ```
+/// use datafusion::common::exec_err;
+/// use geo::{Geometry, Relate};
+/// use geo_traits::to_geo::ToGeoGeometry;
+/// use geoarrow::array::GeoArrowArrayAccessor;
+/// use itertools::izip;
+/// use rdf_fusion_common::{AResult, DFResult};
+/// use rdf_fusion_encoding::typed_family::{
+///     BooleanFamilyArray, DowncastTypedFamilyArray, FamilyArray, StringFamilyArray,
+///     TypedFamily, TypedFamilyArray, TypedFamilyEncodingRef,
+/// };
+/// use rdf_fusion_geo::util::modular_helpers::transpose_results;
+/// use rdf_fusion_geo::util::projections::to_wm;
+/// use rdf_fusion_geo::{GeometryFamily, GeometryFamilyArray, ModularUDFImpl, geo_modular_udf};
+/// use std::fmt::{Display, Formatter};
+/// use std::sync::Arc;
+///
 /// #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 /// struct RelateOp;
 ///

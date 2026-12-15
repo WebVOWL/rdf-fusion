@@ -5462,6 +5462,7 @@ dependencies = [
  "geo",
  "geo-traits",
  "geoarrow",
+ "i_overlay",
  "insta",
  "itertools 0.15.0",
  "proj",

@@ -20,6 +20,7 @@ use super::xml::Element;
 use super::{
     CRS84, GeometryFormat, common_dimension, coord, crs_iri, wkt_dimension, write_number,
 };
+use crate::util::uom::{UnitSize, unit_size};
 use geo_traits::{
     CoordTrait, Dimensions, GeometryCollectionTrait, GeometryTrait, GeometryType,
     LineStringTrait, MultiLineStringTrait, MultiPointTrait, MultiPolygonTrait,
@@ -623,14 +624,6 @@ fn interpolate_z(progress: f64, controls: &[(f64, Option<f64>)]) -> Option<f64> 
     Some(z0 + (z1 - z0) * fraction)
 }
 
-/// The radius of a `CircleByCenterPoint`.
-enum Radius {
-    /// A radius in degrees, the unit of the coordinates.
-    Degrees(f64),
-    /// A radius in metres along the surface of the Earth.
-    Metres(f64),
-}
-
 /// Parses a `CircleByCenterPoint`. A radius in an angular unit describes a circle in the
 /// coordinate space. A radius in a unit of length describes a geodesic circle on the sphere with
 /// the [`EARTH_RADIUS`], which relies on the coordinates being CRS84 longitudes and latitudes. The
@@ -659,12 +652,12 @@ fn parse_circle_by_center_point(
         .map(|step| {
             let point_angle = TAU * step as f64 / steps as f64;
             let (x, y) = match radius {
-                Radius::Degrees(radius) => (
+                UnitSize::Degrees(radius) => (
                     center.x + radius * point_angle.cos(),
                     center.y + radius * point_angle.sin(),
                 ),
                 // Bearings are measured clockwise from north.
-                Radius::Metres(radius) => {
+                UnitSize::Metres(radius) => {
                     destination(center.x, center.y, radius, FRAC_PI_2 - point_angle)
                 }
             };
@@ -680,8 +673,9 @@ fn parse_circle_by_center_point(
     Some(coords)
 }
 
-/// Parses the `radius` of a circle, whose unit is given by the `uom` attribute.
-fn parse_radius(element: &Element) -> Option<Radius> {
+/// Parses the `radius` of a circle, whose unit is given by the `uom` attribute, in degrees, the
+/// unit of the coordinates, or in metres along the surface of the Earth.
+fn parse_radius(element: &Element) -> Option<UnitSize> {
     let value = element
         .text_content()?
         .trim()
@@ -689,76 +683,10 @@ fn parse_radius(element: &Element) -> Option<Radius> {
         .ok()
         .filter(|value| value.is_finite() && *value > 0.0)?;
     let radius = match unit_size(element.attribute("uom")?.trim())? {
-        Radius::Degrees(degrees) => Radius::Degrees(value * degrees),
-        Radius::Metres(metres) => Radius::Metres(value * metres),
+        UnitSize::Degrees(degrees) => UnitSize::Degrees(value * degrees),
+        UnitSize::Metres(metres) => UnitSize::Metres(value * metres),
     };
     Some(radius)
-}
-
-/// Returns the size of one `uom` in degrees or metres.
-fn unit_size(uom: &str) -> Option<Radius> {
-    let size = match unit_name(uom)? {
-        "metre" | "meter" => Radius::Metres(1.0),
-        "kilometre" | "kilometer" => Radius::Metres(1000.0),
-        "centimetre" | "centimeter" => Radius::Metres(0.01),
-        "millimetre" | "millimeter" => Radius::Metres(0.001),
-        "mile" | "statuteMile" => Radius::Metres(1609.344),
-        "yard" => Radius::Metres(0.9144),
-        "foot" => Radius::Metres(0.3048),
-        "inch" => Radius::Metres(0.0254),
-        "surveyFootUS" => Radius::Metres(1200.0 / 3937.0),
-        "nauticalMile" => Radius::Metres(1852.0),
-        "degree" => Radius::Degrees(1.0),
-        "minute" => Radius::Degrees(1.0 / 60.0),
-        "second" => Radius::Degrees(1.0 / 3600.0),
-        "grad" => Radius::Degrees(0.9),
-        "radian" => Radius::Degrees(180.0 / PI),
-        "microRadian" => Radius::Degrees(180.0 / PI * 1e-6),
-        _ => return None,
-    };
-    Some(size)
-}
-
-/// Returns the name of the OGC unit that `uom` identifies. The identifiers are those of Apache
-/// Jena's GeoSPARQL implementation (the OGC units of GeoSPARQL and the EPSG units) and the
-/// abbreviations of GDAL, which are case-insensitive. Like in GDAL and aviation data, `nm` is a
-/// nautical mile, although it is a nanometre in UCUM.
-fn unit_name(uom: &str) -> Option<&str> {
-    if let Some(name) = uom.strip_prefix("http://www.opengis.net/def/uom/OGC/1.0/") {
-        return Some(name);
-    }
-
-    let epsg_code = uom
-        .strip_prefix("urn:ogc:def:uom:EPSG::")
-        .or_else(|| uom.strip_prefix("http://www.opengis.net/def/uom/EPSG/0/"));
-    let name = match epsg_code {
-        Some("9001") => "metre",
-        Some("9036") => "kilometre",
-        Some("1033") => "centimetre",
-        Some("1025") => "millimetre",
-        Some("9093") => "statuteMile",
-        Some("9096") => "yard",
-        Some("9002") => "foot",
-        Some("9003") => "surveyFootUS",
-        Some("9030") => "nauticalMile",
-        Some("9102") => "degree",
-        Some("9103") => "minute",
-        Some("9104") => "second",
-        Some("9105") => "grad",
-        Some("9101") => "radian",
-        Some("9109") => "microRadian",
-        Some(_) => return None,
-        None => match uom.to_ascii_lowercase().as_str() {
-            "m" => "metre",
-            "km" => "kilometre",
-            "mi" => "statuteMile",
-            "ft" => "foot",
-            "nm" | "[nmi_i]" => "nauticalMile",
-            "deg" => "degree",
-            _ => return None,
-        },
-    };
-    Some(name)
 }
 
 /// Returns the longitude and latitude (in degrees) that are reached by travelling the `distance`

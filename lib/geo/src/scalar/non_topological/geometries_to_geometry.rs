@@ -44,9 +44,11 @@ impl ModularUDFImpl for GeometriesToGeometry {
         use Geometry::Polygon as P;
         |args| match args {
             Some(Ok((x, y, crs))) => match self {
+                // Unlike the other operations, the difference is not commutative.
                 Self::Difference => (match (x, y) {
                     (P(a), P(b)) => a.difference(&b),
-                    (P(a), MP(b)) | (MP(b), P(a)) => a.difference(&b),
+                    (P(a), MP(b)) => a.difference(&b),
+                    (MP(a), P(b)) => a.difference(&b),
                     (MP(a), MP(b)) => a.difference(&b),
                     _ => None?,
                 })

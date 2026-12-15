@@ -5,8 +5,7 @@ use rdf_fusion_testsuite::geosparql::{ComplianceReport, GeoSparqlTestSuiteBuilde
 
 /// Contains the requirements of the GeoSPARQL standard that are not yet supported by RDF Fusion.
 /// TODO: update each requirement when all its queries pass.
-const UNSUPPORTED_REQUIREMENTS: [u8; 7] = [
-    19, // GEOEXT: query-functions
+const UNSUPPORTED_REQUIREMENTS: [u8; 6] = [
     25, // RDFSE: bgp-rdfs-ent
     26, // RDFSE: wkt-geometry-types
     27, // RDFSE: gml-geometry-types

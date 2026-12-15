@@ -1,8 +1,8 @@
 use geo::{Extremes, Geometry};
 use geo_traits::to_geo::ToGeoGeometry;
 use geo_traits::{
-    Dimensions, GeometryCollectionTrait, GeometryTrait, MultiLineStringTrait,
-    MultiPointTrait, MultiPolygonTrait,
+    Dimensions, GeometryCollectionTrait, GeometryTrait, GeometryType,
+    MultiLineStringTrait, MultiPointTrait, MultiPolygonTrait,
 };
 use geoarrow::array::{GeoArrowArrayAccessor, Geometry as ArrowGeometry};
 use itertools::izip;
@@ -117,13 +117,15 @@ impl ModularUDFImpl for GeometryToInt {
                 Self::CoordinateDimension => {
                     |g: ArrowGeometry| Some(g.dim().size() as i64)
                 }
-                Self::Dimension => |g: ArrowGeometry| dimensions(&g.try_to_geometry()?),
+                // These read the geometry without converting it to a geo Geometry, which has no
+                // empty points.
+                Self::Dimension => |g: ArrowGeometry| dimensions(&g),
                 Self::NumGeometries => |g: ArrowGeometry| {
-                    Some(match g.try_to_geometry()? {
-                        Geometry::MultiPoint(g) => g.num_points(),
-                        Geometry::MultiLineString(g) => g.num_line_strings(),
-                        Geometry::MultiPolygon(g) => g.num_polygons(),
-                        Geometry::GeometryCollection(g) => g.num_geometries(),
+                    Some(match g.as_type() {
+                        GeometryType::MultiPoint(g) => g.num_points(),
+                        GeometryType::MultiLineString(g) => g.num_line_strings(),
+                        GeometryType::MultiPolygon(g) => g.num_polygons(),
+                        GeometryType::GeometryCollection(g) => g.num_geometries(),
                         _ => 1,
                     } as i64)
                 },

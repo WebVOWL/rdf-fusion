@@ -22,7 +22,6 @@ use std::{
 use wkt::Wkt;
 
 // TODO: Always ensure first and last coordinate are different from each other
-// TODO: Different winding orders will produce incorrect results. Currently, we do not detect this which silently leads to incorrect results.
 const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
 
 const GEO_WKT_LITERAL: &str = "http://www.opengis.net/ont/geosparql#wktLiteral";
@@ -40,9 +39,9 @@ ex:carol ex:gmlLocation "<gml:Point xmlns:gml='http://www.opengis.net/gml/3.2'><
 
 ex:street ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> LINESTRING(8 6, 14 2)"^^geo:wktLiteral .
 
-# Geometry with clockwise winding order (all other here are counterclockwise)
+# Geometry with counterclockwise winding order
 # ex:park ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((0 0, 10 0, 10 10))"^^geo:wktLiteral .
-# Same geometry with counterclockwise winding order
+# Same geometry with clockwise winding order (like all other polygons here, except ex:lake)
 ex:park ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON ((0 0, 10 10, 10 0))"^^geo:wktLiteral .
 
 
@@ -298,6 +297,55 @@ async fn test_geo_aggregate_union() -> Result<(), Box<dyn Error>> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geo_aggregate_union_of_mixed_winding_orders() -> Result<(), Box<dyn Error>>
+{
+    // The outer square is clockwise and the inner square counterclockwise.
+    let store = store_with(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:outer ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))"^^geo:wktLiteral .
+        ex:inner ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((1 1, 2 1, 2 2, 1 2, 1 1))"^^geo:wktLiteral ."#,
+    )
+    .await?;
+    let query = "
+    SELECT (geof:aggUnion(?o) AS ?r1)
+    WHERE {
+        ?s ex:shape ?o
+    }
+    ";
+    let result = query_store(store, query).await?;
+    assert_snapshot!(result, @"
+    r1
+    \"<http://www.opengis.net/def/crs/EPSG/0/3857> MULTIPOLYGON(((0 4,0 0,4 0,4 4,0 4)))\"
+    ");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_geo_difference_of_multipolygon_and_polygon() -> Result<(), Box<dyn Error>> {
+    let store = store_with(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:left ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> MULTIPOLYGON(((0 0, 4 0, 4 4, 0 4, 0 0)))"^^geo:wktLiteral .
+        ex:right ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((2 0, 6 0, 6 4, 2 4, 2 0))"^^geo:wktLiteral ."#,
+    )
+    .await?;
+    let query = "
+    SELECT (geof:difference(?l, ?r) AS ?left_minus_right) (geof:difference(?r, ?l) AS ?right_minus_left)
+    WHERE {
+        ex:left ex:shape ?l .
+        ex:right ex:shape ?r .
+    }
+    ";
+    let result = query_store(store, query).await?;
+    assert_snapshot!(result, @r#"
+    left_minus_right,right_minus_left
+    "<http://www.opengis.net/def/crs/EPSG/0/3857> MULTIPOLYGON(((0 4,0 0,2 0,2 4,0 4)))","<http://www.opengis.net/def/crs/EPSG/0/3857> MULTIPOLYGON(((4 4,4 0,6 0,6 4,4 4)))"
+    "#);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_geo_aggregate_bounding_box() -> Result<(), Box<dyn Error>> {
     let query = "
     SELECT (geof:aggBoundingBox(?o) AS ?r1)
@@ -364,7 +412,7 @@ async fn test_geo_aggregate_concave_hull() -> Result<(), Box<dyn Error>> {
     let result = query_store(store_with_data().await?, query).await?;
     assert_snapshot!(result, @"
     r1
-    \"<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((10 0,14 2,14 10,18 10,18 14,14 14,10 10,8 6,6 4,4 4,0 4,0 0,4 0,8 0,10 0))\"
+    \"<http://www.opengis.net/def/crs/EPSG/0/3857> POLYGON((10 0,14 2,14 10,18 10,18 14,14 14,10 10,8 6,6 4,4 4,0 4,0 0,8 0,10 0))\"
     ");
     Ok(())
 }
@@ -1001,6 +1049,17 @@ fn literal_value<'a>(term: &'a Option<Term>, datatype: &str) -> &'a str {
     literal.value()
 }
 
+/// Returns the values of the `xsd:integer` literals in `rows`.
+fn integer_values(rows: &[Vec<Option<Term>>]) -> Vec<Vec<&str>> {
+    rows.iter()
+        .map(|row| {
+            row.iter()
+                .map(|term| literal_value(term, xsd::INTEGER.as_str()))
+                .collect()
+        })
+        .collect()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_converts_the_values_of_as_gml() -> Result<(), Box<dyn Error>> {
     // The arc would be linearized if the literal was written anew.
@@ -1488,14 +1547,7 @@ async fn test_dimension_functions_return_integer_literals() -> Result<(), Box<dy
     )
     .await?;
 
-    let values = rows
-        .iter()
-        .map(|row| {
-            row.iter()
-                .map(|term| literal_value(term, xsd::INTEGER.as_str()))
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
+    let values = integer_values(&rows);
     assert_eq!(
         values,
         [
@@ -1505,5 +1557,73 @@ async fn test_dimension_functions_return_integer_literals() -> Result<(), Box<dy
             ["3", "0", "1", "2"],
         ]
     );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_dimension_functions_of_empty_points() -> Result<(), Box<dyn Error>> {
+    let store = store_with(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:a ex:shape "POINT EMPTY"^^geo:wktLiteral .
+        ex:b ex:shape "GEOMETRYCOLLECTION (POINT EMPTY, LINESTRING (0 0, 1 1))"^^geo:wktLiteral ."#,
+    )
+    .await?;
+
+    let rows = select(
+        &store,
+        "SELECT ?dimension ?numGeometries WHERE {
+            ?s ex:shape ?shape .
+            BIND(geof:dimension(?shape) AS ?dimension)
+            BIND(geof:numGeometries(?shape) AS ?numGeometries)
+        }
+        ORDER BY ?s",
+        &["dimension", "numGeometries"],
+    )
+    .await?;
+
+    let values = integer_values(&rows);
+    assert_eq!(values, [["0", "1"], ["1", "2"]]);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_distance_in_qudt_but_not_ogc_units() -> Result<(), Box<dyn Error>> {
+    let store = store_with(
+        r#"@prefix ex: <http://example.com/> .
+        @prefix geo: <http://www.opengis.net/ont/geosparql#> .
+        ex:a ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (0 0)"^^geo:wktLiteral .
+        ex:b ex:shape "<http://www.opengis.net/def/crs/EPSG/0/3857> POINT (3 4)"^^geo:wktLiteral ."#,
+    )
+    .await?;
+    let distance_query = |uom: &str| {
+        format!(
+            "SELECT ?distance WHERE {{
+                ex:a ex:shape ?a .
+                ex:b ex:shape ?b .
+                BIND(geof:distance(?a, ?b, <{uom}>) AS ?distance)
+            }}"
+        )
+    };
+
+    let rows = select(
+        &store,
+        &distance_query("http://qudt.org/vocab/unit/KiloM"),
+        &["distance"],
+    )
+    .await?;
+    assert_eq!(rows.len(), 1);
+    assert_double(&rows[0][0], 0.005);
+
+    // The OGC units are rejected until distances are measured on the ground.
+    let error = select(
+        &store,
+        &distance_query("http://www.opengis.net/def/uom/OGC/1.0/metre"),
+        &["distance"],
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("Unsupported UoM"), "{error}");
     Ok(())
 }
