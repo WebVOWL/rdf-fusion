@@ -1,4 +1,4 @@
-use anyhow::bail;
+use anyhow::{Context, bail};
 use clap::Parser;
 use env_logger::Env;
 use glob::glob;
@@ -163,11 +163,16 @@ pub async fn main() {
             );
         }
 
+        let reponse_txt = query_response.text().await.unwrap();
+
+        debug!("Response:\n{reponse_txt}\n");
+
         let query_result = convert_query_results(
-            &query_response.text().await.unwrap().into_bytes(),
+            &reponse_txt.clone().into_bytes(),
             db.from_format,
             db.to_format,
         )
+        .context(format!("\n{reponse_txt}"))
         .unwrap();
 
         query_results.push(QueryResultRecord::new(
