@@ -3,6 +3,7 @@
 use crate::constants::crs::{CRS84, WGS84};
 use crate::util::projections::to_wm;
 use crate::{
+    ENTAILMENT, NO_OPTS, REWRITING, RdfFusionGeoExt, RdfFusionGeoExtConfig, WktLiteral,
     parse_wkt_literal,
 };
 use futures::StreamExt;
@@ -178,6 +179,10 @@ async fn store_with_data() -> Result<Store, Box<dyn Error>> {
 
 async fn rewriting_store_with_data() -> Result<Store, Box<dyn Error>> {
     store_with_config(DATA, RdfFormat::Turtle, REWRITING).await
+}
+
+async fn entailment_store_with_data() -> Result<Store, Box<dyn Error>> {
+    store_with_config(DATA, RdfFormat::Turtle, ENTAILMENT).await
 }
 
 async fn store_with_compliance_benchmark_data(
