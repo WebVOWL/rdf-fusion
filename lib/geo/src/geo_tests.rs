@@ -2,7 +2,9 @@
 
 use crate::constants::crs::{CRS84, WGS84};
 use crate::util::projections::to_wm;
-use crate::{RdfFusionGeoExt, WktLiteral, parse_wkt_literal};
+use crate::{
+    NO_OPTS, RdfFusionGeoExt, RdfFusionGeoExtConfig, WktLiteral, parse_wkt_literal,
+};
 use futures::StreamExt;
 use geo::{Coord, CoordsIter, Polygon, coord, point};
 use geo_traits::to_geo::ToGeoGeometry;
@@ -171,19 +173,48 @@ PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 "#;
 
 async fn store_with_data() -> Result<Store, Box<dyn Error>> {
-    store_with(DATA).await
+    store_with(DATA, RdfFormat::Turtle).await
+}
+
+async fn store_with_compliance_benchmark_data() -> Result<Store, Box<dyn Error>> {
+    let path = "C:/Users/emils/Desktop/SW9/Projekt/rdf-fusion/testsuite/suites/geosparql-benchmark/src/main/resources/gsb_dataset/dataset.rdf";
+    let bytes = tokio::fs::read(path)
+        .await
+        .expect(format!("Could not find {}", path).as_str());
+    store_with(&String::from_utf8(bytes)?, RdfFormat::RdfXml).await
 }
 
 /// Creates a store with the GeoSPARQL extension and the given Turtle data.
-async fn store_with(data: &str) -> Result<Store, Box<dyn Error>> {
+async fn store_with(data: &str, format: RdfFormat) -> Result<Store, Box<dyn Error>> {
     let store: Store = RdfFusionContextBuilder::new()
         .in_memory()
-        .with_geo()?
+        .with_geo(NO_OPTS)?
         .try_into()?;
     store
         .load_from_reader(
             std::io::Cursor::new(data.to_owned().into_bytes()),
-            RdfFileScanOptions::with_format(RdfFormat::Turtle),
+            RdfFileScanOptions::with_format(format),
+        )
+        .await?;
+    Ok(store)
+}
+
+/// Creates a store with the GeoSPARQL extension and the given Turtle data.
+///
+/// Rewriting is enabled.
+async fn store_with_config(
+    data: &str,
+    format: RdfFormat,
+    config: RdfFusionGeoExtConfig,
+) -> Result<Store, Box<dyn Error>> {
+    let store: Store = RdfFusionContextBuilder::new()
+        .in_memory()
+        .with_geo(config)?
+        .try_into()?;
+    store
+        .load_from_reader(
+            std::io::Cursor::new(data.to_owned().into_bytes()),
+            RdfFileScanOptions::with_format(format),
         )
         .await?;
     Ok(store)
@@ -222,6 +253,16 @@ async fn query_store(store: Store, query: &str) -> Result<String, Box<dyn Error>
     let mut result_buffer = Vec::new();
     result
         .write(&mut result_buffer, QueryResultsFormat::Csv)
+        .await?;
+    let result = String::from_utf8(result_buffer)?;
+    Ok(result)
+}
+
+async fn query_store_xml(store: Store, query: &str) -> Result<String, Box<dyn Error>> {
+    let result = store.query(format!("{PREFIXES}\n{query}").as_str()).await?;
+    let mut result_buffer = Vec::new();
+    result
+        .write(&mut result_buffer, QueryResultsFormat::Xml)
         .await?;
     let result = String::from_utf8(result_buffer)?;
     Ok(result)
@@ -1006,11 +1047,14 @@ async fn test_converts_the_values_of_as_gml() -> Result<(), Box<dyn Error>> {
     // The arc would be linearized if the literal was written anew.
     // A GML 3.2 curve, which is returned as it is. Other GML literals would be written anew.
     let arc = "<gml:Curve gml:id='c' xmlns:gml='http://www.opengis.net/gml/3.2' srsName='http://www.opengis.net/def/crs/OGC/1.3/CRS84'><gml:segments><gml:Arc><gml:posList>1 0 0 1 -1 0</gml:posList></gml:Arc></gml:segments></gml:Curve>";
-    let store = store_with(&format!(
-        r#"@prefix ex: <http://example.com/> .
+    let store = store_with(
+        &format!(
+            r#"@prefix ex: <http://example.com/> .
         @prefix geo: <http://www.opengis.net/ont/geosparql#> .
         ex:arc geo:asGML "{arc}"^^geo:gmlLiteral ."#
-    ))
+        ),
+        RdfFormat::Turtle,
+    )
     .await?;
 
     let rows = select(
@@ -1103,7 +1147,7 @@ async fn test_as_geojson_and_as_kml_functions() -> Result<(), Box<dyn Error>> {
         ex:b geo:asWKT """{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[0,0],[1,1,5]]}}"""^^geo:geoJSONLiteral .
         ex:c geo:asWKT "<Placemark><name>A</name><Point><coordinates>3,4</coordinates></Point></Placemark>"^^geo:kmlLiteral .
         ex:d geo:asWKT "POINT M (1 2 3)"^^geo:wktLiteral ."#,
-    )
+    RdfFormat::Turtle)
     .await?;
 
     let rows = select(
@@ -1145,7 +1189,7 @@ async fn test_as_geojson_and_as_kml_functions() -> Result<(), Box<dyn Error>> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_get_x_from_geojson_point() -> Result<(), Box<dyn Error>> {
-    let store = store_with(GEOJSON_DATA).await?;
+    let store = store_with(GEOJSON_DATA, RdfFormat::Turtle).await?;
 
     let rows = select(
         &store,
@@ -1165,7 +1209,7 @@ async fn test_get_x_from_geojson_point() -> Result<(), Box<dyn Error>> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_get_x_from_geojson_feature() -> Result<(), Box<dyn Error>> {
-    let store = store_with(FEATURE_DATA).await?;
+    let store = store_with(FEATURE_DATA, RdfFormat::Turtle).await?;
 
     let rows = select(
         &store,
@@ -1185,7 +1229,7 @@ async fn test_get_x_from_geojson_feature() -> Result<(), Box<dyn Error>> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_mixed_wkt_and_geojson_points() -> Result<(), Box<dyn Error>> {
-    let store = store_with(&format!("{DATA}{GEOJSON_DATA}")).await?;
+    let store = store_with(&format!("{DATA}{GEOJSON_DATA}"), RdfFormat::Turtle).await?;
 
     let rows = select(
         &store,
@@ -1212,7 +1256,7 @@ async fn test_mixed_wkt_and_geojson_points() -> Result<(), Box<dyn Error>> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_geojson_point_within_geojson_polygon() -> Result<(), Box<dyn Error>> {
-    let store = store_with(GEOJSON_DATA).await?;
+    let store = store_with(GEOJSON_DATA, RdfFormat::Turtle).await?;
 
     let rows = select(
         &store,
@@ -1238,7 +1282,7 @@ async fn test_geojson_point_within_geojson_polygon() -> Result<(), Box<dyn Error
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_get_x_from_kml_point() -> Result<(), Box<dyn Error>> {
-    let store = store_with(KML_POINT_DATA).await?;
+    let store = store_with(KML_POINT_DATA, RdfFormat::Turtle).await?;
 
     let rows = select(
         &store,
@@ -1258,7 +1302,7 @@ async fn test_get_x_from_kml_point() -> Result<(), Box<dyn Error>> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_kml_point_within_kml_polygon() -> Result<(), Box<dyn Error>> {
-    let store = store_with(KML_WITHIN_DATA).await?;
+    let store = store_with(KML_WITHIN_DATA, RdfFormat::Turtle).await?;
 
     let rows = select(
         &store,
@@ -1284,7 +1328,7 @@ async fn test_kml_point_within_kml_polygon() -> Result<(), Box<dyn Error>> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_kml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
-    let store = store_with(KML_POINT_WKT_PARK_DATA).await?;
+    let store = store_with(KML_POINT_WKT_PARK_DATA, RdfFormat::Turtle).await?;
 
     let rows = select(
         &store,
@@ -1310,7 +1354,7 @@ async fn test_kml_point_within_wkt_polygon() -> Result<(), Box<dyn Error>> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_mixed_wkt_geojson_and_kml_points() -> Result<(), Box<dyn Error>> {
-    let store = store_with(MIXED_POINT_DATA).await?;
+    let store = store_with(MIXED_POINT_DATA, RdfFormat::Turtle).await?;
 
     let rows = select(
         &store,
@@ -1350,6 +1394,7 @@ async fn test_geometry_type_is_parsed_from_the_literal() -> Result<(), Box<dyn E
         @prefix geo: <http://www.opengis.net/ont/geosparql#> .
         ex:collection geo:asWKT "GEOMETRYCOLLECTION (POINT (1 2))"^^geo:wktLiteral .
         ex:empty geo:asWKT "POINT EMPTY"^^geo:wktLiteral ."#,
+        RdfFormat::Turtle,
     )
     .await?;
 
@@ -1386,7 +1431,7 @@ async fn test_get_srid_returns_any_uri_literals() -> Result<(), Box<dyn Error>> 
         ex:b geo:asWKT "<http://www.opengis.net/def/crs/EPSG/0/4326> POINT (34.3 -83.4)"^^geo:wktLiteral .
         ex:c geo:asWKT "<gml:Point xmlns:gml='http://www.opengis.net/ont/gml' srsName='http://www.opengis.net/def/crs/OGC/1.3/CRS84'><gml:pos>-83.4 34.3</gml:pos></gml:Point>"^^geo:gmlLiteral .
         ex:d geo:asWKT "garbage"^^geo:wktLiteral ."#,
-    )
+   RdfFormat::Turtle )
     .await?;
 
     let rows = select(
@@ -1423,7 +1468,7 @@ async fn test_invalid_geojson_and_kml_literals_are_unbound() -> Result<(), Box<d
         ex:d geo:asWKT "<foo>bar</foo>"^^geo:kmlLiteral .
         ex:e geo:asWKT "<Point><coordinates>NaN,2</coordinates></Point>"^^geo:kmlLiteral .
         ex:f geo:asWKT "<MultiGeometry><Point><coordinates>1,2,3</coordinates></Point></MultiGeometry>"^^geo:kmlLiteral ."#,
-    )
+ RdfFormat::Turtle   )
     .await?;
 
     let rows = select(
@@ -1509,6 +1554,86 @@ async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
     let result3 = query_store(store_with_data().await?, query5).await?;
     let answers3 = query_store(store_with_data().await?, query6).await?;
     assert_eq!(result3, answers3);
+
+    let query7 = "
+    SELECT ?s1 WHERE {
+        ex:right geo:sfWithin ?s1 .
+    } ORDER BY ?s1
+    ";
+    let query8 = "
+    SELECT ?s1 WHERE {
+        ?s1 geo:asWKT ?o1 .
+        ex:right geo:asWKT ?right .
+        FILTER(geof:sfWithin(?right, ?o1))
+    } ORDER BY ?s1
+    ";
+    println!("Logical plan form a graph wit huge nodes");
+    let result4 = query_store(store_with_data().await?, query7).await?;
+    println!("Finding da answars :3");
+    let answers4 = query_store(store_with_data().await?, query8).await?;
+    assert_eq!(result4, answers4);
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_sf_within_query_rewrite_compliance() -> Result<(), Box<dyn Error>> {
+    let query = "
+        PREFIX my: <http://example.org/ApplicationSchema#>
+        PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+        SELECT ?f
+        WHERE {
+            my:G geo:sfEquals ?f
+        }
+        ORDER BY ?f";
+    let answers = r#"
+<sparql xmlns="http://www.w3.org/2005/sparql-results#">
+ <head>
+  <variable name="f"/>
+ </head>
+ <results distinct="false" ordered="true">
+  <result>
+   <binding name="f"><uri>http://example.org/ApplicationSchema#G</uri></binding>
+  </result>
+  <result>
+   <binding name="f"><uri>http://example.org/ApplicationSchema#GExactGeom</uri></binding>
+  </result>
+ </results>
+</sparql>
+"#;
+
+    let result =
+        query_store_xml(store_with_compliance_benchmark_data().await?, query).await?;
+    assert_eq!(result, answers);
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn test_sf_equals_top_query() -> Result<(), Box<dyn Error>> {
+    let query = "
+        PREFIX my: <http://example.org/ApplicationSchema#>
+        PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+        SELECT ?f
+        WHERE {
+            my:A geo:sfEquals ?f
+        }";
+    let answers = r#"
+<sparql xmlns="http://www.w3.org/2005/sparql-results#">
+ <head>
+  <variable name="f"/>
+ </head>
+ <results distinct="false" ordered="true">
+  <result>
+   <binding name="f"><uri>http://example.org/ApplicationSchema#A</uri></binding>
+  </result>
+ </results>
+</sparql>
+"#;
+
+    let result =
+        query_store_xml(store_with_compliance_benchmark_data().await?, query).await?;
+    assert_eq!(result, answers);
 
     Ok(())
 }

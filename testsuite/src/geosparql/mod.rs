@@ -18,7 +18,7 @@ mod report;
 pub mod requirements;
 
 use rdf_fusion::execution::RdfFusionContextBuilder;
-use rdf_fusion_geo::RdfFusionGeoExt;
+use rdf_fusion_geo::{NO_OPTS, RdfFusionGeoExt};
 pub use report::ComplianceReport;
 
 use crate::geosparql::evaluation::GeoSparqlEvaluationTest;
@@ -129,7 +129,7 @@ impl GeoSparqlTestSuiteBuilder {
             delta_quads_store_factory(QuadStorageEncodingName::ObjectId)
         });
 
-        let context_builder = RdfFusionContextBuilder::default().with_geo()?;
+        let context_builder = RdfFusionContextBuilder::default().with_geo(NO_OPTS)?;
 
         let store = store_factory(StoreConfig {
             builder: Some(context_builder),

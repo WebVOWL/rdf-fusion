@@ -72,19 +72,38 @@ pub mod __private {
     pub use rdf_fusion_encoding::RdfFusionEncodings;
 }
 
+pub const NO_OPTS: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(false, false);
+pub const REWRITING: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(true, false);
+pub const ENTAILMENT: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(false, true);
+pub const ALL_OPTS: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(true, true);
+
+pub struct RdfFusionGeoExtConfig {
+    use_rewriting: bool,
+    _use_entailment: bool,
+}
+
+impl RdfFusionGeoExtConfig {
+    pub const fn new(use_rewriting: bool, _use_entailment: bool) -> Self {
+        Self {
+            use_rewriting,
+            _use_entailment,
+        }
+    }
+}
+
 pub trait RdfFusionGeoExt {
     /// Add GeoSPARQL support to this RDF Fusion instance.
-    fn with_geo(self) -> DFResult<Self>
+    fn with_geo(self, config: RdfFusionGeoExtConfig) -> DFResult<Self>
     where
         Self: Sized;
 }
 
 impl RdfFusionGeoExt for RdfFusionContextBuilder {
-    fn with_geo(self) -> DFResult<Self>
+    fn with_geo(self, config: RdfFusionGeoExtConfig) -> DFResult<Self>
     where
         Self: Sized,
     {
-        let builder = self
+        let mut builder = self
             .with_scalar_functions(
                 vec![
                     eh_contains_udf,
@@ -174,8 +193,12 @@ impl RdfFusionGeoExt for RdfFusionContextBuilder {
                 .map(Box::new)
                 .collect(),
             )
-            .with_typed_families(vec![TypedFamilyRef::new::<GeometryFamily>()])
-            .with_analyzer_rules(vec![geo_relation_rewrite_rule]);
+            .with_typed_families(vec![TypedFamilyRef::new::<GeometryFamily>()]);
+
+        if config.use_rewriting {
+            builder = builder.with_analyzer_rules(vec![geo_relation_rewrite_rule]);
+        }
+
         Ok(builder)
     }
 }
