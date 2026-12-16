@@ -199,9 +199,7 @@ async fn store_with(data: &str, format: RdfFormat) -> Result<Store, Box<dyn Erro
     Ok(store)
 }
 
-/// Creates a store with the GeoSPARQL extension and the given Turtle data.
-///
-/// Rewriting is enabled.
+/// Creates a store with the GeoSPARQL extension, the given Turtle data, and the given configuration.
 async fn store_with_config(
     data: &str,
     format: RdfFormat,
