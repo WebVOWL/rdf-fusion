@@ -3,7 +3,6 @@
 use crate::constants::crs::{CRS84, WGS84};
 use crate::util::projections::to_wm;
 use crate::{
-    NO_OPTS, REWRITING, RdfFusionGeoExt, RdfFusionGeoExtConfig, WktLiteral,
     parse_wkt_literal,
 };
 use futures::StreamExt;
@@ -175,6 +174,10 @@ PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 
 async fn store_with_data() -> Result<Store, Box<dyn Error>> {
     store_with(DATA, RdfFormat::Turtle).await
+}
+
+async fn rewriting_store_with_data() -> Result<Store, Box<dyn Error>> {
+    store_with_config(DATA, RdfFormat::Turtle, REWRITING).await
 }
 
 async fn store_with_compliance_benchmark_data(
@@ -1508,8 +1511,8 @@ async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
         FILTER(geof:sfWithin(?o1, ?o2))
     } ORDER BY ?s1 ?s2
     ";
-    let result1 = query_store(store_with_data().await?, query1).await?;
-    let answers1 = query_store(store_with_data().await?, query2).await?;
+    let result1 = query_store(rewriting_store_with_data().await?, query1).await?;
+    let answers1 = query_store(rewriting_store_with_data().await?, query2).await?;
     assert_eq!(result1, answers1);
 
     let query3 = "
@@ -1525,8 +1528,8 @@ async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
         FILTER(geof:sfWithin(?right, ?o1))
     } ORDER BY ?s1
     ";
-    let result2 = query_store(store_with_data().await?, query3).await?;
-    let answers2 = query_store(store_with_data().await?, query4).await?;
+    let result2 = query_store(rewriting_store_with_data().await?, query3).await?;
+    let answers2 = query_store(rewriting_store_with_data().await?, query4).await?;
     assert_eq!(result2, answers2);
 
     let query5 = "
@@ -1542,8 +1545,8 @@ async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
         FILTER(geof:sfWithin(?o1, ?right))
     } ORDER BY ?s1
     ";
-    let result3 = query_store(store_with_data().await?, query5).await?;
-    let answers3 = query_store(store_with_data().await?, query6).await?;
+    let result3 = query_store(rewriting_store_with_data().await?, query5).await?;
+    let answers3 = query_store(rewriting_store_with_data().await?, query6).await?;
     assert_eq!(result3, answers3);
 
     let query7 = "
@@ -1559,9 +1562,9 @@ async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
     } ORDER BY ?s1
     ";
     println!("Logical plan form a graph wit huge nodes");
-    let result4 = query_store(store_with_data().await?, query7).await?;
+    let result4 = query_store(rewriting_store_with_data().await?, query7).await?;
     println!("Finding da answars :3");
-    let answers4 = query_store(store_with_data().await?, query8).await?;
+    let answers4 = query_store(rewriting_store_with_data().await?, query8).await?;
     assert_eq!(result4, answers4);
 
     Ok(())
