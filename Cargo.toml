@@ -47,6 +47,7 @@
     futures="0.3"
     indexmap="2.14"
     itertools="0.15"
+    libc="0.2"
     md-5="0.11"
     object_store="0.13"
     quick_cache="0.7"
@@ -73,7 +74,10 @@
     datafusion-expr="55.3"
     deltalake={version="1.1", features=["datafusion", "datafusion-ext"]}
     foldhash="0.2"
-    reqwest={version="0.13", features=["stream"]}
+    reqwest={version="0.12", default-features=false, features=[
+      "stream",
+      "rustls-tls-native-roots",
+    ]}
     tokio={version="1.54", features=["rt", "sync", "macros"]}
 
     # Logging / Tracing
