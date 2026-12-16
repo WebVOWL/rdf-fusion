@@ -39,19 +39,19 @@ mod rdfs_entailment_extension;
 
 /// Helper function to create a [TriplePattern] with a specific predicate and variables for the subject and object.
 fn predicate_pattern(
-    subject: &Variable,
+    subject: &TermPattern,
     predicate_iri: &'static str,
-    object: &Variable,
+    object: &TermPattern,
 ) -> TriplePattern {
     TriplePattern {
-        subject: TermPattern::Variable(subject.clone()),
+        subject: subject.clone(),
         predicate: NamedNodePattern::NamedNode(NamedNode::new_unchecked(predicate_iri)),
-        object: TermPattern::Variable(object.clone()),
+        object: object.clone(),
     }
 }
 
 /// Create an [Expr] for a custom scalar function (identified by its IRI) invoked with the given arguments.
-fn create_geosparql_function_expr(
+fn create_custom_function_expr(
     plan: &RdfFusionLogicalPlanBuilder,
     iri: &str,
     arguments: &[&Variable],

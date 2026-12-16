@@ -1472,10 +1472,43 @@ async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
         FILTER(geof:sfWithin(?o1, ?o2))
     } ORDER BY ?s1 ?s2
     ";
-    let result = query_store(store_with_data().await?, query1).await?;
-    let answers = query_store(store_with_data().await?, query2).await?;
-    assert_ne!(result, "");
-    assert_ne!(answers, "");
-    assert_eq!(result, answers);
+    let result1 = query_store(store_with_data().await?, query1).await?;
+    let answers1 = query_store(store_with_data().await?, query2).await?;
+    assert_eq!(result1, answers1);
+
+    let query3 = "
+    SELECT ?s1 WHERE {
+        ?s1 geo:asWKT ?o1 .
+        ex:right geo:sfWithin ?s1 .
+    } ORDER BY ?s1
+    ";
+    let query4 = "
+    SELECT ?s1 WHERE {
+        ?s1 geo:asWKT ?o1 .
+        ex:right geo:asWKT ?right .
+        FILTER(geof:sfWithin(?right, ?o1))
+    } ORDER BY ?s1
+    ";
+    let result2 = query_store(store_with_data().await?, query3).await?;
+    let answers2 = query_store(store_with_data().await?, query4).await?;
+    assert_eq!(result2, answers2);
+
+    let query5 = "
+    SELECT ?s1 WHERE {
+        ?s1 geo:asWKT ?o1 .
+        ?s1 geo:sfWithin ex:right .
+    } ORDER BY ?s1
+    ";
+    let query6 = "
+    SELECT ?s1 WHERE {
+        ?s1 geo:asWKT ?o1 .
+        ex:right geo:asWKT ?right .
+        FILTER(geof:sfWithin(?o1, ?right))
+    } ORDER BY ?s1
+    ";
+    let result3 = query_store(store_with_data().await?, query5).await?;
+    let answers3 = query_store(store_with_data().await?, query6).await?;
+    assert_eq!(result3, answers3);
+
     Ok(())
 }

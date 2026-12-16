@@ -18,7 +18,7 @@ use rdf_fusion_common::{
 };
 use rdf_fusion_extensions::RdfFusionContextView;
 
-use crate::logical::{create_geosparql_function_expr, predicate_pattern};
+use crate::logical::{create_custom_function_expr, predicate_pattern};
 
 /// Generates a function with a match-statement based on the &strs provided.
 ///
@@ -84,8 +84,8 @@ impl<'a> RelationRewriteRule<'a> {
     fn has_default_geometry_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        subject: &Variable,
-        object: &Variable,
+        subject: &TermPattern,
+        object: &TermPattern,
     ) -> RdfFusionLogicalPlanBuilder {
         builder.create_pattern(
             self.active_graph.clone(),
@@ -99,8 +99,8 @@ impl<'a> RelationRewriteRule<'a> {
     fn as_geom_literal_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        subject: &Variable,
-        object: &Variable,
+        subject: &TermPattern,
+        object: &TermPattern,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         builder
             .create_pattern(
@@ -159,11 +159,11 @@ impl<'a> RelationRewriteRule<'a> {
     fn feature_feature_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        so1: &Variable, // geo:Feature
-        so2: &Variable, // geo:Feature
+        so1: &TermPattern, // geo:Feature
+        so2: &TermPattern, // geo:Feature
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
-        let g2 = &Variable::new_unchecked("g2");
+        let g2 = &TermPattern::Variable(Variable::new_unchecked("g2"));
 
         self.has_default_geometry_plan(builder, so2, g2).join(
             self.feature_geometry_plan(builder, so1, g2, iri)?.build()?,
@@ -176,11 +176,11 @@ impl<'a> RelationRewriteRule<'a> {
     fn feature_geometry_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        so1: &Variable, // geo:Feature
-        so2: &Variable, // geo:Geometry
+        so1: &TermPattern, // geo:Feature
+        so2: &TermPattern, // geo:Geometry
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
-        let g1 = &Variable::new_unchecked("g1");
+        let g1 = &TermPattern::Variable(Variable::new_unchecked("g1"));
 
         self.has_default_geometry_plan(builder, so1, g1).join(
             self.geometry_geometry_plan(builder, g1, so2, iri)?
@@ -194,8 +194,8 @@ impl<'a> RelationRewriteRule<'a> {
     fn geometry_feature_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        so1: &Variable, // geo:Geometry
-        so2: &Variable, // geo:Feature
+        so1: &TermPattern, // geo:Geometry
+        so2: &TermPattern, // geo:Feature
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         // This rule is the same as the one above, just with the variables swapped!
@@ -206,29 +206,47 @@ impl<'a> RelationRewriteRule<'a> {
     fn geometry_geometry_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        so1: &Variable, // geo:Geometry
-        so2: &Variable, // geo:Geometry
+        so1: &TermPattern, // geo:Geometry
+        so2: &TermPattern, // geo:Geometry
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         let g1serial = &Variable::new_unchecked("g1serial");
         let g2serial = &Variable::new_unchecked("g2serial");
 
-        let plan1 = self.as_geom_literal_plan(builder, so1, g1serial)?;
-        let plan2 = self.as_geom_literal_plan(builder, so2, g2serial)?;
+        let plan1 = self.as_geom_literal_plan(
+            builder,
+            so1,
+            &TermPattern::Variable(g1serial.clone()),
+        )?;
+        let plan2 = self.as_geom_literal_plan(
+            builder,
+            so2,
+            &TermPattern::Variable(g2serial.clone()),
+        )?;
 
         // Note that an inner join on columns with no shared variables acts as a cross join.
         let plan = plan1.join(plan2.build()?, SparqlJoinType::Inner, None)?;
 
-        let expr = create_geosparql_function_expr(&plan, iri, &[g1serial, g2serial])?;
-        plan.filter(expr)?.project(&[so1.clone(), so2.clone()])
+        let expr = create_custom_function_expr(&plan, iri, &[g1serial, g2serial])?;
+
+        // Project only the variables.
+        let mut projection = Vec::with_capacity(2);
+        if let TermPattern::Variable(so1) = so1 {
+            projection.push(so1.clone());
+        }
+        if let TermPattern::Variable(so2) = so2 {
+            projection.push(so2.clone());
+        }
+
+        plan.filter(expr)?.project(projection.as_slice())
     }
 
     /// Combine all plans in a union and deduplicate the results.
     fn geometry_relation_plan(
         &self,
         builder: &RdfFusionLogicalPlanBuilderContext,
-        so1: &Variable,
-        so2: &Variable,
+        so1: &TermPattern,
+        so2: &TermPattern,
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         let feature_feature = self.feature_feature_plan(builder, so1, so2, iri)?;
@@ -271,9 +289,9 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
                             && let Some(quad_pattern_node) =
                                 ext.node.as_any().downcast_ref::<QuadPatternNode>()
                             && let TriplePattern {
-                                subject: TermPattern::Variable(ref so1),
+                                subject: ref so1,
                                 predicate: NamedNodePattern::NamedNode(ref predicate),
-                                object: TermPattern::Variable(ref so2),
+                                object: ref so2,
                             } = quad_pattern_node.quad_pattern().triple_pattern
                             && let Some(iri) = relational_operator(predicate.as_str())
                         {
