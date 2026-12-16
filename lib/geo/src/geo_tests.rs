@@ -186,17 +186,7 @@ async fn store_with_compliance_benchmark_data() -> Result<Store, Box<dyn Error>>
 
 /// Creates a store with the GeoSPARQL extension and the given Turtle data.
 async fn store_with(data: &str, format: RdfFormat) -> Result<Store, Box<dyn Error>> {
-    let store: Store = RdfFusionContextBuilder::new()
-        .in_memory()
-        .with_geo(NO_OPTS)?
-        .try_into()?;
-    store
-        .load_from_reader(
-            std::io::Cursor::new(data.to_owned().into_bytes()),
-            RdfFileScanOptions::with_format(format),
-        )
-        .await?;
-    Ok(store)
+    store_with_config(data, format, NO_OPTS).await
 }
 
 /// Creates a store with the GeoSPARQL extension, the given Turtle data, and the given configuration.
