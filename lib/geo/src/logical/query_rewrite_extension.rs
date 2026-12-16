@@ -3,7 +3,7 @@ use std::sync::Arc;
 use datafusion::{
     common::tree_node::{Transformed, TreeNode, TreeNodeRecursion},
     config::ConfigOptions,
-    logical_expr::LogicalPlan,
+    logical_expr::{Extension, LogicalPlan},
     optimizer::AnalyzerRule,
 };
 use rdf_fusion::logical::{
@@ -62,7 +62,7 @@ relational_operator;
 
 #[derive(Debug)]
 struct RelationRewriteRule<'a> {
-    context: RdfFusionContextView,
+    builder: RdfFusionLogicalPlanBuilderContext,
     active_graph: ActiveGraph,
     graph_variables: Option<&'a Variable>,
 }
@@ -74,7 +74,7 @@ impl<'a> RelationRewriteRule<'a> {
         graph_variables: Option<&'a Variable>,
     ) -> Self {
         Self {
-            context,
+            builder: RdfFusionLogicalPlanBuilderContext::new(context),
             active_graph,
             graph_variables,
         }
@@ -83,11 +83,10 @@ impl<'a> RelationRewriteRule<'a> {
     /// Triple pattern `?s "geo:hasDefaultGeometry" ?o`.
     fn has_default_geometry_plan(
         &self,
-        builder: &RdfFusionLogicalPlanBuilderContext,
         subject: &TermPattern,
         object: &TermPattern,
     ) -> RdfFusionLogicalPlanBuilder {
-        builder.create_pattern(
+        self.builder.create_pattern(
             self.active_graph.clone(),
             self.graph_variables.cloned(),
             predicate_pattern(subject, geo!("hasDefaultGeometry"), object),
@@ -98,18 +97,17 @@ impl<'a> RelationRewriteRule<'a> {
     // REVIEW If we implement subPropertyOf-entailment, we only need the pattern with "hasSerialization"!
     fn as_geom_literal_plan(
         &self,
-        builder: &RdfFusionLogicalPlanBuilderContext,
         subject: &TermPattern,
         object: &TermPattern,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
-        builder
+        self.builder
             .create_pattern(
                 self.active_graph.clone(),
                 self.graph_variables.cloned(),
                 predicate_pattern(subject, geo!("hasSerialization"), object),
             )
             .union(
-                builder
+                self.builder
                     .create_pattern(
                         self.active_graph.clone(),
                         self.graph_variables.cloned(),
@@ -118,7 +116,7 @@ impl<'a> RelationRewriteRule<'a> {
                     .build()?,
             )?
             .union(
-                builder
+                self.builder
                     .create_pattern(
                         self.active_graph.clone(),
                         self.graph_variables.cloned(),
@@ -127,7 +125,7 @@ impl<'a> RelationRewriteRule<'a> {
                     .build()?,
             )?
             .union(
-                builder
+                self.builder
                     .create_pattern(
                         self.active_graph.clone(),
                         self.graph_variables.cloned(),
@@ -136,7 +134,7 @@ impl<'a> RelationRewriteRule<'a> {
                     .build()?,
             )?
             .union(
-                builder
+                self.builder
                     .create_pattern(
                         self.active_graph.clone(),
                         self.graph_variables.cloned(),
@@ -145,7 +143,7 @@ impl<'a> RelationRewriteRule<'a> {
                     .build()?,
             )?
             .union(
-                builder
+                self.builder
                     .create_pattern(
                         self.active_graph.clone(),
                         self.graph_variables.cloned(),
@@ -158,15 +156,14 @@ impl<'a> RelationRewriteRule<'a> {
     /// Return any pairs of `geo:SpatialObject`s whose default geometries' literal representations fulfill the predicate given by the IRI.
     fn feature_feature_plan(
         &self,
-        builder: &RdfFusionLogicalPlanBuilderContext,
         so1: &TermPattern, // geo:Feature
         so2: &TermPattern, // geo:Feature
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         let g2 = &TermPattern::Variable(Variable::new_unchecked("g2"));
 
-        self.has_default_geometry_plan(builder, so2, g2).join(
-            self.feature_geometry_plan(builder, so1, g2, iri)?.build()?,
+        self.has_default_geometry_plan(so2, g2).join(
+            self.feature_geometry_plan(so1, g2, iri)?.build()?,
             SparqlJoinType::Inner,
             None,
         )
@@ -175,16 +172,14 @@ impl<'a> RelationRewriteRule<'a> {
     /// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object's geometry and the second object fulfill the predicate given by the IRI.
     fn feature_geometry_plan(
         &self,
-        builder: &RdfFusionLogicalPlanBuilderContext,
         so1: &TermPattern, // geo:Feature
         so2: &TermPattern, // geo:Geometry
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         let g1 = &TermPattern::Variable(Variable::new_unchecked("g1"));
 
-        self.has_default_geometry_plan(builder, so1, g1).join(
-            self.geometry_geometry_plan(builder, g1, so2, iri)?
-                .build()?,
+        self.has_default_geometry_plan(so1, g1).join(
+            self.geometry_geometry_plan(g1, so2, iri)?.build()?,
             SparqlJoinType::Inner,
             None,
         )
@@ -193,19 +188,17 @@ impl<'a> RelationRewriteRule<'a> {
     /// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object and the second object's geometry fulfill the predicate given by the IRI.
     fn geometry_feature_plan(
         &self,
-        builder: &RdfFusionLogicalPlanBuilderContext,
         so1: &TermPattern, // geo:Geometry
         so2: &TermPattern, // geo:Feature
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         // This rule is the same as the one above, just with the variables swapped!
-        self.feature_geometry_plan(builder, so2, so1, iri)
+        self.feature_geometry_plan(so2, so1, iri)
     }
 
     /// Return any pairs of `geo:SpatialObject`s whose literal representations fulfill the predicate given by the IRI.
     fn geometry_geometry_plan(
         &self,
-        builder: &RdfFusionLogicalPlanBuilderContext,
         so1: &TermPattern, // geo:Geometry
         so2: &TermPattern, // geo:Geometry
         iri: &str,
@@ -213,23 +206,35 @@ impl<'a> RelationRewriteRule<'a> {
         let g1serial = &Variable::new_unchecked("g1serial");
         let g2serial = &Variable::new_unchecked("g2serial");
 
-        let plan1 = self.as_geom_literal_plan(
-            builder,
-            so1,
-            &TermPattern::Variable(g1serial.clone()),
-        )?;
-        let plan2 = self.as_geom_literal_plan(
-            builder,
-            so2,
-            &TermPattern::Variable(g2serial.clone()),
-        )?;
+        let plan1 =
+            self.as_geom_literal_plan(so1, &TermPattern::Variable(g1serial.clone()))?;
+        let plan2 =
+            self.as_geom_literal_plan(so2, &TermPattern::Variable(g2serial.clone()))?;
 
         // Note that an inner join on columns with no shared variables acts as a cross join.
         let plan = plan1.join(plan2.build()?, SparqlJoinType::Inner, None)?;
 
         let expr = create_custom_function_expr(&plan, iri, &[g1serial, g2serial])?;
 
-        // Project only the variables.
+        plan.filter(expr)
+    }
+
+    /// Combine all plans in a union and deduplicate the results.
+    fn geometry_relation_plan(
+        &self,
+        so1: &TermPattern,
+        so2: &TermPattern,
+        iri: &str,
+    ) -> DFResult<RdfFusionLogicalPlanBuilder> {
+        let feature_feature = self.feature_feature_plan(so1, so2, iri)?;
+
+        let feature_geometry = self.feature_geometry_plan(so1, so2, iri)?;
+
+        let geometry_feature = self.geometry_feature_plan(so1, so2, iri)?;
+
+        let geometry_geometry = self.geometry_geometry_plan(so1, so2, iri)?;
+
+        // Combine the plans and project only the variables.
         let mut projection = Vec::with_capacity(2);
         if let TermPattern::Variable(so1) = so1 {
             projection.push(so1.clone());
@@ -238,30 +243,60 @@ impl<'a> RelationRewriteRule<'a> {
             projection.push(so2.clone());
         }
 
-        plan.filter(expr)?.project(projection.as_slice())
-    }
-
-    /// Combine all plans in a union and deduplicate the results.
-    fn geometry_relation_plan(
-        &self,
-        builder: &RdfFusionLogicalPlanBuilderContext,
-        so1: &TermPattern,
-        so2: &TermPattern,
-        iri: &str,
-    ) -> DFResult<RdfFusionLogicalPlanBuilder> {
-        let feature_feature = self.feature_feature_plan(builder, so1, so2, iri)?;
-
-        let feature_geometry = self.feature_geometry_plan(builder, so1, so2, iri)?;
-
-        let geometry_feature = self.geometry_feature_plan(builder, so1, so2, iri)?;
-
-        let geometry_geometry = self.geometry_geometry_plan(builder, so1, so2, iri)?;
-
         feature_feature
             .union(feature_geometry.build()?)?
             .union(geometry_feature.build()?)?
             .union(geometry_geometry.build()?)?
+            .project(projection.as_slice())?
             .distinct()
+    }
+
+    fn try_transform_bgp(
+        &self,
+        plan: &LogicalPlan,
+    ) -> Option<DFResult<RdfFusionLogicalPlanBuilder>> {
+        if let LogicalPlan::Extension(ext) = plan
+            && let Some(bgp_node) = ext.node.as_any().downcast_ref::<BgpNode>()
+        {
+            let mut plan_extensions = Vec::new();
+            for pattern in bgp_node.patterns.iter() {
+                if let Err(err) = pattern.apply(|plan| {
+                    plan_extensions.push(plan);
+                    Ok(TreeNodeRecursion::Continue)
+                }) {
+                    return Some(Err(err));
+                };
+            }
+            // For each plan in the BGP, check if it's a QuadPatternNode and try to apply the rewriting.
+            plan_extensions
+                .into_iter()
+                .filter_map(|plan| self.try_transform_quad(plan))
+                .reduce(|lhs, rhs| lhs?.union(rhs?.build()?))
+        } else {
+            None
+        }
+    }
+
+    fn try_transform_quad(
+        &self,
+        plan: &LogicalPlan,
+    ) -> Option<DFResult<RdfFusionLogicalPlanBuilder>> {
+        // Check if we have a QuadPatternNode with a relevant predicate.
+        if let LogicalPlan::Extension(ext) = plan
+            && let Some(quad_pattern_node) =
+                ext.node.as_any().downcast_ref::<QuadPatternNode>()
+            && let TriplePattern {
+                subject: ref so1,
+                predicate: NamedNodePattern::NamedNode(ref predicate),
+                object: ref so2,
+            } = quad_pattern_node.quad_pattern().triple_pattern
+            && let Some(iri) = relational_operator(predicate.as_str())
+        {
+            // Build a plan for the associated query function.
+            Some(self.geometry_relation_plan(so1, so2, iri))
+        } else {
+            None
+        }
     }
 }
 
@@ -274,60 +309,37 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
         plan: LogicalPlan,
         _config: &ConfigOptions,
     ) -> DFResult<LogicalPlan> {
-        let transformed_plan = plan.transform(|plan| {
-            if let LogicalPlan::Extension(ref ext) = plan
-                && let Some(bgp_node) = ext.node.as_any().downcast_ref::<BgpNode>()
-            {
-                let mut plan_extensions = Vec::new();
-                let builder =
-                    RdfFusionLogicalPlanBuilderContext::new(self.context.clone());
+        let transformed_plan = plan.transform_down_up(
+            // We need to skip BGPs and Quad Patterns on the way down to avoid transforming the inside of BGPs
+            |plan| {
+                if is_bgp_or_quad_pattern(&plan) {
+                    Ok(Transformed::new(plan, false, TreeNodeRecursion::Jump))
+                } else {
+                    Ok(Transformed::no(plan))
+                }
+            },
+            |plan| {
+                if let Some(extended_plan) = self
+                    .try_transform_bgp(&plan)
+                    .or_else(|| self.try_transform_quad(&plan))
+                {
+                    // If the original plan already includes a result, don't include it again.
+                    let final_plan = extended_plan.and_then(|extended_plan| {
+                        let not_exists = extended_plan
+                            .expr_builder_root()
+                            .not_exists(plan.clone())?
+                            .build()?;
 
-                for pattern in bgp_node.patterns.iter() {
-                    pattern.apply(|bgp_plan| {
-                        // Check if we have a QuadPatternNode with a relevant predicate.
-                        if let LogicalPlan::Extension(ext) = bgp_plan
-                            && let Some(quad_pattern_node) =
-                                ext.node.as_any().downcast_ref::<QuadPatternNode>()
-                            && let TriplePattern {
-                                subject: ref so1,
-                                predicate: NamedNodePattern::NamedNode(ref predicate),
-                                object: ref so2,
-                            } = quad_pattern_node.quad_pattern().triple_pattern
-                            && let Some(iri) = relational_operator(predicate.as_str())
-                        {
-                            // Build a plan for the associated query function.
-                            plan_extensions.push(
-                                self.geometry_relation_plan(&builder, so1, so2, iri)?, //self.geometry_geometry_plan(&builder, so1, so2, iri)?,
-                            );
-                        }
-                        Ok(TreeNodeRecursion::Continue)
+                        extended_plan.filter(not_exists)?.union(plan)?.build()
                     })?;
+
+                    // Don't rewrite any nodes inside a BGP.
+                    Ok(Transformed::new(final_plan, true, TreeNodeRecursion::Jump))
+                } else {
+                    Ok(Transformed::no(plan))
                 }
-
-                if plan_extensions.is_empty() {
-                    return Ok(Transformed::no(plan));
-                }
-
-                let mut iter = plan_extensions.into_iter();
-                let mut extended_plan =
-                    iter.next().expect("Iterator should not be empty");
-                for extension in iter {
-                    extended_plan = extended_plan.union(extension.build()?)?;
-                }
-
-                // If the original plan already includes a result, don't include it again.
-                let not_exists = extended_plan
-                    .expr_builder_root()
-                    .not_exists(plan.clone())?
-                    .build()?;
-                let final_plan =
-                    extended_plan.filter(not_exists)?.union(plan)?.build()?;
-
-                Ok(Transformed::yes(final_plan))
-            } else {
-                Ok(Transformed::no(plan))
-            }
-        })?;
+            },
+        )?;
         Ok(transformed_plan.data)
     }
 
@@ -345,4 +357,13 @@ pub fn geo_relation_rewrite_rule(
         None,
         // TODO: Get these from somewhere
     ))
+}
+
+// TODO: This was copied from lib\logical\src\lowering.rs but it should be made public somewhere.
+fn is_bgp_or_quad_pattern(plan: &LogicalPlan) -> bool {
+    let LogicalPlan::Extension(Extension { node }) = plan else {
+        return false;
+    };
+    let node = node.as_any();
+    node.is::<BgpNode>() || node.is::<QuadPatternNode>()
 }
