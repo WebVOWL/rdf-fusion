@@ -25,7 +25,7 @@ impl Database {
         let dataset_name = "repositories/default";
 
         Self {
-            server_url: format!("{host}:{port}/{dataset_name}/query?="),
+            server_url: format!("{host}:{port}/{dataset_name}/query?query="),
             from_format: QueryResultsFormat::Xml,
             to_format: QueryResultsFormat::Json,
         }
