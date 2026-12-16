@@ -3,7 +3,8 @@
 use crate::constants::crs::{CRS84, WGS84};
 use crate::util::projections::to_wm;
 use crate::{
-    NO_OPTS, RdfFusionGeoExt, RdfFusionGeoExtConfig, WktLiteral, parse_wkt_literal,
+    NO_OPTS, REWRITING, RdfFusionGeoExt, RdfFusionGeoExtConfig, WktLiteral,
+    parse_wkt_literal,
 };
 use futures::StreamExt;
 use geo::{Coord, CoordsIter, Polygon, coord, point};
@@ -176,12 +177,14 @@ async fn store_with_data() -> Result<Store, Box<dyn Error>> {
     store_with(DATA, RdfFormat::Turtle).await
 }
 
-async fn store_with_compliance_benchmark_data() -> Result<Store, Box<dyn Error>> {
+async fn store_with_compliance_benchmark_data(
+    config: RdfFusionGeoExtConfig,
+) -> Result<Store, Box<dyn Error>> {
     let path = "C:/Users/emils/Desktop/SW9/Projekt/rdf-fusion/testsuite/suites/geosparql-benchmark/src/main/resources/gsb_dataset/dataset.rdf";
     let bytes = tokio::fs::read(path)
         .await
         .expect(format!("Could not find {}", path).as_str());
-    store_with(&String::from_utf8(bytes)?, RdfFormat::RdfXml).await
+    store_with_config(&String::from_utf8(bytes)?, RdfFormat::RdfXml, config).await
 }
 
 /// Creates a store with the GeoSPARQL extension and the given Turtle data.
@@ -1590,8 +1593,11 @@ async fn test_sf_within_query_rewrite_compliance() -> Result<(), Box<dyn Error>>
 </sparql>
 "#;
 
-    let result =
-        query_store_xml(store_with_compliance_benchmark_data().await?, query).await?;
+    let result = query_store_xml(
+        store_with_compliance_benchmark_data(REWRITING).await?,
+        query,
+    )
+    .await?;
     assert_eq!(result, answers);
 
     Ok(())
@@ -1620,7 +1626,8 @@ async fn test_sf_equals_top_query() -> Result<(), Box<dyn Error>> {
 "#;
 
     let result =
-        query_store_xml(store_with_compliance_benchmark_data().await?, query).await?;
+        query_store_xml(store_with_compliance_benchmark_data(NO_OPTS).await?, query)
+            .await?;
     assert_eq!(result, answers);
 
     Ok(())

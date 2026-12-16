@@ -77,6 +77,7 @@ pub const REWRITING: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(true, fa
 pub const ENTAILMENT: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(false, true);
 pub const ALL_OPTS: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(true, true);
 
+#[derive(PartialEq, Eq, Debug, Clone, Copy)]
 pub struct RdfFusionGeoExtConfig {
     use_rewriting: bool,
     _use_entailment: bool,

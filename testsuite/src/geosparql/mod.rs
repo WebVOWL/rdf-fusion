@@ -17,12 +17,8 @@ mod normalization;
 mod report;
 pub mod requirements;
 
-use rdf_fusion::execution::RdfFusionContextBuilder;
-use rdf_fusion_geo::{NO_OPTS, RdfFusionGeoExt};
-pub use report::ComplianceReport;
-
 use crate::geosparql::evaluation::GeoSparqlEvaluationTest;
-use crate::geosparql::requirements::{REQUIREMENTS, find_requirement};
+use crate::geosparql::requirements::{Extension, REQUIREMENTS, find_requirement};
 use crate::store_factories::delta_quads_store_factory;
 use crate::testsuite::{TestSuite, TestSuiteBuilder};
 use crate::w3c::files::{TEST_RUNTIME_ENV, W3CTestRuntime};
@@ -30,7 +26,12 @@ use crate::w3c::{StoreConfig, StoreFactory};
 use anyhow::{Context, Result, bail, ensure};
 use rdf_fusion::common::{GraphName, RdfFormat};
 use rdf_fusion::encoding::QuadStorageEncodingName;
+use rdf_fusion::execution::RdfFusionContextBuilder;
 use rdf_fusion::storage::rdf_files::RdfFileSourceConfig;
+use rdf_fusion_geo::{
+    ENTAILMENT, NO_OPTS, REWRITING, RdfFusionGeoExt, RdfFusionGeoExtConfig,
+};
+pub use report::ComplianceReport;
 use std::collections::HashSet;
 
 const BENCHMARK_URL: &str = "https://raw.githubusercontent.com/OpenLinkSoftware/GeoSPARQLBenchmark/master/src/main/resources/";
@@ -125,28 +126,41 @@ impl GeoSparqlTestSuiteBuilder {
             "The GeoSPARQL benchmark dataset is missing. Run `git submodule update --init` to check out testsuite/suites/geosparql-benchmark."
         );
 
+        let mut current_config = NO_OPTS;
+
         let store_factory = self.store_factory.unwrap_or_else(|| {
             delta_quads_store_factory(QuadStorageEncodingName::ObjectId)
         });
 
-        let context_builder = RdfFusionContextBuilder::default().with_geo(NO_OPTS)?;
+        let get_store_from_opts = async |config: RdfFusionGeoExtConfig| {
+            store_factory(StoreConfig {
+                builder: Some(RdfFusionContextBuilder::default().with_geo(config)?),
+                runtime_env: runtime.fresh_env(),
+                default_graphs: vec![(
+                    GraphName::DefaultGraph,
+                    RdfFileSourceConfig {
+                        url: url::Url::parse(&dataset_url)?,
+                        format: RdfFormat::RdfXml,
+                    },
+                )],
+                named_graphs: vec![],
+            })
+            .await
+            .context("Failed to load the GeoSPARQL benchmark dataset")
+        };
 
-        let store = store_factory(StoreConfig {
-            builder: Some(context_builder),
-            runtime_env: runtime.fresh_env(),
-            default_graphs: vec![(
-                GraphName::DefaultGraph,
-                RdfFileSourceConfig {
-                    url: url::Url::parse(&dataset_url)?,
-                    format: RdfFormat::RdfXml,
-                },
-            )],
-            named_graphs: vec![],
-        })
-        .await
-        .context("Failed to load the GeoSPARQL benchmark dataset")?;
+        let mut store = get_store_from_opts(current_config).await?;
 
         for requirement in &REQUIREMENTS {
+            let required_config = match requirement.extension {
+                Extension::RdfsEntailment => ENTAILMENT,
+                Extension::QueryRewrite => REWRITING,
+                _ => NO_OPTS,
+            };
+            if required_config != current_config {
+                current_config = required_config;
+                store = get_store_from_opts(current_config).await?;
+            }
             for query in requirement.queries() {
                 self.builder.add_test(Box::new(GeoSparqlEvaluationTest {
                     name: format!(
