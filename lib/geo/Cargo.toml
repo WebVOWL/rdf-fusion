@@ -23,6 +23,7 @@ RDF Fusion GeoSPARQL Extension
     geo={git="https://github.com/WebVOWL/geo", branch="geo-0.33.2", version="0.33.2"}
     geo-traits={version="0.3", features=["geo-types"]}
     geoarrow="0.9"                                                                    # uses Arrow v59
+    i_overlay={version="4.5.1, < 4.6.0", default-features=false}                      # the versions that geo accepts
     itertools.workspace=true
     proj={version="0.32", features=["bundled_proj", "bundled_proj_sqlite"]}
     quick-xml.workspace=true

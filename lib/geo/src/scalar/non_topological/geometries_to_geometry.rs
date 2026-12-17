@@ -11,7 +11,7 @@ use std::fmt::{Debug, Display, Formatter};
 use crate::{
     encoding::GeometryFamilyArray,
     scalar::{modular::ModularUDFImpl, non_topological::NonTopological},
-    util::functions::{
+    util::modular_helpers::{
         get_downcast_to_binary_geo_family_arr, make_binary_wm_geometry_args_with_crs,
         wm_results_to_geo_family_arr,
     },
@@ -44,9 +44,11 @@ impl ModularUDFImpl for GeometriesToGeometry {
         use Geometry::Polygon as P;
         |args| match args {
             Some(Ok((x, y, crs))) => match self {
+                // Unlike the other operations, the difference is not commutative.
                 Self::Difference => (match (x, y) {
                     (P(a), P(b)) => a.difference(&b),
-                    (P(a), MP(b)) | (MP(b), P(a)) => a.difference(&b),
+                    (P(a), MP(b)) => a.difference(&b),
+                    (MP(a), P(b)) => a.difference(&b),
                     (MP(a), MP(b)) => a.difference(&b),
                     _ => None?,
                 })

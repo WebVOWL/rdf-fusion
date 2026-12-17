@@ -16,8 +16,8 @@ use std::sync::Arc;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
-use crate::util::functions::results_to_geo_family_arr;
-use crate::util::projections::{iri_to_proj, transform_crs};
+use crate::util::modular_helpers::results_to_geo_family_arr;
+use crate::util::projections::project;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Transform;
@@ -37,8 +37,7 @@ impl ModularUDFImpl for Transform {
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.map(|(g, crs_from, crs_to)| {
-                transform_crs(g, iri_to_proj(crs_from)?, iri_to_proj(crs_to)?)
-                    .map(|g| (g, crs_to))
+                project(g, crs_from, crs_to).map(|g| (g, crs_to))
             })
         }
     }

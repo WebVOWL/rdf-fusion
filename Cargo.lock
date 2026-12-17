@@ -5412,6 +5412,7 @@ dependencies = [
  "oxiri",
  "oxrdf",
  "oxrdfio",
+ "sysinfo",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -5479,8 +5480,9 @@ dependencies = [
  "rdf-fusion-storage",
  "rdf-fusion-storage-deltalake",
  "rdf-fusion-storage-parquet",
- "reqwest 0.13.5",
+ "reqwest 0.12.28",
  "sparesults",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -5539,6 +5541,7 @@ dependencies = [
  "geo-traits",
  "geoarrow",
  "glob",
+ "i_overlay",
  "insta",
  "itertools 0.15.0",
  "log",
@@ -5622,6 +5625,7 @@ dependencies = [
  "bytes",
  "datafusion",
  "futures",
+ "libc",
  "md-5 0.11.0",
  "object_store",
  "oxrdfio",
@@ -5630,6 +5634,7 @@ dependencies = [
  "rdf-fusion-encoding",
  "rdf-fusion-extensions",
  "rdf-fusion-logical",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -5685,6 +5690,7 @@ dependencies = [
  "rdf-fusion-extensions",
  "rdf-fusion-logical",
  "rdf-fusion-storage",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -5904,7 +5910,7 @@ dependencies = [
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasm-streams 0.4.2",
+ "wasm-streams",
  "web-sys",
 ]
 
@@ -5918,7 +5924,6 @@ dependencies = [
  "bytes",
  "encoding_rs",
  "futures-core",
- "futures-util",
  "h2",
  "http",
  "http-body",
@@ -5940,14 +5945,12 @@ dependencies = [
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
- "tokio-util",
  "tower",
  "tower-http 0.6.11",
  "tower-service",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasm-streams 0.5.0",
  "web-sys",
 ]
 
@@ -7477,19 +7480,6 @@ name = "wasm-streams"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65"
-dependencies = [
- "futures-util",
- "js-sys",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
-name = "wasm-streams"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d1ec4f6517c9e11ae630e200b2b65d193279042e28edd4a2cda233e46670bbb"
 dependencies = [
  "futures-util",
  "js-sys",

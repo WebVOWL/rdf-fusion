@@ -3,6 +3,7 @@ use crate::dataset::{
 };
 use crate::reader::{ParquetMetadataFetcher, max_concurrent_files};
 use crate::snapshot::ParquetQuadStorageSnapshot;
+use crate::writer_properties::file_sort_order;
 use async_trait::async_trait;
 use datafusion::arrow::datatypes::Schema;
 use datafusion::common::Result as DFResult;
@@ -100,7 +101,8 @@ impl ParquetQuadStorageBuilder {
 
         let cache = if let Some(cache) = self.cache {
             Some(cache)
-        } else if self.options.data_cache_enabled {
+        } else if self.options.data_cache_enabled && self.url.scheme() != "file" {
+            // The operating system already caches local files in its page cache.
             Some(Arc::new(BlockCache::new(
                 self.options.data_cache_block_size,
                 self.options.data_cache_num_blocks,
@@ -205,10 +207,11 @@ impl ParquetQuadTable {
         let store = state.runtime_env().object_store(table_url.object_store())?;
         let files = vec![PartitionedFile::from(store.head(table_url.prefix()).await?)];
         let footers = load_footers(state, table_url, &files).await?;
+        let sort_order = footers.first().and_then(|footer| file_sort_order(footer));
         let schema = encoding.quad_schema();
         let files = with_footer_statistics(schema.inner(), files, &footers)?;
         Ok(Self {
-            sort_order: None,
+            sort_order,
             files: Arc::new(files),
         })
     }

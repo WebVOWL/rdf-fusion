@@ -10,9 +10,9 @@ use rdf_fusion_encoding::typed_family::{TypedFamilyArray, TypedFamilyEncodingRef
 use crate::encoding::GeometryFamilyArray;
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
-use crate::util::functions::{
-    get_downcast_to_geo_family_arr, has_interiors,
-    make_unary_arrow_geometry_args_with_crs, self_intersects, to_relatable_geometry,
+use crate::util::functions::{has_interiors, self_intersects, to_relatable_geometry};
+use crate::util::modular_helpers::{
+    get_downcast_to_geo_family_arr, make_unary_arrow_geometry_args_with_crs,
     transpose_results,
 };
 use crate::util::projections::to_wm;

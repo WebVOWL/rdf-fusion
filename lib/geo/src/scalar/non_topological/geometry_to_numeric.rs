@@ -1,8 +1,8 @@
-use geo::{Area, Euclidean, Extremes, Geometry, Length};
+use geo::{Extremes, Geometry};
 use geo_traits::to_geo::ToGeoGeometry;
 use geo_traits::{
-    Dimensions, GeometryCollectionTrait, GeometryTrait, MultiLineStringTrait,
-    MultiPointTrait, MultiPolygonTrait,
+    Dimensions, GeometryCollectionTrait, GeometryTrait, GeometryType,
+    MultiLineStringTrait, MultiPointTrait, MultiPolygonTrait,
 };
 use geoarrow::array::{GeoArrowArrayAccessor, Geometry as ArrowGeometry};
 use itertools::izip;
@@ -17,11 +17,12 @@ use std::sync::Arc;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
-use crate::util::functions::{
-    dimensions, get_downcast_to_geo_family_arr, get_raw, make_unary_arrow_geometry_args,
-    make_unary_wm_geometry_args, perimeter, transpose_results,
+use crate::util::functions::{area, dimensions, get_raw, length, perimeter};
+use crate::util::modular_helpers::{
+    get_downcast_to_geo_family_arr, make_unary_arrow_geometry_args,
+    make_unary_geometry_model_args, transpose_results,
 };
-use crate::util::projections::to_wm;
+use crate::util::projections::{Model, project_to_common};
 use crate::util::uom::{meters_to_uom, square_meters_to_uom};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -44,21 +45,21 @@ impl Display for GeometryToFloat {
 impl ModularUDFImpl for GeometryToFloat {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
-    type Args<'a> = Option<DFResult<Geometry>>;
+    type Args<'a> = Option<DFResult<(Geometry, Model)>>;
     type Return<'b> = Option<DFResult<f64>>;
 
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.map(|res| {
-                res.map(|g| match self {
-                    Self::MetricArea => g.unsigned_area(),
+                res.map(|(g, m)| match self {
+                    Self::MetricArea => area(&g, m),
                     Self::MetricLength => match g {
-                        Geometry::Line(g) => Euclidean.length(&g),
-                        Geometry::LineString(g) => Euclidean.length(&g),
-                        Geometry::MultiLineString(g) => Euclidean.length(&g),
+                        Geometry::Line(g) => length(&g, m),
+                        Geometry::LineString(g) => length(&g, m),
+                        Geometry::MultiLineString(g) => length(&g, m),
                         _ => 0.0,
                     },
-                    Self::MetricPerimeter => perimeter(&g),
+                    Self::MetricPerimeter => perimeter(&g, m),
                 })
             })
         }
@@ -73,7 +74,7 @@ impl ModularUDFImpl for GeometryToFloat {
     fn make_args(
         downcast_args: &Self::DowncastArgs,
     ) -> impl Iterator<Item = Self::Args<'_>> {
-        make_unary_wm_geometry_args(downcast_args)
+        make_unary_geometry_model_args(downcast_args)
     }
 
     fn results_to_tf<'d>(
@@ -108,29 +109,31 @@ impl ModularUDFImpl for GeometryToInt {
     const ARITY: usize = 1;
     type DowncastArgs = GeometryFamilyArray;
     type Args<'a> = Option<ArrowGeometry<'a>>;
-    type Return<'b> = Option<i32>;
+    type Return<'b> = Option<i64>;
 
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.and_then(match self {
                 Self::CoordinateDimension => {
-                    |g: ArrowGeometry| Some(g.dim().size() as i32)
+                    |g: ArrowGeometry| Some(g.dim().size() as i64)
                 }
-                Self::Dimension => |g: ArrowGeometry| dimensions(&g.try_to_geometry()?),
+                // These read the geometry without converting it to a geo Geometry, which has no
+                // empty points.
+                Self::Dimension => |g: ArrowGeometry| dimensions(&g),
                 Self::NumGeometries => |g: ArrowGeometry| {
-                    Some(match g.try_to_geometry()? {
-                        Geometry::MultiPoint(g) => g.num_points(),
-                        Geometry::MultiLineString(g) => g.num_line_strings(),
-                        Geometry::MultiPolygon(g) => g.num_polygons(),
-                        Geometry::GeometryCollection(g) => g.num_geometries(),
+                    Some(match g.as_type() {
+                        GeometryType::MultiPoint(g) => g.num_points(),
+                        GeometryType::MultiLineString(g) => g.num_line_strings(),
+                        GeometryType::MultiPolygon(g) => g.num_polygons(),
+                        GeometryType::GeometryCollection(g) => g.num_geometries(),
                         _ => 1,
-                    } as i32)
+                    } as i64)
                 },
                 Self::SpatialDimension => |g: ArrowGeometry| {
                     Some(match g.dim() {
                         Dimensions::Xym => 2,
                         Dimensions::Xyzm => 3,
-                        d => d.size() as i32,
+                        d => d.size() as i64,
                     })
                 },
             })
@@ -154,7 +157,7 @@ impl ModularUDFImpl for GeometryToInt {
         tf_encoding: &TypedFamilyEncodingRef,
     ) -> AResult<TypedFamilyArray> {
         tf_encoding
-            .create_array_from_family(NumericFamilyArray::new_ints(results.collect()))
+            .create_array_from_family(NumericFamilyArray::new_integers(results.collect()))
     }
 }
 
@@ -177,24 +180,24 @@ impl Display for GeometryAndUnitToFloat {
 impl ModularUDFImpl for GeometryAndUnitToFloat {
     const ARITY: usize = 2;
     type DowncastArgs = (GeometryFamilyArray, IriFamilyArray);
-    type Args<'a> = Option<DFResult<(Geometry, &'a str)>>;
+    type Args<'a> = Option<DFResult<(Geometry, &'a str, Model)>>;
     type Return<'b> = Option<DFResult<f64>>;
 
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
             args.map(|res| {
-                res.and_then(|(g, uom)| match self {
-                    Self::Area => square_meters_to_uom(g.unsigned_area(), uom),
+                res.and_then(|(g, uom, m)| match self {
+                    Self::Area => square_meters_to_uom(area(&g, m), uom),
                     Self::Length => meters_to_uom(
                         match g {
-                            Geometry::Line(g) => Euclidean.length(&g),
-                            Geometry::LineString(g) => Euclidean.length(&g),
-                            Geometry::MultiLineString(g) => Euclidean.length(&g),
+                            Geometry::Line(g) => length(&g, m),
+                            Geometry::LineString(g) => length(&g, m),
+                            Geometry::MultiLineString(g) => length(&g, m),
                             _ => 0.0,
                         },
                         uom,
                     ),
-                    Self::Perimeter => meters_to_uom(perimeter(&g), uom),
+                    Self::Perimeter => meters_to_uom(perimeter(&g, m), uom),
                 })
             })
         }
@@ -221,9 +224,9 @@ impl ModularUDFImpl for GeometryAndUnitToFloat {
         let (geo, uom) = downcast_args;
         izip!(geo.geometries().iter(), uom.inner().iter(), geo.crs_iter()).map(
             |t| match t {
-                (Some(Ok(g)), Some(u), crs) => {
-                    g.try_to_geometry().map(|g| Ok((to_wm(g, crs)?, u)))
-                }
+                (Some(Ok(g)), Some(u), crs) => g
+                    .try_to_geometry()
+                    .map(|g| project_to_common(g, crs).map(|(g, m)| (g, u, m))),
                 _ => None,
             },
         )

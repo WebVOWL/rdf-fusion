@@ -15,17 +15,22 @@ pub(crate) const GEO_KML_LITERAL: &str =
     "http://www.opengis.net/ont/geosparql#kmlLiteral";
 
 pub(crate) mod proj {
+    use crate::util::projections::{AxisOrder, CrsData, Model};
+
     /// [proj](https://proj.org/en/stable/) string for the `CRS84` coordinate reference system.
-    pub const EPSG4979_PROJ: &str = "EPSG:4979";
+    pub const EPSG4979_PROJ: CrsData =
+        ("EPSG:4979", AxisOrder::Standard, Model::Ellipsoid);
 
     /// [proj](https://proj.org/en/stable/) string for the `WGS84` coordinate reference system.
-    pub const EPSG4326_PROJ: &str = "EPSG:4326";
+    pub const EPSG4326_PROJ: CrsData =
+        ("EPSG:4326", AxisOrder::Reversed, Model::Ellipsoid);
 
     /// [proj](https://proj.org/en/stable/) string for the `UTM zone 32N` coordinate reference system.
-    pub const EPSG25832_PROJ: &str = "EPSG:25832";
+    pub const EPSG25832_PROJ: CrsData =
+        ("EPSG:25832", AxisOrder::Standard, Model::Ellipsoid);
 
     /// [proj](https://proj.org/en/stable/) string for the `Web Mercator` coordinate reference system.
-    pub const EPSG3857_PROJ: &str = "EPSG:3857";
+    pub const EPSG3857_PROJ: CrsData = ("EPSG:3857", AxisOrder::Standard, Model::Plane);
 }
 
 pub mod crs {
@@ -86,4 +91,9 @@ pub mod encoding {
 
     /// The radius in metres of the sphere on which a nautical mile is an arc minute.
     pub const EARTH_RADIUS: f64 = 360.0 * 60.0 * 1852.0 / TAU;
+}
+
+pub mod math {
+    // The absolute difference between two points must be smaller than this value for the points to be considered equal.
+    pub const POINT_EQUALITY_THRESHOLD: f64 = 1e-6;
 }

@@ -4,6 +4,8 @@ use uom::si::area;
 use uom::si::f64::{Area, Length};
 use uom::si::length;
 
+use std::f64::consts::PI;
+
 /*
 UoM-conversions are required as follows,
 assuming meters/square meters are the default units:
@@ -24,7 +26,85 @@ and/or the spatial position of the measured distance.
 For that reason, we disregard quantity-conversions. For now, at least.
 */
 
-/// Supports almost all of the units found at <http://qudt.org/vocab/quantitykind/Length>
+/// Returns the name of the OGC unit that `uom` identifies. The identifiers are those of Apache
+/// Jena's GeoSPARQL implementation (the OGC units of GeoSPARQL and the EPSG units) and the
+/// abbreviations of GDAL, which are case-insensitive. Like in GDAL and aviation data, `nm` is a
+/// nautical mile, although it is a nanometre in UCUM.
+fn unit_name(uom: &str) -> Option<&str> {
+    if let Some(name) = uom.strip_prefix("http://www.opengis.net/def/uom/OGC/1.0/") {
+        return Some(name);
+    }
+
+    let epsg_code = uom
+        .strip_prefix("urn:ogc:def:uom:EPSG::")
+        .or_else(|| uom.strip_prefix("http://www.opengis.net/def/uom/EPSG/0/"));
+    let name = match epsg_code {
+        Some("9001") => "metre",
+        Some("9036") => "kilometre",
+        Some("1033") => "centimetre",
+        Some("1025") => "millimetre",
+        Some("9093") => "statuteMile",
+        Some("9096") => "yard",
+        Some("9002") => "foot",
+        Some("9003") => "surveyFootUS",
+        Some("9030") => "nauticalMile",
+        Some("9102") => "degree",
+        Some("9103") => "minute",
+        Some("9104") => "second",
+        Some("9105") => "grad",
+        Some("9101") => "radian",
+        Some("9109") => "microRadian",
+        Some(_) => return None,
+        None => {
+            const ABBREVIATIONS: [(&str, &str); 7] = [
+                ("m", "metre"),
+                ("km", "kilometre"),
+                ("mi", "statuteMile"),
+                ("ft", "foot"),
+                ("nm", "nauticalMile"),
+                ("[nmi_i]", "nauticalMile"),
+                ("deg", "degree"),
+            ];
+            ABBREVIATIONS
+                .into_iter()
+                .find(|(abbreviation, _)| uom.eq_ignore_ascii_case(abbreviation))?
+                .1
+        }
+    };
+    Some(name)
+}
+
+/// The size of a unit of length or angle.
+pub(crate) enum UnitSize {
+    Metres(f64),
+    Degrees(f64),
+}
+
+/// Returns the size of one OGC or EPSG unit (see [`unit_name`]) in metres or degrees.
+pub(crate) fn unit_size(uom: &str) -> Option<UnitSize> {
+    let size = match unit_name(uom)? {
+        "metre" | "meter" => UnitSize::Metres(1.0),
+        "kilometre" | "kilometer" => UnitSize::Metres(1000.0),
+        "centimetre" | "centimeter" => UnitSize::Metres(0.01),
+        "millimetre" | "millimeter" => UnitSize::Metres(0.001),
+        "mile" | "statuteMile" => UnitSize::Metres(1609.344),
+        "yard" => UnitSize::Metres(0.9144),
+        "foot" => UnitSize::Metres(0.3048),
+        "inch" => UnitSize::Metres(0.0254),
+        "surveyFootUS" => UnitSize::Metres(1200.0 / 3937.0),
+        "nauticalMile" => UnitSize::Metres(1852.0),
+        "degree" => UnitSize::Degrees(1.0),
+        "minute" => UnitSize::Degrees(1.0 / 60.0),
+        "second" => UnitSize::Degrees(1.0 / 3600.0),
+        "grad" => UnitSize::Degrees(0.9),
+        "radian" => UnitSize::Degrees(180.0 / PI),
+        "microRadian" => UnitSize::Degrees(180.0 / PI * 1e-6),
+        _ => return None,
+    };
+    Some(size)
+}
+
+/// Supports almost all of the units found at <http://qudt.org/vocab/quantitykind/Length>.
 pub fn length_to_uom(l: Length, iri: &str) -> DFResult<f64> {
     Ok(match iri {
         "http://qudt.org/vocab/unit/ANGSTROM" => l.get::<length::angstrom>(),
@@ -62,10 +142,11 @@ pub fn length_to_uom(l: Length, iri: &str) -> DFResult<f64> {
         "http://qudt.org/vocab/unit/ROD" => l.get::<length::rod>(),
         "http://qudt.org/vocab/unit/YD" => l.get::<length::yard>(),
         "http://qudt.org/vocab/unit/ZOLL" => l.get::<length::inch>(),
-        _ => exec_err!("Unrecognized UoM: {iri}")?,
+        _ => unsupported_length_unit(iri)?,
     })
 }
 
+/// Supports the same units as [`length_to_uom`].
 pub fn as_length(value: f64, iri: &str) -> DFResult<Length> {
     Ok(match iri {
         "http://qudt.org/vocab/unit/ANGSTROM" => Length::new::<length::angstrom>(value),
@@ -109,8 +190,21 @@ pub fn as_length(value: f64, iri: &str) -> DFResult<Length> {
         "http://qudt.org/vocab/unit/ROD" => Length::new::<length::rod>(value),
         "http://qudt.org/vocab/unit/YD" => Length::new::<length::yard>(value),
         "http://qudt.org/vocab/unit/ZOLL" => Length::new::<length::inch>(value),
-        _ => exec_err!("Unrecognized UoM: {iri}")?,
+        _ => unsupported_length_unit(iri)?,
     })
+}
+
+/// Returns the error for `iri`, which is not one of the units of length that
+/// [`length_to_uom`] supports.
+fn unsupported_length_unit<T>(iri: &str) -> DFResult<T> {
+    // TODO: Support the OGC and EPSG units of length (see [`unit_size`]), e.g., `uom:metre`, once
+    // lengths are measured on the ground instead of in Web Mercator, whose units are metres only
+    // at the equator.
+    if unit_size(iri).is_some() {
+        exec_err!("Unsupported UoM: {iri}")
+    } else {
+        exec_err!("Unrecognized UoM: {iri}")
+    }
 }
 
 /// Supports almost all of the units found at <http://qudt.org/vocab/quantitykind/Area>
@@ -146,4 +240,33 @@ pub fn meters_to_uom(value: f64, iri: &str) -> DFResult<f64> {
 }
 pub fn square_meters_to_uom(value: f64, iri: &str) -> DFResult<f64> {
     area_to_uom(Area::new::<area::square_meter>(value), iri)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_ogc_and_epsg_units() {
+        for iri in [
+            "http://www.opengis.net/def/uom/OGC/1.0/metre",
+            "http://www.opengis.net/def/uom/OGC/1.0/kilometre",
+            "http://www.opengis.net/def/uom/EPSG/0/9001",
+            // Angles are not lengths.
+            "http://www.opengis.net/def/uom/OGC/1.0/degree",
+        ] {
+            let error = meters_to_uom(1.0, iri).unwrap_err().to_string();
+            assert!(error.contains("Unsupported UoM"), "{error}");
+            let error = as_length(1.0, iri).unwrap_err().to_string();
+            assert!(error.contains("Unsupported UoM"), "{error}");
+        }
+        let error = meters_to_uom(1.0, "http://example.com/unit")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Unrecognized UoM"), "{error}");
+        assert_eq!(
+            meters_to_uom(1500.0, "http://qudt.org/vocab/unit/KiloM").unwrap(),
+            1.5
+        );
+    }
 }

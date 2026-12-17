@@ -1,17 +1,18 @@
+use crate::geo_modular_udf;
 use crate::scalar::relation::{GeoRelationOp, is_topologically_equal, matches_any_spec};
 use geo::{CoordNum, GeoFloat, Geometry};
 use rdf_fusion_common::DFResult;
 use std::fmt::{Debug, Display, Formatter};
 use std::hash::Hash;
 
-geo_relation_udf!(rcc_dc_udf, RegionConnectionCalculus::Dc);
-geo_relation_udf!(rcc_ec_udf, RegionConnectionCalculus::Ec);
-geo_relation_udf!(rcc_eq_udf, RegionConnectionCalculus::Eq);
-geo_relation_udf!(rcc_ntpp_udf, RegionConnectionCalculus::Ntpp);
-geo_relation_udf!(rcc_ntppi_udf, RegionConnectionCalculus::Ntppi);
-geo_relation_udf!(rcc_po_udf, RegionConnectionCalculus::Po);
-geo_relation_udf!(rcc_tpp_udf, RegionConnectionCalculus::Tpp);
-geo_relation_udf!(rcc_tppi_udf, RegionConnectionCalculus::Tppi);
+geo_modular_udf!(rcc_dc_udf, RegionConnectionCalculus::Dc);
+geo_modular_udf!(rcc_ec_udf, RegionConnectionCalculus::Ec);
+geo_modular_udf!(rcc_eq_udf, RegionConnectionCalculus::Eq);
+geo_modular_udf!(rcc_ntpp_udf, RegionConnectionCalculus::Ntpp);
+geo_modular_udf!(rcc_ntppi_udf, RegionConnectionCalculus::Ntppi);
+geo_modular_udf!(rcc_po_udf, RegionConnectionCalculus::Po);
+geo_modular_udf!(rcc_tpp_udf, RegionConnectionCalculus::Tpp);
+geo_modular_udf!(rcc_tppi_udf, RegionConnectionCalculus::Tppi);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RegionConnectionCalculus {
@@ -50,7 +51,7 @@ impl Display for RegionConnectionCalculus {
 }
 
 impl GeoRelationOp for RegionConnectionCalculus {
-    fn apply<T: CoordNum + GeoFloat>(
+    fn evaluate<T: CoordNum + GeoFloat>(
         &self,
         lhs: &Geometry<T>,
         rhs: &Geometry<T>,

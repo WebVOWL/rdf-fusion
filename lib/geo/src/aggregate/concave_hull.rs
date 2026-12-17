@@ -134,12 +134,26 @@ impl ConcaveHullAccumulator {
     }
 }
 
+/// Sorts the points and removes duplicates. The concave hull breaks ties by the order of the
+/// points, and the rows arrive in no particular order, so sorting makes the hull deterministic.
+fn sort_and_dedup(points: &mut Vec<Point>) {
+    // Adding 0.0 turns -0.0 into 0.0. Otherwise, `dedup` (for which they are equal) would keep
+    // whichever comes first, and the hull could contain either.
+    for point in points.iter_mut() {
+        point.0.x += 0.0;
+        point.0.y += 0.0;
+    }
+    points.sort_unstable_by(|a, b| a.x().total_cmp(&b.x()).then(a.y().total_cmp(&b.y())));
+    points.dedup();
+}
+
 impl Accumulator for ConcaveHullAccumulator {
     fn update_batch(&mut self, values: &[ArrayRef]) -> DFResult<()> {
         self.acc_mp(&values[0], true)
     }
 
     fn evaluate(&mut self) -> DFResult<ScalarValue> {
+        sort_and_dedup(&mut self.mp.0);
         let arr = GeometryBuilder::from_nullable_geometries(
             &[self.mp.concave_hull().try_to_geometry()],
             GeometryType::new(Default::default()),
@@ -158,6 +172,7 @@ impl Accumulator for ConcaveHullAccumulator {
     }
 
     fn state(&mut self) -> DFResult<Vec<ScalarValue>> {
+        sort_and_dedup(&mut self.mp.0);
         let mut builder = MultiPointBuilder::new(MultiPointType::new(
             self.typ.dimension(),
             Default::default(),
@@ -175,5 +190,31 @@ impl Accumulator for ConcaveHullAccumulator {
 
     fn merge_batch(&mut self, states: &[ArrayRef]) -> DFResult<()> {
         self.acc_mp(&states[0], true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use geo::{Point, point};
+
+    use super::sort_and_dedup;
+
+    #[test]
+    fn sort_and_dedup_turns_negative_zero_into_zero() {
+        let mut points = vec![
+            point!(x: -0.0, y: 5.0),
+            point!(x: -0.0, y: 7.0),
+            point!(x: 0.0, y: 5.0),
+        ];
+        sort_and_dedup(&mut points);
+        // `==` considers -0.0 and 0.0 equal, so the bits are compared.
+        let bits = |p: &Point| (p.x().to_bits(), p.y().to_bits());
+        assert_eq!(
+            points.iter().map(bits).collect::<Vec<_>>(),
+            [point!(x: 0.0, y: 5.0), point!(x: 0.0, y: 7.0)]
+                .iter()
+                .map(bits)
+                .collect::<Vec<_>>()
+        );
     }
 }

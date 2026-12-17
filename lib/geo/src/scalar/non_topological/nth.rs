@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
-use crate::util::functions::results_to_geo_family_arr;
+use crate::util::modular_helpers::results_to_geo_family_arr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GeometryN;
@@ -33,9 +33,19 @@ impl ModularUDFImpl for GeometryN {
 
     fn get_closure<'c>(&self) -> impl Fn(Self::Args<'c>) -> Self::Return<'c> {
         |args| {
-            args.and_then(|(g, n, crs)| match g {
-                Geometry::GeometryCollection(g) => g.into_iter().nth(n).map(|g| (g, crs)),
-                _ => None,
+            args.and_then(|(g, n, crs)| {
+                match g {
+                    Geometry::MultiPoint(g) => g.into_iter().nth(n).map(Geometry::Point),
+                    Geometry::MultiLineString(g) => {
+                        g.into_iter().nth(n).map(Geometry::LineString)
+                    }
+                    Geometry::MultiPolygon(g) => {
+                        g.into_iter().nth(n).map(Geometry::Polygon)
+                    }
+                    Geometry::GeometryCollection(g) => g.into_iter().nth(n),
+                    g => Some(g),
+                }
+                .map(|g| (g, crs))
             })
         }
     }
