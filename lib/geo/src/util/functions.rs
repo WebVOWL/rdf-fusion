@@ -1,38 +1,34 @@
 //! Various utility functions for working with geometries in RDF Fusion, GeoArrow, and GeoRust.
 
+use crate::constants::math::POINT_EQUALITY_THRESHOLD;
+use crate::util::projections::Model;
 use algorithm::sweep::Intersections;
 use datafusion::arrow::buffer::ScalarBuffer;
-use geo::{Euclidean, Geometry, GeometryCollection, Length, LinesIter, algorithm};
+use geo::line_measures::LengthMeasurable;
+use geo::{
+    Area, ChamberlainDuquetteArea, Euclidean, Geodesic, GeodesicArea, Geometry,
+    GeometryCollection, Haversine, Length, LineString, LinesIter, MultiLineString,
+    MultiPoint, Point, Polygon, algorithm,
+};
 use geo_traits::to_geo::{
-    ToGeoGeometry, ToGeoLine, ToGeoLineString, ToGeoMultiLineString, ToGeoMultiPolygon,
-    ToGeoPoint, ToGeoPolygon, ToGeoRect, ToGeoTriangle,
+    ToGeoLine, ToGeoLineString, ToGeoMultiLineString, ToGeoMultiPolygon, ToGeoPoint,
+    ToGeoPolygon, ToGeoRect, ToGeoTriangle,
 };
 use geo_traits::{
     GeometryCollectionTrait, GeometryTrait, LineStringTrait, MultiLineStringTrait,
     MultiPointTrait, MultiPolygonTrait, PointTrait, PolygonTrait, RectTrait,
 };
-use geoarrow::array::{
-    GeoArrowArrayAccessor, Geometry as ArrowGeometry, GeometryBuilder,
-    SeparatedCoordBufferBuilder,
-};
-use geoarrow::datatypes::GeometryType;
-use itertools::izip;
-use rdf_fusion_common::{AResult, DFResult};
-use rdf_fusion_encoding::typed_family::{
-    DowncastTypedFamilyArray, FamilyArray, TypedFamily, TypedFamilyArray,
-    TypedFamilyEncodingRef,
-};
-use std::iter::FromIterator;
-use std::sync::Arc;
-
-use crate::encoding::{GeometryFamily, GeometryFamilyArray};
-use crate::util::projections::{from_wm, to_wm};
+use geoarrow::array::{Geometry as ArrowGeometry, SeparatedCoordBufferBuilder};
+use std::iter::{FromIterator, once};
+use std::ops::Index;
 
 /// Converts a geometry to a [`geo::Geometry`] that keeps its point set. `geo` has no empty points,
 /// so they are left out: an empty point becomes an empty geometry collection (also as a member of
 /// a collection), and the empty points of multi points are dropped. Unlike
 /// [`ToGeoGeometry::try_to_geometry`], this never fails, so geometries with empty points can be
 /// related to others and tested for emptiness.
+///
+/// [`ToGeoGeometry::try_to_geometry`]: geo_traits::to_geo::ToGeoGeometry::try_to_geometry
 pub fn to_relatable_geometry(geometry: &impl GeometryTrait<T = f64>) -> Geometry {
     use geo_traits::GeometryType;
 
@@ -69,220 +65,55 @@ pub fn to_relatable_geometry(geometry: &impl GeometryTrait<T = f64>) -> Geometry
     }
 }
 
-/// Turns a [Vec] of [DowncastTypedFamilyArray]s into a [GeometryFamilyArray], assuming its first
-/// element is a [DowncastTypedFamilyArray::Extension] with the ID [GeometryFamily::FAMILY_ID].
-pub fn get_downcast_to_geo_family_arr(
-    downcasts: Vec<DowncastTypedFamilyArray>,
-) -> Option<GeometryFamilyArray> {
-    match downcasts[0] {
-        DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, ref arg_array) => {
-            Some(GeometryFamilyArray::from_array_unchecked(Arc::clone(
-                arg_array,
-            )))
-        }
-        _ => None,
-    }
-}
-/// Turns a [Vec] of [DowncastTypedFamilyArray]s into a pair of [GeometryFamilyArray]s, assuming its first and second
-/// elements are [DowncastTypedFamilyArray::Extension]s with the ID [GeometryFamily::FAMILY_ID].
-pub fn get_downcast_to_binary_geo_family_arr(
-    downcasts: Vec<DowncastTypedFamilyArray>,
-) -> Option<(GeometryFamilyArray, GeometryFamilyArray)> {
-    match (&downcasts[0], &downcasts[1]) {
-        (
-            DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, lhs_array),
-            DowncastTypedFamilyArray::Extension(GeometryFamily::FAMILY_ID, rhs_array),
-        ) => Some((
-            GeometryFamilyArray::from_array_unchecked(Arc::clone(lhs_array)),
-            GeometryFamilyArray::from_array_unchecked(Arc::clone(rhs_array)),
-        )),
-        _ => None,
-    }
-}
-/// Collect the geometries from the given [GeometryFamilyArray]
-/// into an [Iterator] yielding [geoarrow::array::Geometries](ArrowGeometry),
-/// or [None] if a geometry is invalid.
-pub fn make_unary_arrow_geometry_args(
-    downcast_arg: &GeometryFamilyArray,
-) -> impl Iterator<Item = Option<ArrowGeometry<'_>>> {
-    downcast_arg.geometries().iter().map(|x| match x {
-        Some(Ok(x)) => Some(x),
-        _ => None,
-    })
-}
-
-/// Collect the geometries from the given [GeometryFamilyArray]
-/// into an [Iterator] yielding pairs of [geoarrow::array::Geometries](ArrowGeometry) and their CRSs,
-/// or [None] if any geometry in a pair is empty or invalid.
-pub fn make_unary_arrow_geometry_args_with_crs(
-    downcast_arg: &GeometryFamilyArray,
-) -> impl Iterator<Item = Option<(ArrowGeometry<'_>, &str)>> {
-    downcast_arg
-        .geometries()
-        .iter()
-        .zip(downcast_arg.crs_iter())
-        .map(|p| match p {
-            (Some(Ok(x)), crs) => Some((x, crs)),
-            _ => None,
-        })
-}
-
-/// Collect the geometries from the given [GeometryFamilyArray]
-/// into an [Iterator] yielding [geo::Geometries](geo::Geometry) projected to [EPSG:3857](to_wm),
-/// or [None] if a geometry is empty or invalid.
-pub fn make_unary_wm_geometry_args(
-    downcast_arg: &GeometryFamilyArray,
-) -> impl Iterator<Item = Option<DFResult<Geometry>>> {
-    downcast_arg
-        .geometries()
-        .iter()
-        .zip(downcast_arg.crs_iter())
-        .map(|p| match p {
-            (Some(Ok(x)), crs) => x.try_to_geometry().map(|g| to_wm(g, crs)),
-            _ => None,
-        })
-}
-
-/// Collect the geometries from the given [GeometryFamilyArray]
-/// into an [Iterator] yielding pairs of [geo::Geometries](geo::Geometry) projected to [EPSG:3857](to_wm) and their original CRS,
-/// or [None] if a geometry is empty or invalid.
-pub fn make_unary_wm_geometry_args_with_crs(
-    downcast_arg: &GeometryFamilyArray,
-) -> impl Iterator<Item = Option<DFResult<(Geometry, &str)>>> {
-    downcast_arg
-        .geometries()
-        .iter()
-        .zip(downcast_arg.crs_iter())
-        .map(|p| match p {
-            (Some(Ok(x)), crs) => x.try_to_geometry().map(|g| Ok((to_wm(g, crs)?, crs))),
-            _ => None,
-        })
-}
-
-/// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray)
-/// into an [Iterator] yielding pairs of [geo::Geometries](geo::Geometry) projected to [EPSG:3857](to_wm),
-/// or [None] if any geometry in a pair is empty or invalid.
-pub fn make_binary_wm_geometry_args(
-    downcast_args: &(GeometryFamilyArray, GeometryFamilyArray),
-) -> impl Iterator<Item = Option<DFResult<(Geometry, Geometry)>>> {
-    let (lhs, rhs) = downcast_args;
-    izip!(
-        lhs.geometries().iter(),
-        lhs.crs_iter(),
-        rhs.geometries().iter(),
-        rhs.crs_iter()
-    )
-    .map(|t| match t {
-        (Some(Ok(x)), crs_x, Some(Ok(y)), crs_y) => x.try_to_geometry().and_then(|x| {
-            y.try_to_geometry()
-                .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?)))
-        }),
-        _ => None,
-    })
-}
-
-/// Collect pairs of geometries from the given [GeometryFamilyArrays](GeometryFamilyArray)
-/// into an [Iterator] yielding triples of [geo::Geometries](geo::Geometry) projected to [EPSG:3857](to_wm) and the original CRS of the first [geo::Geometry],
-/// returning [None] if any geometries are empty or invalid.
-pub fn make_binary_wm_geometry_args_with_crs(
-    downcast_args: &(GeometryFamilyArray, GeometryFamilyArray),
-) -> impl Iterator<Item = Option<DFResult<(Geometry, Geometry, &str)>>> {
-    let (lhs, rhs) = downcast_args;
-    izip!(
-        lhs.geometries().iter(),
-        lhs.crs_iter(),
-        rhs.geometries().iter(),
-        rhs.crs_iter(),
-    )
-    .map(|t| match t {
-        (Some(Ok(x)), crs_x, Some(Ok(y)), crs_y) => x.try_to_geometry().and_then(|x| {
-            y.try_to_geometry()
-                .map(|y| Ok((to_wm(x, crs_x)?, to_wm(y, crs_y)?, crs_x)))
-        }),
-        _ => None,
-    })
-}
-
-/// Turn a [Vec] of [Optional](Option) [Geometries](Geometry) projected to [EPSG:3857](to_wm) and their [CRSs](str)
-/// into a [GeometryFamilyArray] using the given [TypedFamilyEncodingRef].
-pub fn results_to_geo_family_arr(
-    results: Vec<Option<(Geometry, &str)>>,
-    tf_encoding: &TypedFamilyEncodingRef,
-) -> AResult<TypedFamilyArray> {
-    let (geoms, crss): (Vec<_>, Vec<_>) = results.into_iter().map(|p| p.unzip()).unzip();
-    let builder = GeometryBuilder::from_nullable_geometries(
-        geoms.as_slice(),
-        GeometryType::new(Default::default()),
-    )?;
-    tf_encoding.create_array_from_family(GeometryFamilyArray::from((
-        builder.finish(),
-        crss.into(),
-    )))
-}
-
-/// Given an [IntoIterator] of [Optional](Option) [DFResults](DFResult) collect its items into a [FromIterator] of [Options](Option)
-/// or return a [DataFusionError](datafusion::error::DataFusionError) if any of the results are [Err].
+/// Return the number of dimensions of the given geometry, that is, whether the geometry represents a point (0), a line (1) or an area (2).
 ///
-/// For an example of use, see the implementation of [wm_results_to_geo_family_arr].
-pub fn transpose_results<T, U, V>(results: U) -> DFResult<V>
-where
-    U: IntoIterator<Item = Option<DFResult<T>>>,
-    V: FromIterator<Option<T>>,
-{
-    results
-        .into_iter()
-        .map(|opt_res: Option<DFResult<T>>| opt_res.transpose())
-        .collect()
-}
-
-/// Turn an [Iterator] of [Optional](Option) [DFResults](DFResult) with [Geometries](Geometry) projected to [EPSG:3857](to_wm) and their [CRSs](str)
-/// into a [GeometryFamilyArray] using the given [TypedFamilyEncodingRef].
-pub fn wm_results_to_geo_family_arr<'a>(
-    results: impl Iterator<Item = Option<DFResult<(Geometry, &'a str)>>>,
-    tf_encoding: &TypedFamilyEncodingRef,
-) -> AResult<TypedFamilyArray> {
-    results_to_geo_family_arr(transpose_results(results_from_wm(results))?, tf_encoding)
-}
-
-/// Given an [Iterator] of [Optional](Option) [DFResults](DFResult) with [Geometries](Geometry) projected to [EPSG:3857](to_wm) and their [CRSs](str),
-/// [project](from_wm) all the [Geometries](Geometry) to their [CRS](str).
-pub fn results_from_wm<'a>(
-    results: impl Iterator<Item = Option<DFResult<(Geometry, &'a str)>>>,
-) -> impl Iterator<Item = Option<DFResult<(Geometry, &'a str)>>> {
-    results.map(|opt_res_p| {
-        opt_res_p.map(|res_p| res_p.and_then(|(g, crs)| Ok((from_wm(g, crs)?, crs))))
-    })
-}
-
-/// Return the number of dimensions of the given [Geometry], that is, whether the geometry represents a point (0), a line (1) or an area (2).
-///
-/// When passed a [GeometryCollection](Geometry::GeometryCollection),
+/// When passed a geometry collection,
 /// will return the highest dimension of any contained geometries, or [None] if the collection is empty.
-pub fn dimensions(g: &Geometry) -> Option<i32> {
-    use Geometry as G;
-    match g {
+///
+/// Empty geometries have the dimension of their type, e.g., 0 for `POINT EMPTY`.
+pub fn dimensions(g: &impl GeometryTrait<T = f64>) -> Option<i64> {
+    use geo_traits::GeometryType as G;
+    match g.as_type() {
         G::Point(_) | G::MultiPoint(_) => Some(0),
         G::Line(_) | G::LineString(_) | G::MultiLineString(_) => Some(1),
         G::Polygon(_) | G::MultiPolygon(_) | G::Rect(_) | G::Triangle(_) => Some(2),
-        G::GeometryCollection(g) => g.iter().filter_map(dimensions).reduce(i32::max),
+        G::GeometryCollection(g) => g.geometries().filter_map(|g| dimensions(&g)).max(),
     }
 }
 
-/// Returns the perimeter of a given geometry.
+/// Returns the area of a given geometry, respecting its model of the Earth.
+pub fn area(g: &Geometry, m: Model) -> f64 {
+    match m {
+        Model::Plane => g.unsigned_area(),
+        Model::Sphere => g.chamberlain_duquette_unsigned_area(),
+        Model::Ellipsoid => g.geodesic_area_unsigned(),
+    }
+}
+
+/// Returns the length of a measurable geometry, respecting its model of the Earth.
+pub fn length(g: &impl LengthMeasurable<f64>, m: Model) -> f64 {
+    match m {
+        Model::Plane => Euclidean.length(g),
+        Model::Sphere => Haversine.length(g),
+        Model::Ellipsoid => Geodesic.length(g),
+    }
+}
+
+/// Returns the perimeter of a given geometry, respecting its model of the Earth..
 /// Geometries that have no area (e.g. lines) will have their perimeter equal their length.
 /// Geometries that have no area or length (e.g. points) will have a perimeter of zero.
-pub fn perimeter(g: &Geometry) -> f64 {
+pub fn perimeter(g: &Geometry, m: Model) -> f64 {
     use Geometry as G;
     match g {
-        G::Line(g) => Euclidean.length(g),
-        G::LineString(g) => Euclidean.length(g),
-        G::MultiLineString(g) => Euclidean.length(g),
+        G::Line(g) => length(g, m),
+        G::LineString(g) => length(g, m),
+        G::MultiLineString(g) => length(g, m),
         G::Point(_) | G::MultiPoint(_) => 0.0,
-        G::Polygon(g) => Euclidean.length(g.exterior()),
-        G::MultiPolygon(g) => g.polygons().map(|g| Euclidean.length(g.exterior())).sum(),
-        G::GeometryCollection(g) => g.geometries().map(perimeter).sum(),
-        G::Rect(g) => g.height() * 2.0 + g.width() * 2.0,
-        G::Triangle(g) => Euclidean.length(g.to_polygon().exterior()),
+        G::Polygon(g) => length(g.exterior(), m),
+        G::MultiPolygon(g) => g.polygons().map(|g| length(g.exterior(), m)).sum(),
+        G::GeometryCollection(g) => g.geometries().map(|g| perimeter(g, m)).sum(),
+        G::Rect(g) => perimeter(&G::Polygon(g.to_polygon()), m),
+        G::Triangle(g) => perimeter(&G::Polygon(g.to_polygon()), m),
     }
 }
 
@@ -345,14 +176,15 @@ pub fn get_raw<const BUFFER_INDEX: usize>(g: ArrowGeometry) -> Option<ScalarBuff
 
 /// Returns true iff the input [Geometry] intersects with itself.
 ///
-/// Always false for [Geometry::Point], [Geometry::Line], [Geometry::MultiPoint], [Geometry::Rect], and [Geometry::Triangle].
+/// Always false for [Geometry::Point], [Geometry::Line].
 pub fn self_intersects(g: &Geometry) -> bool {
     match g {
-        Geometry::Point(_)
-        | Geometry::Line(_)
-        | Geometry::MultiPoint(_)
-        | Geometry::Rect(_)
-        | Geometry::Triangle(_) => false,
+        Geometry::Point(_) | Geometry::Line(_) => false,
+        Geometry::MultiPoint(g) => {
+            (0..g.len()).any(|i| ((i + 1)..g.len()).any(|j| g.index(i) == g.index(j)))
+        }
+        Geometry::Rect(g) => g.height() == 0. || g.width() == 0.,
+        Geometry::Triangle(g) => g.v1() == g.v2() || g.v1() == g.v3() || g.v2() == g.v3(),
         Geometry::LineString(g) => Intersections::from_iter(g.lines()).any(|_| true),
         Geometry::Polygon(g) => Intersections::from_iter(g.lines_iter()).any(|_| true),
         Geometry::MultiLineString(g) => {
@@ -374,6 +206,90 @@ pub fn has_interiors(g: &Geometry) -> bool {
         Geometry::MultiPolygon(g) => g.polygons().any(|g| g.num_interiors() > 0),
         Geometry::GeometryCollection(g) => g.iter().any(has_interiors),
         _ => false,
+    }
+}
+
+fn end_points(ls: &LineString) -> Option<impl Iterator<Item = Point>> {
+    if ls.is_closed() {
+        None
+    } else {
+        let mut points = ls.points();
+        Some(
+            [
+                points.next().expect("Open LineString should not be empty"),
+                points
+                    .next_back()
+                    .expect("Open LineString should have at least two points"),
+            ]
+            .into_iter(),
+        )
+    }
+}
+
+// Rust won't let me compare f64s so now we're doing it like this. >:(
+fn approx_eq(a: &Point, b: &Point) -> bool {
+    f64::abs(a.x() - b.x()) + f64::abs(a.y() - b.y()) < POINT_EQUALITY_THRESHOLD
+}
+
+fn polygon_rings(p: &Polygon) -> impl Iterator<Item = &LineString> {
+    once(p.exterior()).chain(PolygonTrait::interiors(p))
+}
+
+/// Returns the boundary of a given [Geometry] as either a [Geometry::MultiPoint] or a [Geometry::MultiLineString].
+/// Based on the definitions for boundaries given in this resource:
+///
+/// <https://github.com/opengeospatial/geosemantics-semantic-resources/blob/main/resources/geosparql-swg/geosparql-1.1/ontologies/sf_geometries.ttl>
+pub fn boundary(g: Geometry) -> Geometry {
+    match g {
+        // The boundary of a Point or MultiPoint is empty. The boundary of a GeometryCollection is not defined.
+        Geometry::Point(_)
+        | Geometry::MultiPoint(_)
+        | Geometry::GeometryCollection(_) => MultiPoint::empty().into(),
+        // The boundary of a Line or LineString is their endpoints if the endpoints are not the same.
+        Geometry::Line(l) => if l.start == l.end {
+            MultiPoint::empty()
+        } else {
+            MultiPoint::from_iter([l.start, l.end])
+        }
+        .into(),
+        Geometry::LineString(ls) => end_points(&ls)
+            .map_or_else(MultiPoint::empty, MultiPoint::from_iter)
+            .into(),
+        // The boundary of a Polygon is the set of rings that make up its exterior and interiors.
+        Geometry::Polygon(p) => {
+            if p.num_interior_rings() > 0 {
+                MultiLineString::from_iter(polygon_rings(&p).cloned()).into()
+            } else {
+                p.exterior().clone().into()
+            }
+        }
+        // The boundary of a MultiLineString consists of all the points that appear an odd number of times
+        // in the boundaries of its elements.
+        Geometry::MultiLineString(mls) => {
+            // If a Point is not present in the boundary, add it.
+            // If a Point is present in the boundary and we find something equal to it, remove it.
+            let mut boundary = Vec::with_capacity(mls.num_line_strings() * 2);
+            mls.line_strings()
+                .filter_map(|ls| end_points(ls))
+                .flatten()
+                .for_each(|p0| {
+                    if let Some(i) = boundary.iter().position(|p| approx_eq(&p0, p)) {
+                        boundary.swap_remove(i);
+                    } else {
+                        boundary.push(p0);
+                    }
+                });
+            boundary.shrink_to_fit();
+            MultiPoint::from(boundary).into()
+        }
+        // The boundary of a MultiPolygon is the union of the sets of rings of its elements.
+        Geometry::MultiPolygon(mp) => {
+            MultiLineString::from_iter(mp.polygons().flat_map(polygon_rings).cloned())
+                .into()
+        }
+        // Rectangles and Triangles can be treated as Polygons.
+        Geometry::Rect(r) => boundary(r.to_polygon().into()),
+        Geometry::Triangle(t) => boundary(t.to_polygon().into()),
     }
 }
 

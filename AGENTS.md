@@ -6,7 +6,6 @@ Embeddable SPARQL engine written in Rust on top of Apache DataFusion (forked fro
 
 - Clone with `--recursive` (or run `git submodule update --init`). `testsuite/suites/rdf-tests` is the w3c/rdf-tests submodule; it is fetched into the workspace checkout, not via the network at test time.
 - Git LFS is used (`*.bz2` BSBM query files under `bench/bench_files`). CI installs `git-lfs`; a plain clone that skips LFS will have missing/stub benchmark inputs.
-- The workspace `[patch]` in `Cargo.toml` redirects `deltalake` / `delta_kernel` to **sibling checkouts** at `../delta-rs` and `../delta-kernel-rs` (relative to the repo root). These must exist or the build fails. The pinned git revs are the fallback if the patch block is disabled.
 - Toolchain: `cargo` + `just` + `taplo-cli` (TOML formatter). MSRV is DataFusion's (currently `rust-version = "1.94"`); edition 2024.
 
 ## Common commands
@@ -18,6 +17,7 @@ Everything goes through the [`justfile`](./justfile) (plus `bench/justfile` for 
 | `just test` | Run the suite: `cargo test --workspace --exclude rdf-fusion-examples --exclude rdf-fusion-wasm --profile test`. Excludes examples and wasm by design. |
 | `just bench prepare-benches-tests` | **Must run before `just test`** (network download to `bench/data/bsbm-1000`). CI does this first. |
 | `just lint` | `cargo fmt --all -- --check` + `taplo fmt **.toml --check` + `cargo clippy --workspace --all-targets --profile dev -- -D warnings -D clippy::all`. Pass a profile arg (`ci`) to mirror CI. |
+| `just lint-os` | Clippy for Windows and macOS (needs `rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin`). CI runs it for PRs with the `os` label and for releases. |
 | `just test-integration` | Build the `rdf-fusion` binary and run `cli/tests/integration.py` (Python, stdlib only): every CLI command plus SPARQL endpoint smoke tests against `examples/data`. Not part of `just test`. Run the script with `--bin <path>` to test another binary (e.g., a release). |
 | `just test-examples` | Run the `examples/` examples (excluded from `just test`). |
 | `just rustdoc` | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items`. |

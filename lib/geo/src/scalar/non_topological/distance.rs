@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
-use crate::util::functions::{
+use crate::util::modular_helpers::{
     get_downcast_to_binary_geo_family_arr, make_binary_wm_geometry_args,
     transpose_results,
 };

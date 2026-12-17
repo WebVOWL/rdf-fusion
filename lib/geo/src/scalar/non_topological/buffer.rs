@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::encoding::{GeometryFamily, GeometryFamilyArray};
 use crate::scalar::modular::ModularUDFImpl;
 use crate::scalar::non_topological::NonTopological;
-use crate::util::functions::wm_results_to_geo_family_arr;
+use crate::util::modular_helpers::wm_results_to_geo_family_arr;
 use crate::util::projections::to_wm;
 use crate::util::uom::as_length;
 

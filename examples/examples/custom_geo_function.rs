@@ -3,12 +3,12 @@ use rdf_fusion::execution::results::QueryResultsFormat;
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
 use rdf_fusion::store::Store;
 use rdf_fusion::{common::RdfFormat, execution::RdfFusionContextBuilder};
-use rdf_fusion_geo::{GeoRelationOp, NO_OPTS, RdfFusionGeoExt, geo_relation_udf};
+use rdf_fusion_geo::{GeoRelationOp, NO_OPTS, RdfFusionGeoExt, geo_modular_udf};
 use std::fmt::{Debug, Display, Formatter};
 
 // Make our custom functions.
-geo_relation_udf!(custom_geo_function1, CustomGeoFunctions::Within);
-geo_relation_udf!(custom_geo_function2, CustomGeoFunctions::Intersect);
+geo_modular_udf!(custom_geo_function1, CustomGeoFunctions::Within);
+geo_modular_udf!(custom_geo_function2, CustomGeoFunctions::Intersect);
 
 #[tokio::main]
 pub async fn main() -> anyhow::Result<()> {

@@ -28,7 +28,7 @@ use crate::constants::serialization::{
     GEOF_AS_GEOJSON, GEOF_AS_GML, GEOF_AS_KML, GEOF_AS_WKT, GML_PROFILES,
 };
 use crate::encoding::{GeometryFamily, GeometryFamilyArray, GeometryFormat};
-use crate::util::projections::{iri_to_proj, transform_crs};
+use crate::util::projections::project;
 
 /// Creates `geof:asWKT(geom)`, which converts a geometry to a `geo:wktLiteral`.
 ///
@@ -207,7 +207,7 @@ fn serialize(
 /// Reprojects a geometry to CRS84, which GeoJSON and KML are always in. Returns `None` for
 /// coordinate reference systems that are not supported.
 fn reproject_to_crs84(geometry: Geometry, crs: &str) -> Option<Geometry> {
-    transform_crs(geometry, iri_to_proj(crs).ok()?, iri_to_proj(CRS84).ok()?).ok()
+    project(geometry, crs, CRS84).ok() // FIXME Projection errors will be invisible here!
 }
 
 /// Returns whether the row holds one of the [`GML_PROFILES`] as a string without language tag.
