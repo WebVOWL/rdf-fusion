@@ -19,19 +19,67 @@ use rdf_fusion_common::{
 };
 use rdf_fusion_extensions::RdfFusionContextView;
 
-use crate::logical::{
-    is_bgp_or_quad_pattern,
-    rdfs_data::{
-        IMMEDIATE_SUBCLASSES, get_subproperties, properties_with_domain,
-        properties_with_range,
-    },
-};
+use crate::logical::is_bgp_or_quad_pattern;
 
 // GeoSPARQL 1.1's requirement 47 wants full support for RDFS entailment.
 // Requirements 48 and 49 can be implemnented independently just by rewriting queries.
 // However, implementing requirement 47 and providing the appropriate RDFS resources also implements 48 and 49.
 
 // I am leaving this skeleton for an entailment-AnalyzerRule here while we decide if it's worth spending time on.
+
+macro_rules! blank {
+    () => {
+        TermPattern::BlankNode(BlankNode::default())
+    };
+}
+
+macro_rules! rdf_type {
+    () => {
+        NamedNodePattern::NamedNode(NamedNode::new_unchecked(rdf!("type")))
+    };
+}
+
+macro_rules! rdfs_named_node {
+    ($name:ident, $e:expr) => {
+        macro_rules! $name {
+            () => {
+                NamedNodePattern::NamedNode(NamedNode::new_unchecked(rdfs!($e)))
+            };
+        }
+    };
+}
+
+macro_rules! rdfs_term {
+    ($name:ident, $e:expr) => {
+        macro_rules! $name {
+            () => {
+                TermPattern::NamedNode(NamedNode::new_unchecked(rdfs!($e)))
+            };
+        }
+    };
+}
+
+rdfs_named_node!(rdfs_domain, "domain");
+rdfs_named_node!(rdfs_range, "range");
+rdfs_named_node!(rdfs_subClassOf, "subClassOf");
+rdfs_named_node!(rdfs_subPropertyOf, "subPropertyOf");
+
+rdfs_term!(rdfs_Datatype, "Datatype");
+rdfs_term!(rdfs_Class, "Class");
+rdfs_term!(
+    rdfs_ContainerMembershipProperty,
+    "ContainerMembershipProperty"
+);
+
+macro_rules! T {
+    ($s:expr,$p:expr,$o:expr $(,)?) => {
+        TriplePattern {
+            subject: $s,
+            predicate: $p,
+            object: $o,
+        }
+    };
+}
 
 #[derive(Debug)]
 struct EntailmentRule<'a> {
@@ -53,219 +101,268 @@ impl<'a> EntailmentRule<'a> {
         }
     }
 
-    /// Derive all [TriplePattern]s where the predicate is a direct subproperty of the predicate in the given [TriplePattern].
-    fn entail_subproperties(
-        TriplePattern {
-            subject,
-            predicate,
-            object,
-        }: &TriplePattern,
-    ) -> Vec<TriplePattern> {
-        if let NamedNodePattern::NamedNode(node) = predicate
-            && let subproperties = get_subproperties(node.as_str())
-            && !subproperties.is_empty()
-        {
-            subproperties
-                .into_iter()
-                .map(|p| TriplePattern {
-                    subject: subject.clone(),
-                    predicate: NamedNodePattern::NamedNode(NamedNode::new_unchecked(*p)),
-                    object: object.clone(),
-                })
-                .collect()
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Derive all [TriplePattern]s where the subject is a direct subclasses of the subject in the given [TriplePattern].
-    fn entail_subject_type(
-        TriplePattern {
-            subject,
-            predicate,
-            object,
-        }: &TriplePattern,
-    ) -> Vec<TriplePattern> {
-        if let TermPattern::NamedNode(node) = subject
-            && let Some(subclasses) = IMMEDIATE_SUBCLASSES.get(node.as_str())
-        {
-            subclasses
-                .into_iter()
-                .map(|s| TriplePattern {
-                    subject: TermPattern::NamedNode(NamedNode::new_unchecked(*s)),
-                    predicate: predicate.clone(),
-                    object: object.clone(),
-                })
-                .collect()
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Derive all [TriplePattern]s where the object is a direct subclasses of the subject in the given [TriplePattern].
-    fn entail_object_type(
-        TriplePattern {
-            subject,
-            predicate,
-            object,
-        }: &TriplePattern,
-    ) -> Vec<TriplePattern> {
-        if let TermPattern::NamedNode(node) = object
-            && let Some(subclasses) = IMMEDIATE_SUBCLASSES.get(node.as_str())
-        {
-            subclasses
-                .into_iter()
-                .map(|s| TriplePattern {
-                    subject: subject.clone(),
-                    predicate: predicate.clone(),
-                    object: TermPattern::NamedNode(NamedNode::new_unchecked(*s)),
-                })
-                .collect()
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Return all items for which the given type can be derived. Subclasses of the given type are not considered.
-    fn rdf_type_plan(
+    fn try_derive(
         &self,
-        var: &Variable,
-        rdf_type: &str,
-    ) -> DFResult<RdfFusionLogicalPlanBuilder> {
-        // Create a pattern to find explicitly declared instances.
-        let mut plan = self.builder.create_pattern(
-            self.active_graph.clone(),
-            self.graph_variables.cloned(),
-            TriplePattern {
-                subject: TermPattern::Variable(var.clone()),
-                predicate: NamedNodePattern::NamedNode(NamedNode::new_unchecked(rdf!(
-                    "type"
-                ))),
-                object: TermPattern::NamedNode(NamedNode::new_unchecked(rdf_type)),
-            },
-        );
-        // Infer instances from the domains of properties.
-        for property in properties_with_domain(rdf_type) {
-            plan = plan.union(
-                self.builder
-                    .create_pattern(
-                        self.active_graph.clone(),
-                        self.graph_variables.cloned(),
-                        TriplePattern {
-                            subject: TermPattern::Variable(var.clone()),
-                            predicate: NamedNodePattern::NamedNode(
-                                NamedNode::new_unchecked(*property),
-                            ),
-                            object: TermPattern::BlankNode(BlankNode::default()),
-                        },
-                    )
-                    .build()?,
-            )?;
-        }
-        // Infer instances from the ranges of properties.
-        for property in properties_with_range(rdf_type) {
-            plan = plan.union(
-                self.builder
-                    .create_pattern(
-                        self.active_graph.clone(),
-                        self.graph_variables.cloned(),
-                        TriplePattern {
-                            subject: TermPattern::BlankNode(BlankNode::default()),
-                            predicate: NamedNodePattern::NamedNode(
-                                NamedNode::new_unchecked(*property),
-                            ),
-                            object: TermPattern::Variable(var.clone()),
-                        },
-                    )
-                    .build()?,
-            )?;
-        }
-        Ok(plan)
-    }
-
-    fn try_rewrite_with_entailment(&self, triple: &TriplePattern) {
+        triple: &TriplePattern,
+    ) -> Option<DFResult<RdfFusionLogicalPlanBuilder>> {
         /*
         These are the entailed patterns from https://www.w3.org/TR/rdf11-mt/#patterns-of-rdfs-entailment-informative.
         To rewrite queries for RDFS entailment, we add the results from the patterns that entail these patterns
         iff these patterns don't already produce those results.
         */
-        match triple {
+        Some(match triple {
             // RDFS 1
             TriplePattern {
-                subject,
+                subject: TermPattern::Variable(s),
                 predicate: NamedNodePattern::NamedNode(p),
                 object: TermPattern::NamedNode(o),
-            } if p.as_str() == rdf!("type") && o.as_str() == rdfs!("Datatype") => {}
-            // RDFS 2
-            TriplePattern {
-                subject,
-                predicate: NamedNodePattern::NamedNode(p),
-                object,
-            } if p.as_str() == rdf!("type") => {}
-            // RDFS 3
-            TriplePattern {
-                subject,
-                predicate: NamedNodePattern::NamedNode(p),
-                object,
-            } if p.as_str() == rdf!("type") => {}
-            // RDFS 4a
+            } if p.as_str() == rdf!("type") && o.as_str() == rdfs!("Datatype") => {
+                // FIXME RDFS 1 returns nothing! It should return all the IRIs for which we know a datatype.
+                self.builder.create_values(
+                    &[s.clone()],
+                    &[vec![/* I should hold all the IRIs as GroundTerm::NamedNodes! */]],
+                )
+            }
+            // RDFS 4a // RDFS 4b
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object: TermPattern::NamedNode(o),
-            } if p.as_str() == rdf!("type") && o.as_str() == rdfs!("Resource") => {}
-            // RDFS 4b
-            TriplePattern {
-                subject,
-                predicate: NamedNodePattern::NamedNode(p),
-                object: TermPattern::NamedNode(o),
-            } if p.as_str() == rdf!("type") && o.as_str() == rdfs!("Resource") => {}
-            // RDFS 5
+            } if p.as_str() == rdf!("type") && o.as_str() == rdfs!("Resource") => {
+                let property =
+                    NamedNodePattern::Variable(Variable::new_unchecked("property"));
+
+                let rdfs4a = self.builder.create_pattern(
+                    self.active_graph.clone(),
+                    self.graph_variables.cloned(),
+                    T!(subject.clone(), property.clone(), blank!()),
+                );
+
+                let rdfs4b = self.builder.create_pattern(
+                    self.active_graph.clone(),
+                    self.graph_variables.cloned(),
+                    T!(blank!(), property.clone(), subject.clone()),
+                );
+
+                rdfs4b.build().and_then(|rdfs4b| rdfs4a.union(rdfs4b))
+            }
+            // RDFS 2 // RDFS 3
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
-            } if p.as_str() == rdfs!("subPropertyOf") => {}
+            } if p.as_str() == rdf!("type") => {
+                let property = Variable::new_unchecked("property");
+
+                let rdfs2 = self.builder.create_bgp(
+                    &self.active_graph,
+                    self.graph_variables,
+                    &[
+                        T!(
+                            TermPattern::Variable(property.clone()),
+                            rdfs_domain!(),
+                            object.clone()
+                        ),
+                        T!(
+                            subject.clone(),
+                            NamedNodePattern::Variable(property.clone()),
+                            blank!()
+                        ),
+                    ],
+                );
+
+                let rdfs3 = self.builder.create_bgp(
+                    &self.active_graph,
+                    self.graph_variables,
+                    &[
+                        T!(
+                            TermPattern::Variable(property.clone()),
+                            rdfs_range!(),
+                            object.clone()
+                        ),
+                        T!(
+                            blank!(),
+                            NamedNodePattern::Variable(property.clone()),
+                            subject.clone()
+                        ),
+                    ],
+                );
+
+                rdfs3.and_then(|rdfs3| rdfs2?.union(rdfs3.build()?))
+            }
             // RDFS 6
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
-            } if p.as_str() == rdfs!("subPropertyOf") && subject == object => {}
-            // RDFS 7
+            } if p.as_str() == rdfs!("subPropertyOf") && subject == object => {
+                Ok(self.builder.create_pattern(
+                    self.active_graph.clone(),
+                    self.graph_variables.cloned(),
+                    T!(
+                        subject.clone(),
+                        rdf_type!(),
+                        TermPattern::NamedNode(NamedNode::new_unchecked(rdf!(
+                            "Property"
+                        ))),
+                    ),
+                ))
+            }
+            // RDFS 13
             TriplePattern {
                 subject,
-                predicate,
+                predicate: NamedNodePattern::NamedNode(p),
+                object: TermPattern::NamedNode(o),
+            } if p.as_str() == rdfs!("subClassOf") && o.as_str() == rdfs!("Literal") => {
+                Ok(self.builder.create_pattern(
+                    self.active_graph.clone(),
+                    self.graph_variables.cloned(),
+                    T!(subject.clone(), rdf_type!(), rdfs_Datatype!()),
+                ))
+            }
+            // RDFS 5
+            TriplePattern {
+                subject,
+                predicate: NamedNodePattern::NamedNode(p),
                 object,
-            } => {}
+            } if p.as_str() == rdfs!("subPropertyOf") => {
+                let property = Variable::new_unchecked("property");
+
+                self.builder.create_bgp(
+                    &self.active_graph,
+                    self.graph_variables,
+                    &[
+                        T!(
+                            subject.clone(),
+                            rdfs_subPropertyOf!(),
+                            TermPattern::Variable(property.clone())
+                        ),
+                        T!(
+                            TermPattern::Variable(property.clone()),
+                            rdfs_subPropertyOf!(),
+                            object.clone()
+                        ),
+                    ],
+                )
+            }
             // RDFS 8
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object: TermPattern::NamedNode(o),
             } if p.as_str() == rdfs!("subClassOf") && o.as_str() == rdfs!("Resource") => {
+                Ok(self.builder.create_pattern(
+                    self.active_graph.clone(),
+                    self.graph_variables.cloned(),
+                    T!(subject.clone(), rdf_type!(), rdfs_Class!()),
+                ))
             }
             // RDFS 9
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
-            } if p.as_str() == rdf!("type") => {}
+            } if p.as_str() == rdf!("type") => {
+                let class = Variable::new_unchecked("class");
+
+                self.builder.create_bgp(
+                    &self.active_graph,
+                    self.graph_variables,
+                    &[
+                        T!(
+                            TermPattern::Variable(class.clone()),
+                            rdfs_subClassOf!(),
+                            object.clone()
+                        ),
+                        T!(
+                            subject.clone(),
+                            rdf_type!(),
+                            TermPattern::Variable(class.clone())
+                        ),
+                    ],
+                )
+            }
+            // RDFS 12
+            TriplePattern {
+                subject,
+                predicate: NamedNodePattern::NamedNode(p),
+                object: TermPattern::NamedNode(o),
+            } if p.as_str() == rdfs!("subPropertyOf")
+                && o.as_str() == rdfs!("member") =>
+            {
+                Ok(self.builder.create_pattern(
+                    self.active_graph.clone(),
+                    self.graph_variables.cloned(),
+                    T!(
+                        subject.clone(),
+                        rdf_type!(),
+                        rdfs_ContainerMembershipProperty!()
+                    ),
+                ))
+            }
             // RDFS 10
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
-            } if p.as_str() == rdfs!("subClassOf") && subject == object => {}
+            } if p.as_str() == rdfs!("subClassOf") && subject == object => {
+                Ok(self.builder.create_pattern(
+                    self.active_graph.clone(),
+                    self.graph_variables.cloned(),
+                    T!(subject.clone(), rdf_type!(), rdfs_Class!(),),
+                ))
+            }
             // RDFS 11
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
-            } if p.as_str() == rdfs!("subClassOf") => {}
-            // RDFS 12 and 13 are not covered!
-            _ => {}
-        }
+            } if p.as_str() == rdfs!("subClassOf") => {
+                let class = Variable::new_unchecked("class");
+
+                self.builder.create_bgp(
+                    &self.active_graph,
+                    self.graph_variables,
+                    &[
+                        T!(
+                            subject.clone(),
+                            rdfs_subClassOf!(),
+                            TermPattern::Variable(class.clone())
+                        ),
+                        T!(
+                            TermPattern::Variable(class.clone()),
+                            rdfs_subClassOf!(),
+                            object.clone()
+                        ),
+                    ],
+                )
+            }
+            // RDFS 7
+            TriplePattern {
+                subject,
+                predicate: NamedNodePattern::NamedNode(p),
+                object,
+            } => {
+                let property = Variable::new_unchecked("property");
+                self.builder.create_bgp(
+                    &self.active_graph,
+                    self.graph_variables,
+                    &[
+                        T!(
+                            TermPattern::Variable(property.clone()),
+                            rdfs_subPropertyOf!(),
+                            TermPattern::NamedNode(p.clone())
+                        ),
+                        T!(
+                            subject.clone(),
+                            NamedNodePattern::Variable(property.clone()),
+                            object.clone()
+                        ),
+                    ],
+                )
+            }
+            _ => None?,
+        })
     }
 }
 
