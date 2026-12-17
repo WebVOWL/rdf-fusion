@@ -98,22 +98,13 @@ impl Circle {
         const { assert!(VERTEX_COUNT > 2) }
         let angle_increment = 2.0 * PI / VERTEX_COUNT as f64;
 
-        // Points inside the circle's radius may fall outside of the approximation,
-        // so we push the radius outwards such that the approximation fully contains the circle.
+        // Points on the circle may fall outside a polygon whose vertices lie on the circle,
+        // so we push the vertices outwards until every edge touches the circle.
+        // The shortest distance from the center to an edge of a regular polygon
+        // is its circumradius times cos(PI / VERTEX_COUNT).
         // We only expand circles that encompass two or more points.
         if self.radius > 0.0 {
-            let v0 = coord! {
-                x: f64::cos(0.)*self.radius + self.center.x,
-                y: f64::sin(0.)*self.radius + self.center.y
-            };
-            let v1 = coord! {
-                x: f64::cos(angle_increment)*self.radius + self.center.x,
-                y: f64::sin(angle_increment)*self.radius + self.center.y
-            };
-            self.radius += self.radius
-                - f64::sqrt(
-                    self.radius.powi(2) - (Euclidean.distance(v0, v1) / 2.).powi(2),
-                );
+            self.radius /= f64::cos(angle_increment / 2.0);
         }
         Polygon::new(
             LineString::from(

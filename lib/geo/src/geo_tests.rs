@@ -371,16 +371,18 @@ async fn test_geo_aggregate_bounding_circle() -> Result<(), Box<dyn Error>> {
     ";
     let result = query_store(store_with_data().await?, query).await?;
     let polygon = parse_polygon_str(&result);
+    // The minimum bounding circle has center (9, 7) and radius sqrt(130),
+    // so the vertices of the octagon lie sqrt(130) / cos(PI / 8) from the center
     let expected = [
-        (21.26966, 7.0),
-        (17.67596, 15.67596),
-        (9.0, 19.26966),
-        (0.32403, 15.675960577113536),
-        (-3.2696611147682653, 7.000000000000002),
-        (0.3240394228864627, -1.6759605771135337),
-        (8.999999999999998, -5.269661114768265),
-        (17.675960577113532, -1.6759605771135373),
-        (21.269661114768265, 7.0),
+        (21.34117, 7.0),
+        (17.72652, 15.72652),
+        (9.0, 19.34117),
+        (0.27348, 15.72652),
+        (-3.34117, 7.0),
+        (0.27348, -1.72652),
+        (9.0, -5.34117),
+        (17.72652, -1.72652),
+        (21.34117, 7.0),
     ];
     assert_close(polygon.coords_iter(), &expected);
     Ok(())
