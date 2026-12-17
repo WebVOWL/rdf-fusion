@@ -1611,6 +1611,7 @@ async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
     let result4 = query_store(rewriting_store_with_data().await?, query7).await?;
     let answers4 = query_store(rewriting_store_with_data().await?, query8).await?;
     assert_eq!(result4, answers4);
+    Ok(())
 }
 async fn test_dimension_functions_return_integer_literals() -> Result<(), Box<dyn Error>>
 {
