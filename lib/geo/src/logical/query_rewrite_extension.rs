@@ -16,7 +16,6 @@ use rdf_fusion_common::{
     TermPattern::{self},
     TriplePattern, Variable,
 };
-use rdf_fusion_encoding::EncodingName;
 use rdf_fusion_extensions::RdfFusionContextView;
 
 use crate::logical::{
@@ -340,7 +339,7 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
                             .not_exists(plan.clone())?
                             .build()?;
 
-                        extended_plan.union(plan)?.distinct()?.build()
+                        extended_plan.filter(not_exists)?.union(plan)?.build()
                     })?;
 
                     // Don't rewrite any nodes inside a BGP.
