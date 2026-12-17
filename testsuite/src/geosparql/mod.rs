@@ -28,9 +28,7 @@ use rdf_fusion::common::{GraphName, RdfFormat};
 use rdf_fusion::encoding::QuadStorageEncodingName;
 use rdf_fusion::execution::RdfFusionContextBuilder;
 use rdf_fusion::storage::rdf_files::RdfFileSourceConfig;
-use rdf_fusion_geo::{
-    ENTAILMENT, NO_OPTS, REWRITING, RdfFusionGeoExt, RdfFusionGeoExtConfig,
-};
+use rdf_fusion_geo::{RdfFusionGeoExt, RdfFusionGeoExtConfig};
 pub use report::ComplianceReport;
 use std::collections::HashSet;
 
@@ -126,7 +124,7 @@ impl GeoSparqlTestSuiteBuilder {
             "The GeoSPARQL benchmark dataset is missing. Run `git submodule update --init` to check out testsuite/suites/geosparql-benchmark."
         );
 
-        let mut current_config = NO_OPTS;
+        let mut current_config = RdfFusionGeoExtConfig::no_opts();
 
         let store_factory = self.store_factory.unwrap_or_else(|| {
             delta_quads_store_factory(QuadStorageEncodingName::ObjectId)
@@ -153,9 +151,9 @@ impl GeoSparqlTestSuiteBuilder {
 
         for requirement in &REQUIREMENTS {
             let required_config = match requirement.extension {
-                Extension::RdfsEntailment => ENTAILMENT,
-                Extension::QueryRewrite => REWRITING,
-                _ => NO_OPTS,
+                Extension::RdfsEntailment => RdfFusionGeoExtConfig::entailment(),
+                Extension::QueryRewrite => RdfFusionGeoExtConfig::rewriting(),
+                _ => RdfFusionGeoExtConfig::no_opts(),
             };
             if required_config != current_config {
                 current_config = required_config;

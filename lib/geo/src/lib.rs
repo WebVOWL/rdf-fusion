@@ -73,11 +73,6 @@ pub mod __private {
     pub use rdf_fusion_encoding::RdfFusionEncodings;
 }
 
-pub const NO_OPTS: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(false, false);
-pub const REWRITING: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(true, false);
-pub const ENTAILMENT: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(false, true);
-pub const ALL_OPTS: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(true, true);
-
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
 pub struct RdfFusionGeoExtConfig {
     use_rewriting: bool,
@@ -85,10 +80,38 @@ pub struct RdfFusionGeoExtConfig {
 }
 
 impl RdfFusionGeoExtConfig {
-    pub const fn new(use_rewriting: bool, use_entailment: bool) -> Self {
+    pub const fn new(use_entailment: bool, use_rewriting: bool) -> Self {
         Self {
-            use_rewriting,
             use_entailment,
+            use_rewriting,
+        }
+    }
+    /// Preset config with all optional features disabled.
+    pub const fn no_opts() -> Self {
+        Self {
+            use_entailment: false,
+            use_rewriting: false,
+        }
+    }
+    /// Preset config with only the query rewriting feature enabled.
+    pub const fn rewriting() -> Self {
+        Self {
+            use_entailment: false,
+            use_rewriting: true,
+        }
+    }
+    /// Preset config with only the RDFS entailment feature enabled.
+    pub const fn entailment() -> Self {
+        Self {
+            use_entailment: true,
+            use_rewriting: false,
+        }
+    }
+    /// Preset config with all optional features enabled.
+    pub const fn all_opts() -> Self {
+        Self {
+            use_entailment: true,
+            use_rewriting: true,
         }
     }
 }

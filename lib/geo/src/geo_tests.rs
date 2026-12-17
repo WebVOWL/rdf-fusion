@@ -2,10 +2,7 @@
 
 use crate::constants::crs::{CRS84, WGS84};
 use crate::util::projections::to_wm;
-use crate::{
-    ENTAILMENT, NO_OPTS, REWRITING, RdfFusionGeoExt, RdfFusionGeoExtConfig, WktLiteral,
-    parse_wkt_literal,
-};
+use crate::{RdfFusionGeoExt, RdfFusionGeoExtConfig, WktLiteral, parse_wkt_literal};
 use futures::StreamExt;
 use geo::{Coord, CoordsIter, Polygon, coord, point};
 use geo_traits::to_geo::ToGeoGeometry;
@@ -175,16 +172,16 @@ async fn store_with_data() -> Result<Store, Box<dyn Error>> {
 }
 
 async fn rewriting_store_with_data() -> Result<Store, Box<dyn Error>> {
-    store_with_config(DATA, REWRITING).await
+    store_with_config(DATA, RdfFusionGeoExtConfig::rewriting()).await
 }
 
 async fn entailment_store_with_data() -> Result<Store, Box<dyn Error>> {
-    store_with_config(DATA, ENTAILMENT).await
+    store_with_config(DATA, RdfFusionGeoExtConfig::entailment()).await
 }
 
 /// Creates a store with the GeoSPARQL extension and the given Turtle data.
 async fn store_with(data: &str) -> Result<Store, Box<dyn Error>> {
-    store_with_config(data, NO_OPTS).await
+    store_with_config(data, RdfFusionGeoExtConfig::no_opts()).await
 }
 
 /// Creates a store with the GeoSPARQL extension, the given Turtle data, and the given configuration.
@@ -239,16 +236,6 @@ async fn query_store(store: Store, query: &str) -> Result<String, Box<dyn Error>
     let mut result_buffer = Vec::new();
     result
         .write(&mut result_buffer, QueryResultsFormat::Csv)
-        .await?;
-    let result = String::from_utf8(result_buffer)?;
-    Ok(result)
-}
-
-async fn query_store_xml(store: Store, query: &str) -> Result<String, Box<dyn Error>> {
-    let result = store.query(format!("{PREFIXES}\n{query}").as_str()).await?;
-    let mut result_buffer = Vec::new();
-    result
-        .write(&mut result_buffer, QueryResultsFormat::Xml)
         .await?;
     let result = String::from_utf8(result_buffer)?;
     Ok(result)
