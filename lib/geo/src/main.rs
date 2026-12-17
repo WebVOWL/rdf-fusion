@@ -2,7 +2,7 @@ use anyhow::{Context, bail};
 use clap::Parser;
 use env_logger::Env;
 use glob::glob;
-use log::{debug, info, warn};
+use log::{debug, error, info, warn};
 use rdf_fusion_execution::results::{
     QueryResultsFormat, QueryResultsParser, QueryResultsSerializer,
     ReaderQueryResultsParserOutput,
@@ -155,15 +155,20 @@ pub async fn main() {
             .unwrap_or_default()
             .as_secs_f32();
 
-        if query_response.status() != StatusCode::OK {
-            warn!(
-                "Status: {} | Headers: {:?}",
-                query_response.status(),
-                query_response.headers()
-            );
-        }
+        let status = query_response.status();
+        let reponse_txt = query_response
+            .text()
+            .await
+            .expect("getting response text should succeed");
 
-        let reponse_txt = query_response.text().await.unwrap();
+        if status != StatusCode::OK {
+            let err_msg = format!("{status}: {reponse_txt}");
+            if status.is_server_error() {
+                error!("{err_msg}");
+            } else {
+                warn!("{err_msg}")
+            }
+        }
 
         debug!("Response:\n{reponse_txt}\n");
 
