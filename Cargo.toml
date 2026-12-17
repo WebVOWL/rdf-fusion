@@ -121,12 +121,16 @@
     # Upstream Oxigraph dependencies
 
     oxiri="0.2"
-    oxrdf="0.3"
-    oxrdfio={version="0.2", features=["async-tokio"]}
-    oxttl="0.2"
-    sparesults={version="0.3", features=["async-tokio"]}
-    spareval="0.2"
-    spargebra="0.4"
+    oxrdf={git="https://github.com/WebVOWL/oxigraph"}
+    oxrdfio={git="https://github.com/WebVOWL/oxigraph", features=[
+      "async-tokio",
+    ]}
+    oxttl={git="https://github.com/WebVOWL/oxigraph"}
+    sparesults={git="https://github.com/WebVOWL/oxigraph", features=[
+      "async-tokio",
+    ]}
+    spareval={git="https://github.com/WebVOWL/oxigraph"}
+    spargebra={git="https://github.com/WebVOWL/oxigraph"}
 
     # Internal dependencies
     rdf-fusion={version="=0.4.0-dev", path="lib/rdf-fusion"}
