@@ -1,11 +1,14 @@
-use datafusion::logical_expr::Expr;
-use rdf_fusion::logical::RdfFusionLogicalPlanBuilder;
+use datafusion::logical_expr::{Expr, Extension, LogicalPlan};
+use rdf_fusion::logical::{
+    RdfFusionLogicalPlanBuilder, bgp::BgpNode, quad_pattern::QuadPatternNode,
+};
 use rdf_fusion_common::{
     DFResult, NamedNode, NamedNodePattern, TermPattern, TriplePattern, Variable,
 };
 use rdf_fusion_extensions::functions::FunctionName;
 
 pub use crate::logical::query_rewrite_extension::geo_relation_rewrite_rule;
+pub use crate::logical::rdfs_entailment_extension::geo_rdfs_entailment_rule;
 
 /// Adds the prefix `http://www.opengis.net/ont/geosparql#` to an expression.
 macro_rules! geo {
@@ -33,7 +36,43 @@ macro_rules! make_str_matcher {
     };
 }
 
+/// Adds the prefix `http://www.opengis.net/ont/sf#` to an expression.
+macro_rules! sf {
+    ($e:expr) => {
+        concat!("http://www.opengis.net/ont/sf#", $e)
+    };
+}
+
+/// Adds the prefix `http://www.opengis.net/ont/gml#` to an expression.
+macro_rules! gml {
+    ($e:expr) => {
+        concat!("http://www.opengis.net/ont/gml#", $e)
+    };
+}
+
+/// Adds the prefix `http://www.w3.org/2001/XMLSchema#` to an expression.
+macro_rules! xsd {
+    ($e:expr) => {
+        concat!("http://www.w3.org/2001/XMLSchema#", $e)
+    };
+}
+
+/// Adds the prefix `http://www.w3.org/1999/02/22-rdf-syntax-ns#` to an expression.
+macro_rules! rdf {
+    ($e:expr) => {
+        concat!("http://www.w3.org/1999/02/22-rdf-syntax-ns#", $e)
+    };
+}
+
+/// Adds the prefix `http://www.w3.org/2000/01/rdf-schema#` to an expression.
+macro_rules! rdfs {
+    ($e:expr) => {
+        concat!("http://www.w3.org/2000/01/rdf-schema#", $e)
+    };
+}
+
 #[macro_use]
+mod rdfs_data;
 mod query_rewrite_extension;
 mod rdfs_entailment_extension;
 
@@ -69,4 +108,13 @@ fn create_custom_function_expr(
             arguments,
         )?
         .build()
+}
+
+// TODO: This was copied from lib\logical\src\lowering.rs but it should be made public somewhere.
+fn is_bgp_or_quad_pattern(plan: &LogicalPlan) -> bool {
+    let LogicalPlan::Extension(Extension { node }) = plan else {
+        return false;
+    };
+    let node = node.as_any();
+    node.is::<BgpNode>() || node.is::<QuadPatternNode>()
 }

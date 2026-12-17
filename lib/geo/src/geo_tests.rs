@@ -185,16 +185,6 @@ async fn entailment_store_with_data() -> Result<Store, Box<dyn Error>> {
     store_with_config(DATA, RdfFormat::Turtle, ENTAILMENT).await
 }
 
-async fn store_with_compliance_benchmark_data(
-    config: RdfFusionGeoExtConfig,
-) -> Result<Store, Box<dyn Error>> {
-    let path = "C:/Users/emils/Desktop/SW9/Projekt/rdf-fusion/testsuite/suites/geosparql-benchmark/src/main/resources/gsb_dataset/dataset.rdf";
-    let bytes = tokio::fs::read(path)
-        .await
-        .expect(format!("Could not find {}", path).as_str());
-    store_with_config(&String::from_utf8(bytes)?, RdfFormat::RdfXml, config).await
-}
-
 /// Creates a store with the GeoSPARQL extension and the given Turtle data.
 async fn store_with(data: &str, format: RdfFormat) -> Result<Store, Box<dyn Error>> {
     store_with_config(data, format, NO_OPTS).await
@@ -1566,77 +1556,9 @@ async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
         FILTER(geof:sfWithin(?right, ?o1))
     } ORDER BY ?s1
     ";
-    println!("Logical plan form a graph wit huge nodes");
     let result4 = query_store(rewriting_store_with_data().await?, query7).await?;
-    println!("Finding da answars :3");
     let answers4 = query_store(rewriting_store_with_data().await?, query8).await?;
     assert_eq!(result4, answers4);
-
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn test_sf_within_query_rewrite_compliance() -> Result<(), Box<dyn Error>> {
-    let query = "
-        PREFIX my: <http://example.org/ApplicationSchema#>
-        PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-        SELECT ?f
-        WHERE {
-            my:G geo:sfEquals ?f
-        }
-        ORDER BY ?f";
-    let answers = r#"
-<sparql xmlns="http://www.w3.org/2005/sparql-results#">
- <head>
-  <variable name="f"/>
- </head>
- <results distinct="false" ordered="true">
-  <result>
-   <binding name="f"><uri>http://example.org/ApplicationSchema#G</uri></binding>
-  </result>
-  <result>
-   <binding name="f"><uri>http://example.org/ApplicationSchema#GExactGeom</uri></binding>
-  </result>
- </results>
-</sparql>
-"#;
-
-    let result = query_store_xml(
-        store_with_compliance_benchmark_data(REWRITING).await?,
-        query,
-    )
-    .await?;
-    assert_eq!(result, answers);
-
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn test_sf_equals_top_query() -> Result<(), Box<dyn Error>> {
-    let query = "
-        PREFIX my: <http://example.org/ApplicationSchema#>
-        PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-        SELECT ?f
-        WHERE {
-            my:A geo:sfEquals ?f
-        }";
-    let answers = r#"
-<sparql xmlns="http://www.w3.org/2005/sparql-results#">
- <head>
-  <variable name="f"/>
- </head>
- <results distinct="false" ordered="true">
-  <result>
-   <binding name="f"><uri>http://example.org/ApplicationSchema#A</uri></binding>
-  </result>
- </results>
-</sparql>
-"#;
-
-    let result =
-        query_store_xml(store_with_compliance_benchmark_data(NO_OPTS).await?, query)
-            .await?;
-    assert_eq!(result, answers);
 
     Ok(())
 }

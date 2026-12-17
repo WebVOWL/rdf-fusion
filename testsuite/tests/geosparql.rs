@@ -24,6 +24,16 @@ const UNSUPPORTED_REQUIREMENTS: [u8; 0] = [
     // 30, // QRW: rcc8-query-rewrite
 ];
 
+/*
+29-5 ehCovers misses G
+29-6 ehCoveredBy returns nothing, should get A
+30-2 rcc8dc misses E
+30-5 rcc8tppi should get only B, gets A, F, and G as well
+30-6 rcc8tpp should get only B, gets A, F, and G as well
+30-7 rcc8ntpp should get only G, gets A also
+30-8 rcc8ntppi should get only G, gets A also
+ */
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn geosparql_compliance_benchmark() -> Result<()> {
     GeoSparqlTestSuiteBuilder::new()

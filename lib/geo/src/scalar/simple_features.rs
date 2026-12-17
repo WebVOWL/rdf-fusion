@@ -57,11 +57,11 @@ impl GeoRelationOp for SimpleFeatures {
     fn get_specs(&self) -> &[&'static str] {
         match self {
             Self::Contains => &["T*****FF*"],
-            Self::Crosses => &["T*T***T**"],
+            Self::Crosses => &["0*T***T**", "T*T***T**"],
             Self::Disjoint => &["FF*FF****"],
             Self::Equals => &["TFFFTFFFT"],
             Self::Intersects => &["T********", "*T*******", "***T*****", "****T****"],
-            Self::Overlaps => &["T*T***T**"],
+            Self::Overlaps => &["1*T***T**", "T*T***T**"],
             Self::Touches => &["FT*******", "F**T*****", "F***T****"],
             Self::Within => &["T*F**F***"],
         }

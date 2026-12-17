@@ -3,7 +3,7 @@ use std::sync::Arc;
 use datafusion::{
     common::tree_node::{Transformed, TreeNode, TreeNodeRecursion},
     config::ConfigOptions,
-    logical_expr::{Extension, LogicalPlan},
+    logical_expr::LogicalPlan,
     optimizer::AnalyzerRule,
 };
 use rdf_fusion::logical::{
@@ -16,9 +16,12 @@ use rdf_fusion_common::{
     TermPattern::{self},
     TriplePattern, Variable,
 };
+use rdf_fusion_encoding::EncodingName;
 use rdf_fusion_extensions::RdfFusionContextView;
 
-use crate::logical::{create_custom_function_expr, predicate_pattern};
+use crate::logical::{
+    create_custom_function_expr, is_bgp_or_quad_pattern, predicate_pattern,
+};
 
 /// Generates a function with a match-statement based on the &strs provided.
 ///
@@ -193,7 +196,13 @@ impl<'a> RelationRewriteRule<'a> {
         iri: &str,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         // This rule is the same as the one above, just with the variables swapped!
-        self.feature_geometry_plan(so2, so1, iri)
+        let g2 = &TermPattern::Variable(Variable::new_unchecked("g2"));
+
+        self.has_default_geometry_plan(so2, g2).join(
+            self.geometry_geometry_plan(so1, g2, iri)?.build()?,
+            SparqlJoinType::Inner,
+            None,
+        )
     }
 
     /// Return any pairs of `geo:SpatialObject`s whose literal representations fulfill the predicate given by the IRI.
@@ -243,12 +252,13 @@ impl<'a> RelationRewriteRule<'a> {
             projection.push(so2.clone());
         }
 
-        feature_feature
+        let plan = feature_feature
             .union(feature_geometry.build()?)?
             .union(geometry_feature.build()?)?
             .union(geometry_geometry.build()?)?
             .project(projection.as_slice())?
-            .distinct()
+            .distinct()?;
+        Ok(plan)
     }
 
     fn try_transform_bgp(
@@ -271,7 +281,7 @@ impl<'a> RelationRewriteRule<'a> {
             plan_extensions
                 .into_iter()
                 .filter_map(|plan| self.try_transform_quad(plan))
-                .reduce(|lhs, rhs| lhs?.union(rhs?.build()?))
+                .reduce(|lhs, rhs| lhs?.join(rhs?.build()?, SparqlJoinType::Inner, None))
         } else {
             None
         }
@@ -330,7 +340,7 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
                             .not_exists(plan.clone())?
                             .build()?;
 
-                        extended_plan.filter(not_exists)?.union(plan)?.build()
+                        extended_plan.union(plan)?.distinct()?.build()
                     })?;
 
                     // Don't rewrite any nodes inside a BGP.
@@ -357,13 +367,4 @@ pub fn geo_relation_rewrite_rule(
         None,
         // TODO: Get these from somewhere
     ))
-}
-
-// TODO: This was copied from lib\logical\src\lowering.rs but it should be made public somewhere.
-fn is_bgp_or_quad_pattern(plan: &LogicalPlan) -> bool {
-    let LogicalPlan::Extension(Extension { node }) = plan else {
-        return false;
-    };
-    let node = node.as_any();
-    node.is::<BgpNode>() || node.is::<QuadPatternNode>()
 }

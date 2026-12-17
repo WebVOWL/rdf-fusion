@@ -35,6 +35,7 @@ pub mod util;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::TypedFamilyRef;
 use rdf_fusion_execution::RdfFusionContextBuilder;
+use rdf_fusion_extensions::FnAnalyzerRule;
 
 pub use crate::aggregate::{
     geo_bounding_box_udaf, geo_bounding_circle_udaf, geo_centroid_udaf,
@@ -44,7 +45,7 @@ pub use crate::encoding::{
     GeometryFamily, GeometryFamilyArray, GeometryFormat, GeometryKind, ReprojectToCrs84,
     WktLiteral, parse_geojson, parse_gml, parse_kml, parse_wkt, parse_wkt_literal,
 };
-use crate::logical::geo_relation_rewrite_rule;
+use crate::logical::{geo_rdfs_entailment_rule, geo_relation_rewrite_rule};
 pub use crate::scalar::{
     GeoRelationOp, ModularUDFImpl, eh_contains_udf, eh_covered_by_udf, eh_covers_udf,
     eh_disjoint_udf, eh_equals_udf, eh_inside_udf, eh_meet_udf, eh_overlap_udf,
@@ -80,14 +81,14 @@ pub const ALL_OPTS: RdfFusionGeoExtConfig = RdfFusionGeoExtConfig::new(true, tru
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
 pub struct RdfFusionGeoExtConfig {
     use_rewriting: bool,
-    _use_entailment: bool,
+    use_entailment: bool,
 }
 
 impl RdfFusionGeoExtConfig {
-    pub const fn new(use_rewriting: bool, _use_entailment: bool) -> Self {
+    pub const fn new(use_rewriting: bool, use_entailment: bool) -> Self {
         Self {
             use_rewriting,
-            _use_entailment,
+            use_entailment,
         }
     }
 }
@@ -104,7 +105,15 @@ impl RdfFusionGeoExt for RdfFusionContextBuilder {
     where
         Self: Sized,
     {
-        let mut builder = self
+        let mut analyzer_rules: Vec<FnAnalyzerRule> = Vec::new();
+        if config.use_rewriting {
+            analyzer_rules.push(geo_relation_rewrite_rule);
+        }
+        if config.use_entailment {
+            analyzer_rules.push(geo_rdfs_entailment_rule);
+        }
+
+        let builder = self
             .with_scalar_functions(
                 vec![
                     eh_contains_udf,
@@ -194,11 +203,8 @@ impl RdfFusionGeoExt for RdfFusionContextBuilder {
                 .map(Box::new)
                 .collect(),
             )
-            .with_typed_families(vec![TypedFamilyRef::new::<GeometryFamily>()]);
-
-        if config.use_rewriting {
-            builder = builder.with_analyzer_rules(vec![geo_relation_rewrite_rule]);
-        }
+            .with_typed_families(vec![TypedFamilyRef::new::<GeometryFamily>()])
+            .with_analyzer_rules(analyzer_rules);
 
         Ok(builder)
     }
