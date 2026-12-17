@@ -1600,6 +1600,8 @@ async fn test_sf_within_query_rewrite() -> Result<(), Box<dyn Error>> {
     assert_eq!(result4, answers4);
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn test_dimension_functions_return_integer_literals() -> Result<(), Box<dyn Error>>
 {
     let store = store_with(
