@@ -25,6 +25,7 @@ use rdf_fusion::storage::delta::{DeltaQuadsStorageBuilder, LoadMode};
 use rdf_fusion::storage::parquet::ParquetQuadStorage;
 use rdf_fusion::store::Store;
 use rdf_fusion_extensions::storage::QuadStorage;
+use rdf_fusion_geo::RdfFusionGeoExt;
 use std::env;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -192,13 +193,14 @@ async fn create_store(args: &Args) -> anyhow::Result<Store> {
         }
     };
 
-    let context = RdfFusionContextBuilder::new()
+    let store = RdfFusionContextBuilder::new()
         .with_storage(storage)
         .with_runtime_env(Some(runtime_env))
         .with_session_config(Some(session_config))
-        .build()
-        .context("Failed to create RDF Fusion Context")?;
-    Ok(Store::new(context))
+        .with_geo()?
+        .try_into()
+        .context("Failed to create RDF Fusion Store")?;
+    Ok(store)
 }
 
 /// Creates the session config of the CLI for a store at `location` that executes `command`.

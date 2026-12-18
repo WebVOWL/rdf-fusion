@@ -1,0 +1,10 @@
+PREFIX y2g: <http://kr.di.uoa.gr/yago2geo/ontology/>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+SELECT ?s1 ?s2 WHERE {
+    ?s1 geo:hasGeometry/geo:asWKT ?o1 . 
+    ?s1 a y2g:OSM_lake .
+    ?s2 geo:hasGeometry/geo:asWKT ?o2 . 
+    ?s2 a y2g:OSM_park .
+    FILTER(geof:sfOverlaps(?o1,?o2))
+}
