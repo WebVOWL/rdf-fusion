@@ -3,7 +3,9 @@ use rdf_fusion::execution::results::QueryResultsFormat;
 use rdf_fusion::storage::rdf_files::RdfFileScanOptions;
 use rdf_fusion::store::Store;
 use rdf_fusion::{common::RdfFormat, execution::RdfFusionContextBuilder};
-use rdf_fusion_geo::{GeoRelationOp, NO_OPTS, RdfFusionGeoExt, geo_modular_udf};
+use rdf_fusion_geo::{
+    GeoRelationOp, RdfFusionGeoExt, RdfFusionGeoExtConfig, geo_modular_udf,
+};
 use std::fmt::{Debug, Display, Formatter};
 
 // Make our custom functions.
@@ -16,7 +18,7 @@ pub async fn main() -> anyhow::Result<()> {
     // our functions operate on, and register our custom functions.
     let store: Store = RdfFusionContextBuilder::new()
         .in_memory()
-        .with_geo(NO_OPTS)?
+        .with_geo(RdfFusionGeoExtConfig::no_opts())?
         .with_scalar_functions(
             vec![custom_geo_function1, custom_geo_function2]
                 .into_iter()
