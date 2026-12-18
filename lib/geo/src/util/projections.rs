@@ -11,14 +11,14 @@ use crate::constants::{
 };
 
 // Whether or not the axis order or coordinates should be normalized
-#[derive(PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum AxisOrder {
     Standard, // (X,Y), (Lon,Lat)   <-  Don't normalize when projecting
     Reversed, // (Y,X), (Lat,Lon)   <-  Do normalize when projecting
 }
 
 // What kind of mathematical model should be used for calculations
-#[derive(PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Model {
     Plane,
     Sphere,
@@ -75,14 +75,20 @@ fn transform_crs(
     if crs_from == crs_to {
         Ok(g)
     } else {
-        if crs_from.1 == AxisOrder::Reversed {
-            flip_axis_order(&mut g);
-        }
+        // if crs_from.1 == AxisOrder::Reversed {
+        //     flip_axis_order(&mut g);
+        // }
         g.transform_crs_to_crs(crs_from.0, crs_to.0)
-            .or_else(|err| exec_err!("CRS conversion failed: {err}"))?;
-        if crs_to.1 == AxisOrder::Reversed {
-            flip_axis_order(&mut g);
-        }
+            .or_else(|err| {
+                exec_err!(
+                    "CRS conversion from '{:?}' to '{:?}' failed: {err}",
+                    crs_from,
+                    crs_to
+                )
+            })?;
+        // if crs_to.1 == AxisOrder::Reversed {
+        //     flip_axis_order(&mut g);
+        // }
         Ok(g)
     }
 }
