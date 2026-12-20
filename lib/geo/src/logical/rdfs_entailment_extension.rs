@@ -1,23 +1,21 @@
 use std::sync::Arc;
 
 use datafusion::{
-    common::tree_node::{Transformed, TreeNode, TreeNodeRecursion},
+    common::tree_node::{Transformed, TreeNode},
     config::ConfigOptions,
-    logical_expr::{Extension, LogicalPlan},
+    logical_expr::LogicalPlan,
     optimizer::AnalyzerRule,
 };
 
 use rdf_fusion::logical::{
-    RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext, bgp::BgpNode,
-    join::SparqlJoinType, quad_pattern::QuadPatternNode,
+    RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext,
+    quad_pattern::QuadPatternNode,
 };
 use rdf_fusion_common::{
     ActiveGraph, BlankNode, DFResult, NamedNode, NamedNodePattern, TermPattern,
     TriplePattern, Variable,
 };
 use rdf_fusion_extensions::RdfFusionContextView;
-
-use crate::logical::distinct_union;
 
 // GeoSPARQL 1.1's requirement 47 wants full support for RDFS entailment.
 // Requirements 48 and 49 can be implemnented independently just by rewriting queries.
@@ -363,172 +361,24 @@ impl<'a> EntailmentRule<'a> {
         })
     }
 
-    fn rewrite_bgp(&self, plan: LogicalPlan) -> DFResult<Transformed<LogicalPlan>> {
-        if let LogicalPlan::Extension(ext) = plan.clone()
-            && let Some(bgp) = ext.node.as_any().downcast_ref::<BgpNode>()
-        {
-            // Basic Graph Patterns join a bunch of sub-plans together. We need to replace only the ones we transform.
-            let mut plans = bgp
-                .patterns
-                .iter()
-                .cloned()
-                .map(|pattern| self.rewrite(pattern))
-                .collect::<DFResult<Vec<_>>>()?;
-
-            let derived_plans = plans
-                .extract_if(0.., |plan| plan.transformed)
-                .map(|plan| plan.data)
-                .collect::<Vec<_>>();
-
-            let mut derived_plans_iter = derived_plans.into_iter();
-            let extended_plan = derived_plans_iter
-                .next()
-                .map(|init| self.builder.create(Arc::new(init)));
-
-            extended_plan
-                .map(|mut extended_plan| {
-                    for derived_plan in derived_plans_iter {
-                        extended_plan = extended_plan.join(
-                            derived_plan,
-                            SparqlJoinType::Inner,
-                            None,
-                        )?;
-                    }
-                    // The nodes we didn't transform can stay in a BGP.
-                    if !plans.is_empty() {
-                        let residual_bgp = LogicalPlan::Extension(Extension {
-                            node: Arc::new(BgpNode::try_new(
-                                plans.iter().map(|plan| plan.data.clone()).collect(),
-                                vec![],
-                                None,
-                                vec![],
-                            )?),
-                        });
-                        extended_plan = extended_plan.join(
-                            residual_bgp,
-                            SparqlJoinType::Inner,
-                            None,
-                        )?;
-                    }
-
-                    extended_plan =
-                        extended_plan.decode_for_exprs(bgp.filters.as_slice())?;
-
-                    for expr in bgp.filters.clone() {
-                        extended_plan = extended_plan.filter(expr)?
-                    }
-                    extended_plan = extended_plan.project(
-                        bgp.columns_to_decode
-                            .clone()
-                            .into_iter()
-                            .map(|column| Variable::new_unchecked(column.name()))
-                            .collect::<Vec<_>>()
-                            .as_slice(),
-                    )?;
-
-                    Ok(Transformed::complete(extended_plan.build()?))
-                })
-                .unwrap_or_else(|| Ok(Transformed::no(plan)))
-        } else {
-            Ok(Transformed::no(plan))
-        }
-    }
-
-    fn rewrite_quad(&self, plan: LogicalPlan) -> DFResult<Transformed<LogicalPlan>> {
+    // transform_down not does provide the fine control needed to rewrite correctly, so we do the traversal ourselves.
+    fn rewrite(&self, plan: LogicalPlan) -> DFResult<Transformed<LogicalPlan>> {
         if let LogicalPlan::Extension(ref ext) = plan
             && let Some(quad) = ext.node.as_any().downcast_ref::<QuadPatternNode>()
             && let Some(derived) = self.try_derive(&quad.quad_pattern().triple_pattern)
         {
+            // Note that we only rewrite the derived plan and not the original to avoid an infinite loop.
             let rewritten_plan = self.rewrite(derived?.build()?)?;
             Ok(Transformed::complete(
-                distinct_union(self.builder.create(Arc::new(rewritten_plan.data)), plan)?
+                self.builder
+                    .create(Arc::new(rewritten_plan.data))
+                    .union(plan)?
+                    .distinct()?
                     .build()?,
             ))
         } else {
-            Ok(Transformed::no(plan))
-        }
-    }
-
-    // transform_down not does provide the fine control needed to rewrite correctly, so we do the traversal ourselves.
-    fn rewrite(&self, plan: LogicalPlan) -> DFResult<Transformed<LogicalPlan>> {
-        Ok(Transformed::no(plan))
-        /*if let LogicalPlan::Extension(ref ext) = plan
-            && let Some(bgp) = ext.node.as_any().downcast_ref::<BgpNode>()
-        {
-            if let Some(derived_plan) = self.try_derive_from_bgp(bgp) {
-                let transformed_plans = bgp
-                    .patterns
-                    .into_iter()
-                    .map(|pattern| self.rewrite(pattern))
-                    .collect::<DFResult<Vec<_>>>()?;
-                let (plans, transformed_plans): (Vec<_>, Vec<_>) = transformed_plans
-                    .into_iter()
-                    .partition_map(|transformed_plan| {
-                        if transformed_plan.transformed {
-                            Either::Right(transformed_plan.data)
-                        } else {
-                            Either::Left(transformed_plan.data)
-                        }
-                    });
-                if transformed_plans.is_empty() {
-                    Ok(Transformed::new(
-                        LogicalPlan::Extension(Extension {
-                            node: Arc::new(BgpNode::try_new(
-                                plans,
-                                bgp.filters,
-                                bgp.projection,
-                                bgp.columns_to_decode,
-                            )?),
-                        }),
-                        false,
-                        TreeNodeRecursion::Jump,
-                    ))
-                } else {
-                    let mut iter = transformed_plans.into_iter();
-                    let mut extended_plan = self.builder.create(Arc::new(
-                        iter.next().expect("Non-empty iterator should return Some"),
-                    ));
-                    for transformed_plan in iter {
-                        extended_plan = extended_plan.join(
-                            transformed_plan,
-                            SparqlJoinType::Inner,
-                            None,
-                        )?;
-                    }
-                    if !plans.is_empty() {
-                        extended_plan = extended_plan.join(
-                            LogicalPlan::Extension(Extension {
-                                node: Arc::new(BgpNode::try_new(
-                                    plans,
-                                    bgp.filters,
-                                    bgp.projection,
-                                    bgp.columns_to_decode,
-                                )?),
-                            }),
-                            SparqlJoinType::Inner,
-                            None,
-                        )?;
-                    }
-                    Ok(Transformed::complete(extended_plan.build()?))
-                }
-            } else {
-                Ok(Transformed::new(plan, false, TreeNodeRecursion::Jump))
-            }
-        } else if let LogicalPlan::Extension(ref ext) = plan
-            && let Some(quad) = ext.node.as_any().downcast_ref::<QuadPatternNode>()
-        {
-            if let Some(derived_plan) = self.try_derive_from_quad(quad) {
-                let final_plan = self
-                    .builder
-                    .create(Arc::new(plan))
-                    .union(self.rewrite(derived_plan?.build()?)?.data)?;
-                Ok(Transformed::complete(final_plan.build()?))
-            } else {
-                Ok(Transformed::no(plan))
-            }
-        } else {
             plan.map_children(|child| self.rewrite(child))
-        }*/
+        }
     }
 }
 
