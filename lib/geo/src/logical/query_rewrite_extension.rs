@@ -6,6 +6,7 @@ use datafusion::{
     logical_expr::LogicalPlan,
     optimizer::AnalyzerRule,
 };
+use itertools::{Either, Itertools};
 use rdf_fusion::logical::{
     RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext, bgp::BgpNode,
     join::SparqlJoinType, quad_pattern::QuadPatternNode,
@@ -19,7 +20,8 @@ use rdf_fusion_common::{
 use rdf_fusion_extensions::RdfFusionContextView;
 
 use crate::logical::{
-    create_custom_function_expr, is_bgp_or_quad_pattern, predicate_pattern,
+    create_custom_function_expr, distinct_union, is_bgp_or_quad_pattern,
+    predicate_pattern,
 };
 
 /// Generates a function with a match-statement based on the &strs provided.
@@ -267,20 +269,26 @@ impl<'a> RelationRewriteRule<'a> {
         if let LogicalPlan::Extension(ext) = plan
             && let Some(bgp_node) = ext.node.as_any().downcast_ref::<BgpNode>()
         {
-            let mut plan_extensions = Vec::new();
-            for pattern in bgp_node.patterns.iter() {
-                if let Err(err) = pattern.apply(|plan| {
-                    plan_extensions.push(plan);
-                    Ok(TreeNodeRecursion::Continue)
-                }) {
-                    return Some(Err(err));
-                };
-            }
-            // For each plan in the BGP, check if it's a QuadPatternNode and try to apply the rewriting.
-            plan_extensions
+            // Basic Graph Patterns join a bunch of sub-plans together. We need to replace only the ones we transform.
+            let (plans, transformed_plans): (
+                Vec<&LogicalPlan>,
+                Vec<DFResult<RdfFusionLogicalPlanBuilder>>,
+            ) = bgp_node.patterns.iter().partition_map(|plan| {
+                self.try_transform_quad(plan).map_or_else(
+                    || Either::Left(plan),
+                    |transformed_plan| Either::Right(transformed_plan),
+                )
+            });
+
+            // We only create a new plan if we managed to transform any sub-plans.
+            transformed_plans
                 .into_iter()
-                .filter_map(|plan| self.try_transform_quad(plan))
                 .reduce(|lhs, rhs| lhs?.join(rhs?.build()?, SparqlJoinType::Inner, None))
+                .map(|extended_plan| {
+                    plans.into_iter().fold(extended_plan, |lhs, rhs| {
+                        lhs?.join(rhs.clone(), SparqlJoinType::Inner, None)
+                    })
+                })
         } else {
             None
         }
@@ -302,7 +310,10 @@ impl<'a> RelationRewriteRule<'a> {
             && let Some(iri) = relational_operator(predicate.as_str())
         {
             // Build a plan for the associated query function.
-            Some(self.geometry_relation_plan(so1, so2, iri))
+            Some(self.geometry_relation_plan(so1, so2, iri).and_then(
+                // If the original plan already includes a result, don't include it again.
+                |transformed_plan| transformed_plan.union(plan.clone())?.distinct(),
+            ))
         } else {
             None
         }
@@ -332,16 +343,8 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
                     .try_transform_bgp(&plan)
                     .or_else(|| self.try_transform_quad(&plan))
                 {
-                    // If the original plan already includes a result, don't include it again.
-                    let final_plan = extended_plan.and_then(|extended_plan| {
-                        let not_exists = extended_plan
-                            .expr_builder_root()
-                            .not_exists(plan.clone())?
-                            .build()?;
-
-                        extended_plan.filter(not_exists)?.union(plan)?.build()
-                    })?;
-
+                    let final_plan = extended_plan?.build()?;
+                    // println!("{}", final_plan.display_indent());
                     // Don't rewrite any nodes inside a BGP.
                     Ok(Transformed::new(final_plan, true, TreeNodeRecursion::Jump))
                 } else {

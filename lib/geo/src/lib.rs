@@ -21,12 +21,62 @@
 //! All implemented functions are callable using the prefix `geof: <http://www.opengis.net/def/function/geosparql/>`,
 //! e.g. `geof:aggUnion(?geometries)`, as defined by the GeoSPARQL standard.
 
+/// Adds the prefix `http://www.opengis.net/ont/geosparql#` to an expression.
+macro_rules! geo {
+    ($e:expr) => {
+        concat!("http://www.opengis.net/ont/geosparql#", $e)
+    };
+}
+
+/// Adds the prefix `http://www.opengis.net/def/function/geosparql/` to an expression.
+macro_rules! geof {
+    ($e:expr) => {
+        concat!("http://www.opengis.net/def/function/geosparql/", $e)
+    };
+}
+
+/// Adds the prefix `http://www.opengis.net/ont/sf#` to an expression.
+macro_rules! sf {
+    ($e:expr) => {
+        concat!("http://www.opengis.net/ont/sf#", $e)
+    };
+}
+
+/// Adds the prefix `http://www.opengis.net/ont/gml#` to an expression.
+macro_rules! gml {
+    ($e:expr) => {
+        concat!("http://www.opengis.net/ont/gml#", $e)
+    };
+}
+
+/// Adds the prefix `http://www.w3.org/2001/XMLSchema#` to an expression.
+macro_rules! xsd {
+    ($e:expr) => {
+        concat!("http://www.w3.org/2001/XMLSchema#", $e)
+    };
+}
+
+/// Adds the prefix `http://www.w3.org/1999/02/22-rdf-syntax-ns#` to an expression.
+macro_rules! rdf {
+    ($e:expr) => {
+        concat!("http://www.w3.org/1999/02/22-rdf-syntax-ns#", $e)
+    };
+}
+
+/// Adds the prefix `http://www.w3.org/2000/01/rdf-schema#` to an expression.
+macro_rules! rdfs {
+    ($e:expr) => {
+        concat!("http://www.w3.org/2000/01/rdf-schema#", $e)
+    };
+}
+
 mod aggregate;
 pub mod constants;
 mod encoding;
 #[cfg(test)]
 mod geo_tests;
 mod logical;
+mod reasoning;
 mod scalar;
 #[cfg(test)]
 mod test_utils;
@@ -63,6 +113,10 @@ pub use crate::scalar::{
     rcc_dc_udf, rcc_ec_udf, rcc_eq_udf, rcc_ntpp_udf, rcc_ntppi_udf, rcc_po_udf,
     rcc_tpp_udf, rcc_tppi_udf, sf_contains_udf, sf_crosses_udf, sf_disjoint_udf,
     sf_equals_udf, sf_intersects_udf, sf_overlaps_udf, sf_touches_udf, sf_within_udf,
+};
+
+pub use crate::reasoning::{
+    RdfsConfig, RdfsConfigBuilder, RdfsEntailment, RdfsEntailmentScheme,
 };
 
 // Not public API. Used by the exported macros.

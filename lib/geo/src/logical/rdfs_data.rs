@@ -32,291 +32,294 @@ geo!(Geometry
                 sf:TIN
  */
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::LazyLock,
-};
+use crate::{RdfsEntailmentScheme, scheme_table_entry};
+use rdf_fusion_common::NamedNode;
+use std::collections::HashSet;
 
-macro_rules! sf_vec {
+macro_rules! geo_nodes {
     ($($e:expr),* $(,)?) => {
-        vec![$(sf!($e),)*]
+        [$(NamedNode::new_unchecked(geo!($e)),)*]
     };
 }
 
-macro_rules! gml_vec {
+macro_rules! sf_nodes {
     ($($e:expr),* $(,)?) => {
-        vec![$(gml!($e),)*]
+        [$(NamedNode::new_unchecked(sf!($e)),)*]
     };
 }
 
-/// Get the IRIs for the immediate subclasses of the given IRI.
-pub static IMMEDIATE_SUBCLASSES: LazyLock<HashMap<&str, Vec<&str>>> =
-    LazyLock::new(|| {
-        HashMap::from([
-            // SF
-            (
-                geo!("Geometry"),
-                sf_vec!(
-                    "Geometry",
-                    "Curve",
-                    "GeometryCollection",
-                    "Point",
-                    "Surface",
-                ),
-            ),
-            (sf!("Curve"), sf_vec!("LineString")),
-            (sf!("LineString"), sf_vec!("Line", "LinearRing")),
-            (
-                sf!("GeometryCollection"),
-                sf_vec!("MultiCurve", "MultiPoint", "MultiSurface"),
-            ),
-            (sf!("MultiCurve"), sf_vec!("MultiLineString")),
-            (sf!("MultiSurface"), sf_vec!("MultiPolygon")),
-            (sf!("Surface"), sf_vec!("Polygon", "PolyhedralSurface")),
-            (sf!("Polygon"), sf_vec!("Triangle", "Envelope")),
-            (sf!("PolyhedralSurface"), sf_vec!("TIN")),
-            // GML
-            (
-                gml!("AbstractGeometricPrimitive"),
-                gml_vec!(
-                    "Point",
-                    "Curve",
-                    "OrientableCurve",
-                    "OrientableSurface",
-                    "Solid",
-                    "Surface"
-                ),
-            ),
-            (
-                gml!("AbstractParametricCurveSurface"),
-                gml_vec!("AbstractGriddedSurface"),
-            ),
-            (gml!("Surface"), gml_vec!("PolyhedralSurface", "Polygon")),
-            (gml!("ArcString"), gml_vec!("Arc")),
-            (gml!("SplineCurve"), gml_vec!("PolynomialSpline")),
-            (
-                gml!("MultiGeometry"),
-                gml_vec!("MultiCurve", "MultiPoint", "MultiSolid", "MultiSurface"),
-            ),
-            (
-                gml!("Composite"),
-                gml_vec!("CompositeSurface", "CompositeSolid", "CompositeCurve"),
-            ),
-            (
-                gml!("OrientableSurface"),
-                gml_vec!("CompositeSurface", "Surface"),
-            ),
-            (
-                gml!("AbstractCurveSegment"),
-                gml_vec!("ArcString", "LineStringSegment"),
-            ),
-            (
-                gml!("AbstractGriddedSurface"),
-                gml_vec!("Cylinder", "Cone", "Sphere"),
-            ),
-            (gml!("CompositeSurface"), gml_vec!("Shell")),
-            (gml!("TriangulatedSurface"), gml_vec!("Tin")),
-            (
-                gml!("AbstractGeometry"),
-                gml_vec!(
-                    "MultiGeometry",
-                    "GeometricComplex",
-                    "AbstractGeometricPrimitive"
-                ),
-            ),
-            (gml!("BSpline"), gml_vec!("Bezier")),
-            (gml!("OrientableCurve"), gml_vec!("Curve", "CompositeCurve")),
-            (gml!("SplineCurve"), gml_vec!("BSpline")),
-            (gml!("GeodesicString"), gml_vec!("Geodesic")),
-            (
-                geo!("Geometry"),
-                gml_vec!(
-                    "AbstractSurfacePatch",
-                    "AbstractGeometry",
-                    "AbstractCurveSegment"
-                ),
-            ),
-            (gml!("ArcStringByBulge"), gml_vec!("ArcByBulge")),
-            (gml!("ArcByCenterPoint"), gml_vec!("CircleByCenterPoint")),
-            (
-                gml!("AbstractCurveSegment"),
-                gml_vec!(
-                    "ArcByCenterPoint",
-                    "OffsetCurve",
-                    "SplineCurve",
-                    "Clothoid",
-                    "ArcStringByBulge",
-                    "GeodesicString"
-                ),
-            ),
-            (gml!("GeometricComplex"), gml_vec!("Composite")),
-            (gml!("LineStringSegment"), gml_vec!("LineString")),
-            (gml!("Arc"), gml_vec!("Circle")),
-            (gml!("PolyhedralSurface"), gml_vec!("TriangulatedSurface")),
-            (gml!("PolygonPatch"), gml_vec!("Triangle", "Rectangle")),
-            (gml!("PolynomialSpline"), gml_vec!("CubicSpline")),
-            (gml!("Solid"), gml_vec!("CompositeSolid")),
-            (gml!("Ring"), gml_vec!("LinearRing")),
-            (
-                gml!("AbstractSurfacePatch"),
-                gml_vec!("AbstractParametricCurveSurface", "PolygonPatch"),
-            ),
-            (gml!("CompositeCurve"), gml_vec!("Ring")),
-        ])
-    });
-
-/// Get the IRIs for all subclasses of the given IRI, computed via depth-first search.
-static SUBCLASS_INDEX: LazyLock<HashMap<&str, HashSet<&str>>> = LazyLock::new(|| {
-    let mut subclass_index = HashMap::new();
-    // Assuming the subClassOf-relationships are acyclic, we can do a simple memoized DFS:
-    fn dfs(node: &'static str, cache: &mut HashMap<&str, HashSet<&str>>) {
-        if cache.contains_key(node) {
-            return; // No need to visit the same node twice
-        }
-        // Compute the transitive closure for each child and extend the current closure with them
-        let mut closure = HashSet::new();
-        if let Some(children) = IMMEDIATE_SUBCLASSES.get(node) {
-            for &child in children {
-                closure.insert(child);
-
-                dfs(child, cache);
-
-                if let Some(descendants) = cache.get(child) {
-                    closure.extend(descendants.iter().copied());
-                }
-            }
-        }
-        cache.insert(node, closure);
-    }
-    for node in IMMEDIATE_SUBCLASSES.keys() {
-        dfs(node, &mut subclass_index);
-    }
-    subclass_index
-});
-
-/// Get the IRIs for all subclasses of the given IRI.
-fn get_subclasses(iri: &str) -> Option<Vec<&str>> {
-    SUBCLASS_INDEX
-        .get(iri)
-        .map(|set| set.into_iter().copied().collect())
+macro_rules! gml_nodes {
+    ($($e:expr),* $(,)?) => {
+        [$(NamedNode::new_unchecked(gml!($e)),)*]
+    };
 }
 
-/// Get the functions for which the given IRI is the rdfs:domain.
-///
-/// The domain of a property tells us about the subject's type.
-pub fn properties_with_domain(iri: &str) -> &[&str] {
-    match iri {
-        geo!("SpatialObject") => &[
+/// Get all classes and subclasses required for GeoSPARQL reasoning.
+fn geo_subclasses() -> [(NamedNode, HashSet<NamedNode>); 70] {
+    [
+        // SF
+        scheme_table_entry!(
+            geo!("Geometry"),
+            sf_nodes!(
+                "Geometry",
+                "Curve",
+                "GeometryCollection",
+                "Point",
+                "Surface",
+            )
+        ),
+        scheme_table_entry!(sf!("Curve"), sf_nodes!("LineString")),
+        scheme_table_entry!(sf!("LineString"), sf_nodes!("Line", "LinearRing")),
+        scheme_table_entry!(sf!("Line")),
+        scheme_table_entry!(sf!("LinearRing")),
+        scheme_table_entry!(
+            sf!("GeometryCollection"),
+            sf_nodes!("MultiCurve", "MultiPoint", "MultiSurface")
+        ),
+        scheme_table_entry!(sf!("MultiCurve"), sf_nodes!("MultiLineString")),
+        scheme_table_entry!(sf!("MultiLineString")),
+        scheme_table_entry!(sf!("MultiSurface"), sf_nodes!("MultiPolygon")),
+        scheme_table_entry!(sf!("MultiPolygon")),
+        scheme_table_entry!(sf!("Surface"), sf_nodes!("Polygon", "PolyhedralSurface")),
+        scheme_table_entry!(sf!("Polygon"), sf_nodes!("Triangle", "Envelope")),
+        scheme_table_entry!(sf!("PolyhedralSurface"), sf_nodes!("TIN")),
+        scheme_table_entry!(sf!("Envelope")),
+        scheme_table_entry!(sf!("Triangle")),
+        scheme_table_entry!(sf!("TIN")),
+        // GML
+        scheme_table_entry!(
+            gml!("AbstractGeometricPrimitive"),
+            gml_nodes!(
+                "Point",
+                "Curve",
+                "OrientableCurve",
+                "OrientableSurface",
+                "Solid",
+                "Surface"
+            )
+        ),
+        scheme_table_entry!(gml!("Point")),
+        scheme_table_entry!(gml!("Curve")),
+        scheme_table_entry!(
+            gml!("AbstractParametricCurveSurface"),
+            gml_nodes!("AbstractGriddedSurface")
+        ),
+        scheme_table_entry!(gml!("Surface"), gml_nodes!("PolyhedralSurface", "Polygon")),
+        scheme_table_entry!(gml!("Polygon")),
+        scheme_table_entry!(gml!("ArcString"), gml_nodes!("Arc")),
+        scheme_table_entry!(gml!("SplineCurve"), gml_nodes!("PolynomialSpline")),
+        scheme_table_entry!(
+            gml!("MultiGeometry"),
+            gml_nodes!("MultiCurve", "MultiPoint", "MultiSolid", "MultiSurface")
+        ),
+        scheme_table_entry!(gml!("MultiSolid")),
+        scheme_table_entry!(gml!("MultiCurve")),
+        scheme_table_entry!(
+            gml!("Composite"),
+            gml_nodes!("CompositeSurface", "CompositeSolid", "CompositeCurve")
+        ),
+        scheme_table_entry!(gml!("CompositeSolid")),
+        scheme_table_entry!(
+            gml!("OrientableSurface"),
+            gml_nodes!("CompositeSurface", "Surface")
+        ),
+        scheme_table_entry!(
+            gml!("AbstractCurveSegment"),
+            gml_nodes!("ArcString", "LineStringSegment")
+        ),
+        scheme_table_entry!(
+            gml!("AbstractGriddedSurface"),
+            gml_nodes!("Cylinder", "Cone", "Sphere")
+        ),
+        scheme_table_entry!(gml!("Cylinder")),
+        scheme_table_entry!(gml!("Cone")),
+        scheme_table_entry!(gml!("Sphere")),
+        scheme_table_entry!(gml!("CompositeSurface"), gml_nodes!("Shell")),
+        scheme_table_entry!(gml!("TriangulatedSurface"), gml_nodes!("Tin")),
+        scheme_table_entry!(gml!("Shell")),
+        scheme_table_entry!(gml!("Tin")),
+        scheme_table_entry!(
+            gml!("AbstractGeometry"),
+            gml_nodes!(
+                "MultiGeometry",
+                "GeometricComplex",
+                "AbstractGeometricPrimitive"
+            )
+        ),
+        scheme_table_entry!(gml!("BSpline"), gml_nodes!("Bezier")),
+        scheme_table_entry!(gml!("Bezier")),
+        scheme_table_entry!(
+            gml!("OrientableCurve"),
+            gml_nodes!("Curve", "CompositeCurve")
+        ),
+        scheme_table_entry!(gml!("SplineCurve"), gml_nodes!("BSpline")),
+        scheme_table_entry!(gml!("GeodesicString"), gml_nodes!("Geodesic")),
+        scheme_table_entry!(gml!("Geodesic")),
+        scheme_table_entry!(
+            geo!("Geometry"),
+            gml_nodes!(
+                "AbstractSurfacePatch",
+                "AbstractGeometry",
+                "AbstractCurveSegment"
+            )
+        ),
+        scheme_table_entry!(gml!("ArcStringByBulge"), gml_nodes!("ArcByBulge")),
+        scheme_table_entry!(gml!("ArcByBulge")),
+        scheme_table_entry!(gml!("ArcByCenterPoint"), gml_nodes!("CircleByCenterPoint")),
+        scheme_table_entry!(gml!("CircleByCenterPoint")),
+        scheme_table_entry!(
+            gml!("AbstractCurveSegment"),
+            gml_nodes!(
+                "ArcByCenterPoint",
+                "OffsetCurve",
+                "SplineCurve",
+                "Clothoid",
+                "ArcStringByBulge",
+                "GeodesicString"
+            )
+        ),
+        scheme_table_entry!(gml!("OffsetCurve")),
+        scheme_table_entry!("Clothoid"),
+        scheme_table_entry!(gml!("GeometricComplex"), gml_nodes!("Composite")),
+        scheme_table_entry!(gml!("LineStringSegment"), gml_nodes!("LineString")),
+        scheme_table_entry!(gml!("LineString")),
+        scheme_table_entry!(gml!("Arc"), gml_nodes!("Circle")),
+        scheme_table_entry!(gml!("Circle")),
+        scheme_table_entry!(gml!("PolyhedralSurface"), gml_nodes!("TriangulatedSurface")),
+        scheme_table_entry!(gml!("PolygonPatch"), gml_nodes!("Triangle", "Rectangle")),
+        scheme_table_entry!(gml!("Triangle")),
+        scheme_table_entry!(gml!("Rectangle")),
+        scheme_table_entry!(gml!("PolynomialSpline"), gml_nodes!("CubicSpline")),
+        scheme_table_entry!("CubicSpline"),
+        scheme_table_entry!(gml!("Solid"), gml_nodes!("CompositeSolid")),
+        scheme_table_entry!(gml!("Ring"), gml_nodes!("LinearRing")),
+        scheme_table_entry!(gml!("LinearRing")),
+        scheme_table_entry!(
+            gml!("AbstractSurfacePatch"),
+            gml_nodes!("AbstractParametricCurveSurface", "PolygonPatch")
+        ),
+        scheme_table_entry!(gml!("CompositeCurve"), gml_nodes!("Ring")),
+    ]
+}
+
+/// Get all domains required for GeoSPARQL reasoning.
+pub fn geo_domains() -> [(NamedNode, HashSet<NamedNode>); 3] {
+    [
+        scheme_table_entry!(
+            geo!("SpatialObject"),
+            geo_nodes!(
+                "hasSize",
+                "hasMetricSize",
+                "hasLength",
+                "hasMetricLength",
+                "hasPerimeterLength",
+                "hasMetricPerimeterLength",
+                "hasArea",
+                "hasMetricArea",
+                "hasVolume ",
+                "hasMetricVolume"
+            )
+        ),
+        scheme_table_entry!(
+            geo!("feature"),
+            geo_nodes!(
+                "hasGeometry",
+                "hasDefaultGeometry",
+                "hasCentroid",
+                "hasBoundingBox"
+            )
+        ),
+        scheme_table_entry!(
+            geo!("Geometry"),
+            geo_nodes!(
+                "dimension",
+                "coordinateDimension",
+                "spatialDimension",
+                "hasSpatialResolution",
+                "hasMetricSpatialResolution",
+                "hasSpatialAccuracy",
+                "hasMetricSpatialAccuracy",
+                "isEmpty",
+                "isSimple ",
+                "hasSerialization",
+                "asWKT",
+                "asGML",
+                "asGeoJSON",
+                "asKML",
+                "asDGGS"
+            )
+        ),
+    ]
+}
+
+/// Get all ranges required for GeoSPARQL reasoning.
+pub fn geo_ranges() -> [(NamedNode, HashSet<NamedNode>); 10] {
+    [
+        scheme_table_entry!(
+            xsd!("double"),
+            geo_nodes!(
+                "hasMetricSize",
+                "hasMetricLength",
+                "hasMetricPerimeterLength",
+                "hasMetricArea",
+                "hasMetricVolume",
+                "hasMetricSize",
+                "hasMetricSpatialResolution",
+                "hasMetricSpatialAccuracy"
+            )
+        ),
+        scheme_table_entry!(
+            geo!("Geometry"),
+            geo_nodes!(
+                "hasGeometry",
+                "hasDefaultGeometry",
+                "hasBoundingBox",
+                "hasCentroid"
+            )
+        ),
+        scheme_table_entry!(xsd!("integer"), {
+            geo_nodes!("dimension", "hasCoordinateDimension", "spatialDimension")
+        }),
+        scheme_table_entry!(xsd!("boolean"), geo_nodes!("isEmpty", "isSimple")),
+        scheme_table_entry!(rdfs!("Literal"), geo_nodes!("hasSerialization")),
+        scheme_table_entry!(geo!("wktLiteral"), geo_nodes!("asWKT")),
+        scheme_table_entry!(geo!("gmlLiteral"), geo_nodes!("asGML")),
+        scheme_table_entry!(geo!("geoJSONLiteral"), geo_nodes!("asGeoJSON")),
+        scheme_table_entry!(geo!("kmlLiteral"), geo_nodes!("asKML")),
+        scheme_table_entry!(geo!("dggsLiteral"), geo_nodes!("asDGGS")),
+    ]
+}
+
+/// Get all properties and subproperties required for GeoSPARQL reasoning.
+fn geo_subproperties() -> [(NamedNode, HashSet<NamedNode>); 3] {
+    [
+        scheme_table_entry!(
             geo!("hasSize"),
+            geo_nodes!("hasLength", "hasPerimeterLength", "hasArea", "hasVolume")
+        ),
+        scheme_table_entry!(
             geo!("hasMetricSize"),
-            geo!("hasLength"),
-            geo!("hasMetricLength"),
-            geo!("hasPerimeterLength"),
-            geo!("hasMetricPerimeterLength"),
-            geo!("hasArea"),
-            geo!("hasMetricArea"),
-            geo!("hasVolume "),
-            geo!("hasMetricVolume"),
-        ],
-        geo!("feature") => &[
+            geo_nodes!(
+                "hasMetricLength",
+                "hasMetricPerimeterLength",
+                "hasMetricArea",
+                "hasMetricVolume"
+            )
+        ),
+        scheme_table_entry!(
             geo!("hasGeometry"),
-            geo!("hasDefaultGeometry"),
-            geo!("hasCentroid"),
-            geo!("hasBoundingBox"),
-        ],
-        geo!("Geometry") => &[
-            geo!("dimension"),
-            geo!("coordinateDimension"),
-            geo!("spatialDimension"),
-            geo!("hasSpatialResolution"),
-            geo!("hasMetricSpatialResolution"),
-            geo!("hasSpatialAccuracy"),
-            geo!("hasMetricSpatialAccuracy"),
-            geo!("isEmpty"),
-            geo!("isSimple "),
-            geo!("hasSerialization"),
-            geo!("asWKT"),
-            geo!("asGML"),
-            geo!("asGeoJSON"),
-            geo!("asKML"),
-            geo!("asDGGS"),
-        ],
-        _ => &[],
-    }
+            geo_nodes!("hasDefaultGeometry", "hasBoundingBox", "hasCentroid")
+        ),
+    ]
 }
 
-/// Get the functions for which the given IRI is the rdfs:range.
-///
-/// The range of a property tells us about the object's type.
-pub fn properties_with_range(iri: &str) -> &[&str] {
-    match iri {
-        xsd!("double") => &[
-            geo!("hasMetricSize"),
-            geo!("hasMetricLength"),
-            geo!("hasMetricPerimeterLength"),
-            geo!("hasMetricArea"),
-            geo!("hasMetricVolume"),
-            geo!("hasMetricSize"),
-            geo!("hasMetricSpatialResolution"),
-            geo!("hasMetricSpatialAccuracy"),
-        ],
-        geo!("Geometry") => &[
-            geo!("hasGeometry"),
-            geo!("hasDefaultGeometry"),
-            geo!("hasBoundingBox"),
-            geo!("hasCentroid"),
-        ],
-        xsd!("integer") => &[
-            geo!("dimension"),
-            geo!("hasCoordinateDimension"),
-            geo!("spatialDimension"),
-        ],
-        xsd!("boolean") => &[geo!("isEmpty"), geo!("isSimple")],
-        rdfs!("Literal") => &[geo!("hasSerialization")],
-        geo!("wktLiteral") => &[geo!("asWKT")],
-        geo!("gmlLiteral") => &[geo!("asGML")],
-        geo!("geoJSONLiteral") => &[geo!("asGeoJSON")],
-        geo!("kmlLiteral") => &[geo!("asKML")],
-        geo!("dggsLiteral") => &[geo!("asDGGS")],
-        _ => &[],
-    }
-}
-
-/// Get the IRIs for all subproperties of the given property
-pub fn get_subproperties(iri: &str) -> &[&str] {
-    match iri {
-        geo!("hasSize") => &[
-            geo!("hasLength"),
-            geo!("hasPerimeterLength"),
-            geo!("hasArea"),
-            geo!("hasVolume"),
-        ],
-        geo!("hasMetricSize") => &[
-            geo!("hasMetricLength"),
-            geo!("hasMetricPerimeterLength"),
-            geo!("hasMetricArea"),
-            geo!("hasMetricVolume"),
-        ],
-        geo!("hasGeometry") => &[
-            geo!("hasDefaultGeometry"),
-            geo!("hasBoundingBox"),
-            geo!("hasCentroid"),
-            /*
-            The compliance benchmark defines the following subproperty of "hasGeometry" and "hasDefaultGeometry":
-            http://example.org/ApplicationSchema#hasExactGeometry
-            And this subproperty of "hasGeometry":
-            http://example.org/ApplicationSchema#hasPointGeometry
-            It would be dishonest to include them here just to score higher on the benchmark,
-            as that would imply we support all RDFS entailment.
-            */
-        ],
-        geo!("hasSerialization ") => &[
-            geo!("asWKT"),
-            geo!("asGML"),
-            geo!("asGeoJSON"),
-            geo!("asKML"),
-            geo!("asDGGS"),
-        ],
-        _ => &[],
-    }
+/// Get the reasoning scheme required by GeoSPARQL's RDFS Entailment Extension.
+pub fn geo_rdfs_scheme() -> RdfsEntailmentScheme {
+    RdfsEntailmentScheme::new(
+        [],
+        geo_subclasses(),
+        geo_subproperties(),
+        geo_domains(),
+        geo_ranges(),
+    )
 }

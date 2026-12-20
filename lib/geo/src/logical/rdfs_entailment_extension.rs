@@ -1,17 +1,15 @@
-use std::{
-    collections::{HashSet, VecDeque},
-    sync::Arc,
-};
+use std::sync::Arc;
 
 use datafusion::{
     common::tree_node::{Transformed, TreeNode, TreeNodeRecursion},
     config::ConfigOptions,
-    logical_expr::LogicalPlan,
+    logical_expr::{Extension, LogicalPlan},
     optimizer::AnalyzerRule,
 };
+
 use rdf_fusion::logical::{
     RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext, bgp::BgpNode,
-    quad_pattern::QuadPatternNode,
+    join::SparqlJoinType, quad_pattern::QuadPatternNode,
 };
 use rdf_fusion_common::{
     ActiveGraph, BlankNode, DFResult, NamedNode, NamedNodePattern, TermPattern,
@@ -19,7 +17,7 @@ use rdf_fusion_common::{
 };
 use rdf_fusion_extensions::RdfFusionContextView;
 
-use crate::logical::is_bgp_or_quad_pattern;
+use crate::logical::distinct_union;
 
 // GeoSPARQL 1.1's requirement 47 wants full support for RDFS entailment.
 // Requirements 48 and 49 can be implemnented independently just by rewriting queries.
@@ -364,6 +362,174 @@ impl<'a> EntailmentRule<'a> {
             _ => None?,
         })
     }
+
+    fn rewrite_bgp(&self, plan: LogicalPlan) -> DFResult<Transformed<LogicalPlan>> {
+        if let LogicalPlan::Extension(ext) = plan.clone()
+            && let Some(bgp) = ext.node.as_any().downcast_ref::<BgpNode>()
+        {
+            // Basic Graph Patterns join a bunch of sub-plans together. We need to replace only the ones we transform.
+            let mut plans = bgp
+                .patterns
+                .iter()
+                .cloned()
+                .map(|pattern| self.rewrite(pattern))
+                .collect::<DFResult<Vec<_>>>()?;
+
+            let derived_plans = plans
+                .extract_if(0.., |plan| plan.transformed)
+                .map(|plan| plan.data)
+                .collect::<Vec<_>>();
+
+            let mut derived_plans_iter = derived_plans.into_iter();
+            let extended_plan = derived_plans_iter
+                .next()
+                .map(|init| self.builder.create(Arc::new(init)));
+
+            extended_plan
+                .map(|mut extended_plan| {
+                    for derived_plan in derived_plans_iter {
+                        extended_plan = extended_plan.join(
+                            derived_plan,
+                            SparqlJoinType::Inner,
+                            None,
+                        )?;
+                    }
+                    // The nodes we didn't transform can stay in a BGP.
+                    if !plans.is_empty() {
+                        let residual_bgp = LogicalPlan::Extension(Extension {
+                            node: Arc::new(BgpNode::try_new(
+                                plans.iter().map(|plan| plan.data.clone()).collect(),
+                                vec![],
+                                None,
+                                vec![],
+                            )?),
+                        });
+                        extended_plan = extended_plan.join(
+                            residual_bgp,
+                            SparqlJoinType::Inner,
+                            None,
+                        )?;
+                    }
+
+                    extended_plan =
+                        extended_plan.decode_for_exprs(bgp.filters.as_slice())?;
+
+                    for expr in bgp.filters.clone() {
+                        extended_plan = extended_plan.filter(expr)?
+                    }
+                    extended_plan = extended_plan.project(
+                        bgp.columns_to_decode
+                            .clone()
+                            .into_iter()
+                            .map(|column| Variable::new_unchecked(column.name()))
+                            .collect::<Vec<_>>()
+                            .as_slice(),
+                    )?;
+
+                    Ok(Transformed::complete(extended_plan.build()?))
+                })
+                .unwrap_or_else(|| Ok(Transformed::no(plan)))
+        } else {
+            Ok(Transformed::no(plan))
+        }
+    }
+
+    fn rewrite_quad(&self, plan: LogicalPlan) -> DFResult<Transformed<LogicalPlan>> {
+        if let LogicalPlan::Extension(ref ext) = plan
+            && let Some(quad) = ext.node.as_any().downcast_ref::<QuadPatternNode>()
+            && let Some(derived) = self.try_derive(&quad.quad_pattern().triple_pattern)
+        {
+            let rewritten_plan = self.rewrite(derived?.build()?)?;
+            Ok(Transformed::complete(
+                distinct_union(self.builder.create(Arc::new(rewritten_plan.data)), plan)?
+                    .build()?,
+            ))
+        } else {
+            Ok(Transformed::no(plan))
+        }
+    }
+
+    // transform_down not does provide the fine control needed to rewrite correctly, so we do the traversal ourselves.
+    fn rewrite(&self, plan: LogicalPlan) -> DFResult<Transformed<LogicalPlan>> {
+        Ok(Transformed::no(plan))
+        /*if let LogicalPlan::Extension(ref ext) = plan
+            && let Some(bgp) = ext.node.as_any().downcast_ref::<BgpNode>()
+        {
+            if let Some(derived_plan) = self.try_derive_from_bgp(bgp) {
+                let transformed_plans = bgp
+                    .patterns
+                    .into_iter()
+                    .map(|pattern| self.rewrite(pattern))
+                    .collect::<DFResult<Vec<_>>>()?;
+                let (plans, transformed_plans): (Vec<_>, Vec<_>) = transformed_plans
+                    .into_iter()
+                    .partition_map(|transformed_plan| {
+                        if transformed_plan.transformed {
+                            Either::Right(transformed_plan.data)
+                        } else {
+                            Either::Left(transformed_plan.data)
+                        }
+                    });
+                if transformed_plans.is_empty() {
+                    Ok(Transformed::new(
+                        LogicalPlan::Extension(Extension {
+                            node: Arc::new(BgpNode::try_new(
+                                plans,
+                                bgp.filters,
+                                bgp.projection,
+                                bgp.columns_to_decode,
+                            )?),
+                        }),
+                        false,
+                        TreeNodeRecursion::Jump,
+                    ))
+                } else {
+                    let mut iter = transformed_plans.into_iter();
+                    let mut extended_plan = self.builder.create(Arc::new(
+                        iter.next().expect("Non-empty iterator should return Some"),
+                    ));
+                    for transformed_plan in iter {
+                        extended_plan = extended_plan.join(
+                            transformed_plan,
+                            SparqlJoinType::Inner,
+                            None,
+                        )?;
+                    }
+                    if !plans.is_empty() {
+                        extended_plan = extended_plan.join(
+                            LogicalPlan::Extension(Extension {
+                                node: Arc::new(BgpNode::try_new(
+                                    plans,
+                                    bgp.filters,
+                                    bgp.projection,
+                                    bgp.columns_to_decode,
+                                )?),
+                            }),
+                            SparqlJoinType::Inner,
+                            None,
+                        )?;
+                    }
+                    Ok(Transformed::complete(extended_plan.build()?))
+                }
+            } else {
+                Ok(Transformed::new(plan, false, TreeNodeRecursion::Jump))
+            }
+        } else if let LogicalPlan::Extension(ref ext) = plan
+            && let Some(quad) = ext.node.as_any().downcast_ref::<QuadPatternNode>()
+        {
+            if let Some(derived_plan) = self.try_derive_from_quad(quad) {
+                let final_plan = self
+                    .builder
+                    .create(Arc::new(plan))
+                    .union(self.rewrite(derived_plan?.build()?)?.data)?;
+                Ok(Transformed::complete(final_plan.build()?))
+            } else {
+                Ok(Transformed::no(plan))
+            }
+        } else {
+            plan.map_children(|child| self.rewrite(child))
+        }*/
+    }
 }
 
 impl<'a> AnalyzerRule for EntailmentRule<'a> {
@@ -372,54 +538,12 @@ impl<'a> AnalyzerRule for EntailmentRule<'a> {
         plan: LogicalPlan,
         _config: &ConfigOptions,
     ) -> DFResult<LogicalPlan> {
-        let transformed_plan = plan.transform_down_up(
-            // We need to skip BGPs and Quad Patterns on the way down to avoid transforming the inside of BGPs
-            |plan| {
-                if is_bgp_or_quad_pattern(&plan) {
-                    Ok(Transformed::new(plan, false, TreeNodeRecursion::Jump))
-                } else {
-                    Ok(Transformed::no(plan))
-                }
-            },
-            |plan| {
-                let mut worklist: VecDeque<&QuadPatternNode> = VecDeque::new();
-                let mut derived: HashSet<&QuadPatternNode> = HashSet::new();
-                if let LogicalPlan::Extension(ref ext) = plan
-                    && let Some(bgp_node) = ext.node.as_any().downcast_ref::<BgpNode>()
-                {
-                    worklist.extend(bgp_node.patterns.iter().filter_map(|pattern| {
-                        if let LogicalPlan::Extension(ext) = pattern {
-                            ext.node.as_any().downcast_ref::<QuadPatternNode>()
-                        } else {
-                            None
-                        }
-                    }));
-                    derived.extend(worklist.iter());
-                } else if let LogicalPlan::Extension(ref ext) = plan
-                    && let Some(quad_pattern_node) =
-                        ext.node.as_any().downcast_ref::<QuadPatternNode>()
-                {
-                    worklist.push_back(quad_pattern_node);
-                    derived.insert(quad_pattern_node);
-                }
-
-                if worklist.is_empty() {
-                    return Ok(Transformed::no(plan));
-                }
-
-                let mut extended_plan = self.builder.create_empty_solution();
-                while !worklist.is_empty() {
-                    let quad = worklist.pop_front();
-                }
-                let final_plan = extended_plan.union(plan)?.build()?;
-                Ok(Transformed::yes(final_plan))
-            },
-        )?;
+        let transformed_plan = self.rewrite(plan)?;
         Ok(transformed_plan.data)
     }
 
     fn name(&self) -> &str {
-        "rdfs_entailment_extension"
+        "rdfs_entailment_rewriter"
     }
 }
 
@@ -434,14 +558,64 @@ pub fn geo_rdfs_entailment_rule(
     ))
 }
 
-/* Since we lack the RDFS-data in our graph, we must rewrite certain terms to be able to query them properly.
-fn resolve_rdf_type() {}
-fn resolve_rdfs_subclassof() {}
-fn resolve_rdfs_subpropertyof() {}
-fn resolve_rdfs_domain() {}
-fn resolve_rdfs_range() {}
-fn resolve_rdfs_resource() {}
-fn resolve_rdfs_class() {}
-fn resolve_rdfs_datatype() {}
-fn resolve_rdf_property() {}
- */
+// Since we will almost always lack the RDFS-data in our graph,
+// we must rewrite certain terms to be able to query it properly.
+#[derive(Debug)]
+struct RdfsResolutionRule<'a> {
+    builder: RdfFusionLogicalPlanBuilderContext,
+    active_graph: ActiveGraph,
+    graph_variables: Option<&'a Variable>,
+}
+
+impl<'a> RdfsResolutionRule<'a> {
+    pub fn new(
+        context: RdfFusionContextView,
+        active_graph: ActiveGraph,
+        graph_variables: Option<&'a Variable>,
+    ) -> Self {
+        Self {
+            builder: RdfFusionLogicalPlanBuilderContext::new(context),
+            active_graph,
+            graph_variables,
+        }
+    }
+    /*
+    // sss rdf:type ooo
+    fn resolve_rdf_type() {}
+
+    // sss rdfs:subClassOf ooo
+    fn resolve_rdfs_subclassof() {}
+
+    // sss rdfs:subPropertyOf ooo
+    fn resolve_rdfs_subpropertyof() {}
+
+    // sss rdfs:domain ooo
+    fn resolve_rdfs_domain() {}
+
+    // sss rdfs:range ooo
+    fn resolve_rdfs_range() {}
+
+    // rfds:Class
+    fn resolve_rdfs_class() {}
+
+    // rdfs:Datatype
+    fn resolve_rdfs_datatype() {}
+
+    // rdf:Property
+    fn resolve_rdf_property() {}
+     */
+}
+
+impl<'a> AnalyzerRule for RdfsResolutionRule<'a> {
+    fn analyze(
+        &self,
+        plan: LogicalPlan,
+        _config: &ConfigOptions,
+    ) -> DFResult<LogicalPlan> {
+        todo!()
+    }
+
+    fn name(&self) -> &str {
+        "rdfs_entailment_resolver"
+    }
+}

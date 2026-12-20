@@ -10,20 +10,6 @@ use rdf_fusion_extensions::functions::FunctionName;
 pub use crate::logical::query_rewrite_extension::geo_relation_rewrite_rule;
 pub use crate::logical::rdfs_entailment_extension::geo_rdfs_entailment_rule;
 
-/// Adds the prefix `http://www.opengis.net/ont/geosparql#` to an expression.
-macro_rules! geo {
-    ($e:expr) => {
-        concat!("http://www.opengis.net/ont/geosparql#", $e)
-    };
-}
-
-/// Adds the prefix `http://www.opengis.net/def/function/geosparql/` to an expression.
-macro_rules! geof {
-    ($e:expr) => {
-        concat!("http://www.opengis.net/def/function/geosparql/", $e)
-    };
-}
-
 /// Generates a function with a match-statement based on the &str pairs provided.
 macro_rules! make_str_matcher {
     ($fn_name:ident; $($from:expr => $to:expr),* $(,)?) => {
@@ -33,41 +19,6 @@ macro_rules! make_str_matcher {
                 _ => None,
             }
         }
-    };
-}
-
-/// Adds the prefix `http://www.opengis.net/ont/sf#` to an expression.
-macro_rules! sf {
-    ($e:expr) => {
-        concat!("http://www.opengis.net/ont/sf#", $e)
-    };
-}
-
-/// Adds the prefix `http://www.opengis.net/ont/gml#` to an expression.
-macro_rules! gml {
-    ($e:expr) => {
-        concat!("http://www.opengis.net/ont/gml#", $e)
-    };
-}
-
-/// Adds the prefix `http://www.w3.org/2001/XMLSchema#` to an expression.
-macro_rules! xsd {
-    ($e:expr) => {
-        concat!("http://www.w3.org/2001/XMLSchema#", $e)
-    };
-}
-
-/// Adds the prefix `http://www.w3.org/1999/02/22-rdf-syntax-ns#` to an expression.
-macro_rules! rdf {
-    ($e:expr) => {
-        concat!("http://www.w3.org/1999/02/22-rdf-syntax-ns#", $e)
-    };
-}
-
-/// Adds the prefix `http://www.w3.org/2000/01/rdf-schema#` to an expression.
-macro_rules! rdfs {
-    ($e:expr) => {
-        concat!("http://www.w3.org/2000/01/rdf-schema#", $e)
     };
 }
 
@@ -108,6 +59,16 @@ fn create_custom_function_expr(
             arguments,
         )?
         .build()
+}
+
+/// Creates a union of `lhs` and `rhs` such that the final result only includes values from `lhs` if they are not present in `rhs`.
+/// FIXME This function currently causes an error due to a potential bug in RDF Fusion.
+fn distinct_union(
+    lhs: RdfFusionLogicalPlanBuilder,
+    rhs: LogicalPlan,
+) -> DFResult<RdfFusionLogicalPlanBuilder> {
+    let not_exists = lhs.expr_builder_root().not_exists(rhs.clone())?.build()?;
+    lhs.filter(not_exists)?.union(rhs)
 }
 
 // TODO: This was copied from lib\logical\src\lowering.rs but it should be made public somewhere.
