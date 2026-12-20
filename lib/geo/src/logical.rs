@@ -1,7 +1,5 @@
-use datafusion::logical_expr::{Expr, Extension, LogicalPlan};
-use rdf_fusion::logical::{
-    RdfFusionLogicalPlanBuilder, bgp::BgpNode, quad_pattern::QuadPatternNode,
-};
+use datafusion::logical_expr::{Expr, LogicalPlan};
+use rdf_fusion::logical::RdfFusionLogicalPlanBuilder;
 use rdf_fusion_common::{
     DFResult, NamedNode, NamedNodePattern, TermPattern, TriplePattern, Variable,
 };
@@ -69,13 +67,4 @@ fn distinct_union(
 ) -> DFResult<RdfFusionLogicalPlanBuilder> {
     let not_exists = lhs.expr_builder_root().not_exists(rhs.clone())?.build()?;
     lhs.filter(not_exists)?.union(rhs)
-}
-
-// TODO: This was copied from lib\logical\src\lowering.rs but it should be made public somewhere.
-fn is_bgp_or_quad_pattern(plan: &LogicalPlan) -> bool {
-    let LogicalPlan::Extension(Extension { node }) = plan else {
-        return false;
-    };
-    let node = node.as_any();
-    node.is::<BgpNode>() || node.is::<QuadPatternNode>()
 }

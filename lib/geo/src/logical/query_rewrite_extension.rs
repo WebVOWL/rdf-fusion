@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
 use datafusion::{
-    common::tree_node::{Transformed, TreeNode, TreeNodeRecursion},
+    common::tree_node::{Transformed, TreeNode},
     config::ConfigOptions,
     logical_expr::LogicalPlan,
     optimizer::AnalyzerRule,
 };
-use itertools::{Either, Itertools};
 use rdf_fusion::logical::{
-    RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext, bgp::BgpNode,
+    RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext,
     join::SparqlJoinType, quad_pattern::QuadPatternNode,
 };
 use rdf_fusion_common::{
@@ -19,10 +18,7 @@ use rdf_fusion_common::{
 };
 use rdf_fusion_extensions::RdfFusionContextView;
 
-use crate::logical::{
-    create_custom_function_expr, distinct_union, is_bgp_or_quad_pattern,
-    predicate_pattern,
-};
+use crate::logical::{create_custom_function_expr, predicate_pattern};
 
 /// Generates a function with a match-statement based on the &strs provided.
 ///
@@ -262,38 +258,6 @@ impl<'a> RelationRewriteRule<'a> {
         Ok(plan)
     }
 
-    fn try_transform_bgp(
-        &self,
-        plan: &LogicalPlan,
-    ) -> Option<DFResult<RdfFusionLogicalPlanBuilder>> {
-        if let LogicalPlan::Extension(ext) = plan
-            && let Some(bgp_node) = ext.node.as_any().downcast_ref::<BgpNode>()
-        {
-            // Basic Graph Patterns join a bunch of sub-plans together. We need to replace only the ones we transform.
-            let (plans, transformed_plans): (
-                Vec<&LogicalPlan>,
-                Vec<DFResult<RdfFusionLogicalPlanBuilder>>,
-            ) = bgp_node.patterns.iter().partition_map(|plan| {
-                self.try_transform_quad(plan).map_or_else(
-                    || Either::Left(plan),
-                    |transformed_plan| Either::Right(transformed_plan),
-                )
-            });
-
-            // We only create a new plan if we managed to transform any sub-plans.
-            transformed_plans
-                .into_iter()
-                .reduce(|lhs, rhs| lhs?.join(rhs?.build()?, SparqlJoinType::Inner, None))
-                .map(|extended_plan| {
-                    plans.into_iter().fold(extended_plan, |lhs, rhs| {
-                        lhs?.join(rhs.clone(), SparqlJoinType::Inner, None)
-                    })
-                })
-        } else {
-            None
-        }
-    }
-
     fn try_transform_quad(
         &self,
         plan: &LogicalPlan,
@@ -329,29 +293,14 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
         plan: LogicalPlan,
         _config: &ConfigOptions,
     ) -> DFResult<LogicalPlan> {
-        let transformed_plan = plan.transform_down_up(
-            // We need to skip BGPs and Quad Patterns on the way down to avoid transforming the inside of BGPs
-            |plan| {
-                if is_bgp_or_quad_pattern(&plan) {
-                    Ok(Transformed::new(plan, false, TreeNodeRecursion::Jump))
-                } else {
-                    Ok(Transformed::no(plan))
-                }
-            },
-            |plan| {
-                if let Some(extended_plan) = self
-                    .try_transform_bgp(&plan)
-                    .or_else(|| self.try_transform_quad(&plan))
-                {
-                    let final_plan = extended_plan?.build()?;
-                    // println!("{}", final_plan.display_indent());
-                    // Don't rewrite any nodes inside a BGP.
-                    Ok(Transformed::new(final_plan, true, TreeNodeRecursion::Jump))
-                } else {
-                    Ok(Transformed::no(plan))
-                }
-            },
-        )?;
+        let transformed_plan = plan.transform_up(|plan| {
+            if let Some(extended_plan) = self.try_transform_quad(&plan) {
+                let final_plan = extended_plan?.build()?;
+                Ok(Transformed::yes(final_plan))
+            } else {
+                Ok(Transformed::no(plan))
+            }
+        })?;
         Ok(transformed_plan.data)
     }
 
