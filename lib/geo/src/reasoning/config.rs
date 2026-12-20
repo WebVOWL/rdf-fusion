@@ -5,7 +5,7 @@ use crate::reasoning::scheme::RdfsEntailmentScheme;
 /// A group of graphs which provide and share an entailment scheme among themselves.
 ///
 /// Holds an optional [RdfsEntailmentScheme] to use for reasoning in addition to the information provided by the graphs.
-pub(crate) struct RdfsSchemeGroup {
+pub struct RdfsSchemeGroup {
     pub(crate) group: Vec<GraphName>,
     pub(crate) scheme: Option<RdfsEntailmentScheme>,
 }
