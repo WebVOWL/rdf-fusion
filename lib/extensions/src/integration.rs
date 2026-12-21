@@ -10,10 +10,10 @@ use rdf_fusion_encoding::RdfFusionEncodings;
 use crate::RdfFusionContextView;
 
 /// The type signature for building a custom scalar function.
-pub type FnScalarUDF = Box<fn(RdfFusionEncodings) -> Arc<ScalarUDF>>;
+pub type FnScalarUDF = fn(RdfFusionEncodings) -> Arc<ScalarUDF>;
 
 /// The type signature for building a custom aggregate function.
-pub type FnAggregateUDF = Box<fn(RdfFusionEncodings) -> Arc<AggregateUDF>>;
+pub type FnAggregateUDF = fn(RdfFusionEncodings) -> Arc<AggregateUDF>;
 
 /// The type signature for building a custom analyzer rule.
 pub type FnAnalyzerRule = fn(RdfFusionContextView) -> Arc<dyn AnalyzerRule + Send + Sync>;
