@@ -1,5 +1,6 @@
 use crate::RdfFusionPlanner;
 use crate::engine::RdfFusionContext;
+use crate::reasoning::{RdfsConfigBuilder, RdfsEntailment, RdfsEntailmentScheme};
 use crate::sparql::{create_optimizer_rules, create_pyhsical_optimizer_rules};
 use datafusion::execution::SessionStateBuilder;
 use datafusion::execution::cache::cache_manager::CacheManagerConfig;
@@ -7,9 +8,9 @@ use datafusion::execution::runtime_env::{RuntimeEnv, RuntimeEnvBuilder};
 use datafusion::functions_aggregate::first_last::FirstValue;
 use datafusion::logical_expr::AggregateUDF;
 use datafusion::prelude::SessionConfig;
-use rdf_fusion_common::DFResult;
 use rdf_fusion_common::config::{RdfFusionOptions, RdfFusionSessionConfigExt};
 use rdf_fusion_common::memory::{MemoryFraction, saturating_bytes};
+use rdf_fusion_common::{DFResult, GraphName};
 use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::plain_term::PLAIN_TERM_ENCODING;
 use rdf_fusion_encoding::string::STRING_ENCODING;
@@ -38,6 +39,7 @@ pub struct RdfFusionContextBuilder {
     analyzer_rules: Vec<FnAnalyzerRule>,
     optimizer_rules: Vec<FnOptimizerRule>,
     physical_optimizer_rules: Vec<FnPhysicalOptimizerRule>,
+    entailment_builder: RdfsConfigBuilder,
 }
 
 impl Default for RdfFusionContextBuilder {
@@ -60,6 +62,7 @@ impl RdfFusionContextBuilder {
             analyzer_rules: Vec::new(),
             optimizer_rules: Vec::new(),
             physical_optimizer_rules: Vec::new(),
+            entailment_builder: RdfsConfigBuilder::default(),
         }
     }
 
@@ -202,6 +205,47 @@ impl RdfFusionContextBuilder {
         self
     }
 
+    /// Register a graph with its own reasoning scheme.
+    ///
+    /// A ``scheme`` may be provided in addition to the scheme generated from the ``graph``.
+    pub fn with_reasoning_scheme(
+        mut self,
+        graph: GraphName,
+        scheme: Option<RdfsEntailmentScheme>,
+    ) -> Self {
+        self.entailment_builder = self.entailment_builder.with_scheme(graph, scheme);
+        self
+    }
+
+    /// Register a graph with its own reasoning scheme.
+    ///
+    /// The reasoning scheme is generated from the ``graph``.
+    pub fn with_reasoning_graph(mut self, graph: GraphName) -> Self {
+        self.entailment_builder = self.entailment_builder.with_graph(graph);
+        self
+    }
+
+    /// Register graphs that should share a reasoning scheme.
+    ///  
+    /// A ``scheme`` may be provided in addition to the scheme generated from the ``graphs``.
+    pub fn with_reasoning_scheme_group(
+        mut self,
+        graphs: Vec<GraphName>,
+        scheme: Option<RdfsEntailmentScheme>,
+    ) -> Self {
+        self.entailment_builder =
+            self.entailment_builder.with_scheme_group(graphs, scheme);
+        self
+    }
+
+    /// Register graphs that should share a reasoning scheme.
+    ///  
+    /// The reasoning scheme is generated from the ``graphs``.
+    pub fn with_reasoning_group(mut self, graphs: Vec<GraphName>) -> Self {
+        self.entailment_builder = self.entailment_builder.with_group(graphs);
+        self
+    }
+
     /// Consumes the builder to create the [`RdfFusionContext`].
     pub fn build(self) -> DFResult<RdfFusionContext> {
         let mut session_config = match self.session_config {
@@ -335,8 +379,10 @@ impl RdfFusionContextBuilder {
             )))
             .build();
 
+        let entailment = Arc::new(RdfsEntailment::new(self.entailment_builder.build()));
+
         // Now we can finally create the context.
-        let ctx = RdfFusionContext::new(state, registry, encodings, storage);
+        let ctx = RdfFusionContext::new(state, registry, encodings, storage, entailment);
 
         Ok(ctx)
     }

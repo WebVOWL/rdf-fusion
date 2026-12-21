@@ -40,7 +40,7 @@ impl RdfsConfig {
 
 /// Builder for [RdfsConfig], which is a list of [RdfsSchemeGroup]s used to specify which graphs should participate in reasoning together.
 pub struct RdfsConfigBuilder {
-    schema_groups: Vec<RdfsSchemeGroup>,
+    scheme_groups: Vec<RdfsSchemeGroup>,
 }
 impl RdfsConfigBuilder {
     /// Register a graph with its own reasoning scheme.
@@ -51,7 +51,7 @@ impl RdfsConfigBuilder {
         graph: GraphName,
         scheme: Option<RdfsEntailmentScheme>,
     ) -> Self {
-        self.schema_groups.push(RdfsSchemeGroup {
+        self.scheme_groups.push(RdfsSchemeGroup {
             group: vec![graph],
             scheme,
         });
@@ -62,7 +62,7 @@ impl RdfsConfigBuilder {
     ///
     /// The reasoning scheme is generated from the ``graph``.
     pub fn with_graph(mut self, graph: GraphName) -> Self {
-        self.schema_groups.push(RdfsSchemeGroup {
+        self.scheme_groups.push(RdfsSchemeGroup {
             group: vec![graph],
             scheme: None,
         });
@@ -77,7 +77,7 @@ impl RdfsConfigBuilder {
         graphs: Vec<GraphName>,
         scheme: Option<RdfsEntailmentScheme>,
     ) -> Self {
-        self.schema_groups.push(RdfsSchemeGroup {
+        self.scheme_groups.push(RdfsSchemeGroup {
             group: graphs,
             scheme,
         });
@@ -88,7 +88,7 @@ impl RdfsConfigBuilder {
     ///  
     /// The reasoning scheme is generated from the ``graphs``.
     pub fn with_group(mut self, graphs: Vec<GraphName>) -> Self {
-        self.schema_groups.push(RdfsSchemeGroup {
+        self.scheme_groups.push(RdfsSchemeGroup {
             group: graphs,
             scheme: None,
         });
@@ -97,6 +97,14 @@ impl RdfsConfigBuilder {
 
     /// Consumes self and returns an [RdfsConfig].
     pub fn build(self) -> RdfsConfig {
-        RdfsConfig::new(self.schema_groups)
+        RdfsConfig::new(self.scheme_groups)
+    }
+}
+
+impl Default for RdfsConfigBuilder {
+    fn default() -> Self {
+        Self {
+            scheme_groups: Default::default(),
+        }
     }
 }
