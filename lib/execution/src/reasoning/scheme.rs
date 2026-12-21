@@ -8,7 +8,7 @@ use crate::{
 use rdf_fusion_common::{NamedNode, NamedOrBlankNode, Quad, Term};
 use std::collections::{HashMap, HashSet};
 
-type RdfsSchemeTable = HashMap<NamedNode, HashSet<NamedNode>>;
+pub(crate) type RdfsSchemeTable = HashMap<NamedNode, HashSet<NamedNode>>;
 
 #[derive(Clone, Debug)]
 pub struct RdfsEntailmentScheme {
