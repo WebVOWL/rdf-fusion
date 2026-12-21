@@ -27,19 +27,19 @@ macro_rules! lookup_impl {
 
 impl RdfsEntailmentScheme {
     // Each argument is allowed to have its own type as long as all of them can become an RdfsSchemeTable.
-    pub fn new<A, B, C, D, E>(
-        types: A,
-        subclasses: B,
-        subproperties: C,
+    pub fn new<T, C, P, D, R>(
+        types: T,
+        subclasses: C,
+        subproperties: P,
         domains: D,
-        ranges: E,
+        ranges: R,
     ) -> Self
     where
-        RdfsSchemeTable: From<A>,
-        RdfsSchemeTable: From<B>,
+        RdfsSchemeTable: From<T>,
         RdfsSchemeTable: From<C>,
+        RdfsSchemeTable: From<P>,
         RdfsSchemeTable: From<D>,
-        RdfsSchemeTable: From<E>,
+        RdfsSchemeTable: From<R>,
     {
         Self {
             types: RdfsSchemeTable::from(types),
