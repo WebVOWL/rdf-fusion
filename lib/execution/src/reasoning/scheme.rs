@@ -1,10 +1,10 @@
 use std::sync::{Arc, LazyLock};
 
-use rdf_fusion_common::{NamedNode, NamedOrBlankNode, Quad, Term};
-use rdf_fusion_execution::{
+use crate::{
     results::{QuadStream, QuerySolutionStream},
     sparql::QueryEvaluationError,
 };
+use rdf_fusion_common::{NamedNode, NamedOrBlankNode, Quad, Term};
 use std::collections::{HashMap, HashSet};
 
 type RdfsSchemeTable = HashMap<NamedNode, HashSet<NamedNode>>;

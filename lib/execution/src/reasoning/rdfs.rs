@@ -1,21 +1,21 @@
 use std::sync::Arc;
 
-use rdf_fusion::{
-    logical::{RdfFusionLogicalPlanBuilderContext, join::SparqlJoinType},
-    store::Store,
+use crate::{
+    RdfFusionContextBuilder, results::QuerySolutionStream, sparql::QueryEvaluationError,
 };
 use rdf_fusion_common::{
     ActiveGraph, GraphName, GroundTerm, NamedNode, NamedNodePattern, TermPattern,
     TriplePattern, Variable,
 };
-use rdf_fusion_execution::{
-    RdfFusionContextBuilder, results::QuerySolutionStream, sparql::QueryEvaluationError,
-};
+use rdf_fusion_logical::{RdfFusionLogicalPlanBuilderContext, join::SparqlJoinType};
 use std::collections::HashMap;
 
-use crate::reasoning::{
-    config::{RdfsConfig, RdfsSchemeGroup},
-    scheme::RdfsEntailmentScheme,
+use crate::{
+    RdfFusionContext,
+    reasoning::{
+        config::{RdfsConfig, RdfsSchemeGroup},
+        scheme::RdfsEntailmentScheme,
+    },
 };
 
 pub struct RdfsEntailment {
@@ -26,18 +26,17 @@ pub struct RdfsEntailment {
 
 impl RdfsEntailment {
     pub async fn initialize(
-        store: &Store,
+        context: &RdfFusionContext,
         config: RdfsConfig,
     ) -> Result<Self, QueryEvaluationError> {
         // To extract RDFS-data correctly, we need to query the loaded graphs without doing any rewriting.
         // We copy the pointer to the dataset into a brand new default context.
-        let default_store: Store = RdfFusionContextBuilder::default()
-            .with_storage(Arc::clone(store.context().storage()))
-            .try_into()?;
+        let default_context = RdfFusionContextBuilder::default()
+            .with_storage(Arc::clone(context.storage()))
+            .build()?;
 
-        let plan_builder = RdfFusionLogicalPlanBuilderContext::new(
-            default_store.context().create_view(),
-        );
+        let plan_builder =
+            RdfFusionLogicalPlanBuilderContext::new(default_context.create_view());
 
         let mut schemes = HashMap::new();
 
@@ -67,8 +66,7 @@ impl RdfsEntailment {
                 .build()?;
 
             let results = QuerySolutionStream::try_from_dataframe(
-                default_store
-                    .context()
+                default_context
                     .session_context()
                     .execute_logical_plan(plan)
                     .await?,

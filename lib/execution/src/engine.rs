@@ -1,3 +1,4 @@
+use crate::reasoning::RdfsEntailment;
 use crate::results::QueryResults;
 use crate::sparql::QueryEvaluationError;
 use crate::sparql::{
@@ -37,6 +38,8 @@ pub struct RdfFusionContext {
     encodings: RdfFusionEncodings,
     /// The storage that backs this instance.
     storage: Arc<dyn QuadStorage>,
+    /// The entailment schemes used by queries to this store.
+    entailment: Option<Arc<RdfsEntailment>>,
 }
 
 impl RdfFusionContext {
@@ -53,6 +56,7 @@ impl RdfFusionContext {
             functions,
             encodings,
             storage,
+            entailment: None,
         }
     }
 
@@ -85,6 +89,11 @@ impl RdfFusionContext {
     /// Provides access to the [QuadStorage] of this instance for writing operations.
     pub fn storage(&self) -> &Arc<dyn QuadStorage> {
         &self.storage
+    }
+
+    /// Returns a reference to the used [RdfsEntailment].
+    pub fn entailment(&self) -> &Option<Arc<RdfsEntailment>> {
+        &self.entailment
     }
 
     /// Returns the configuration options of this context.

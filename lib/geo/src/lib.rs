@@ -76,7 +76,6 @@ mod encoding;
 #[cfg(test)]
 mod geo_tests;
 mod logical;
-mod reasoning;
 mod scalar;
 #[cfg(test)]
 mod test_utils;
@@ -113,10 +112,6 @@ pub use crate::scalar::{
     rcc_dc_udf, rcc_ec_udf, rcc_eq_udf, rcc_ntpp_udf, rcc_ntppi_udf, rcc_po_udf,
     rcc_tpp_udf, rcc_tppi_udf, sf_contains_udf, sf_crosses_udf, sf_disjoint_udf,
     sf_equals_udf, sf_intersects_udf, sf_overlaps_udf, sf_touches_udf, sf_within_udf,
-};
-
-pub use crate::reasoning::{
-    RdfsConfig, RdfsConfigBuilder, RdfsEntailment, RdfsEntailmentScheme,
 };
 
 // Not public API. Used by the exported macros.

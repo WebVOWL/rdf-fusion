@@ -32,8 +32,8 @@ geo!(Geometry
                 sf:TIN
  */
 
-use crate::{RdfsEntailmentScheme, scheme_table_entry};
 use rdf_fusion_common::NamedNode;
+use rdf_fusion_execution::reasoning::{RdfsEntailmentScheme, scheme_table_entry};
 use std::collections::HashSet;
 
 macro_rules! geo_nodes {
