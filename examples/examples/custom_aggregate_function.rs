@@ -37,7 +37,7 @@ pub async fn main() -> anyhow::Result<()> {
     // Build a store with our new function.
     let store: Store = RdfFusionContextBuilder::default()
         .in_memory()
-        .with_aggregate_functions(vec![Box::new(count_spider_udaf)])
+        .with_aggregate_functions(vec![count_spider_udaf])
         .try_into()?;
 
     // Load data from a file.
@@ -238,7 +238,7 @@ mod tests {
 
         let store: Store = RdfFusionContextBuilder::default()
             .in_memory()
-            .with_aggregate_functions(vec![Box::new(count_spider_udaf)])
+            .with_aggregate_functions(vec![count_spider_udaf])
             .try_into()?;
 
         let file = File::open("./data/spiderman.ttl")

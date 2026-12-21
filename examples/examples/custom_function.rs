@@ -33,7 +33,7 @@ pub async fn main() -> anyhow::Result<()> {
     // Build a store with our new function.
     let store: Store = RdfFusionContextBuilder::default()
         .in_memory()
-        .with_scalar_functions(vec![Box::new(contains_spider_udf)])
+        .with_scalar_functions(vec![contains_spider_udf])
         .try_into()?;
 
     // Load data from a file.
@@ -189,7 +189,7 @@ mod tests {
 
         let store: Store = RdfFusionContextBuilder::default()
             .in_memory()
-            .with_scalar_functions(vec![Box::new(contains_spider_udf)])
+            .with_scalar_functions(vec![contains_spider_udf])
             .try_into()?;
 
         let file_path = "./data/spiderman.ttl";

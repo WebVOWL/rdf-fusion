@@ -19,12 +19,7 @@ pub async fn main() -> anyhow::Result<()> {
     let store: Store = RdfFusionContextBuilder::new()
         .in_memory()
         .with_geo(RdfFusionGeoExtConfig::no_opts())?
-        .with_scalar_functions(
-            vec![custom_geo_function1, custom_geo_function2]
-                .into_iter()
-                .map(Box::new)
-                .collect(),
-        )
+        .with_scalar_functions(vec![custom_geo_function1, custom_geo_function2])
         .try_into()?;
 
     // Load data from a file.
