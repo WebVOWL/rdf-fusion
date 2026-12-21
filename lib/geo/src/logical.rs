@@ -6,7 +6,6 @@ use rdf_fusion_common::{
 use rdf_fusion_extensions::functions::FunctionName;
 
 pub use crate::logical::query_rewrite_extension::geo_relation_rewrite_rule;
-pub use crate::logical::rdfs_entailment_extension::geo_rdfs_entailment_rule;
 
 /// Generates a function with a match-statement based on the &str pairs provided.
 macro_rules! make_str_matcher {
@@ -23,7 +22,6 @@ macro_rules! make_str_matcher {
 #[macro_use]
 mod rdfs_data;
 mod query_rewrite_extension;
-mod rdfs_entailment_extension;
 
 /// Helper function to create a [TriplePattern] with a specific predicate and variables for the subject and object.
 fn predicate_pattern(

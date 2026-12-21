@@ -7,21 +7,17 @@ use datafusion::{
     optimizer::AnalyzerRule,
 };
 
-use rdf_fusion::logical::{
-    RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext,
-    quad_pattern::QuadPatternNode,
-};
 use rdf_fusion_common::{
     ActiveGraph, BlankNode, DFResult, NamedNode, NamedNodePattern, TermPattern,
     TriplePattern, Variable,
 };
 use rdf_fusion_extensions::RdfFusionContextView;
+use rdf_fusion_logical::{
+    RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext,
+    quad_pattern::QuadPatternNode,
+};
 
-// GeoSPARQL 1.1's requirement 47 wants full support for RDFS entailment.
-// Requirements 48 and 49 can be implemnented independently just by rewriting queries.
-// However, implementing requirement 47 and providing the appropriate RDFS resources also implements 48 and 49.
-
-// I am leaving this skeleton for an entailment-AnalyzerRule here while we decide if it's worth spending time on.
+use crate::reasoning::RdfsEntailment;
 
 macro_rules! blank {
     () => {
@@ -80,6 +76,7 @@ macro_rules! T {
 #[derive(Debug)]
 struct EntailmentRule<'a> {
     builder: RdfFusionLogicalPlanBuilderContext,
+    entailment: Arc<RdfsEntailment>,
     active_graph: ActiveGraph,
     graph_variables: Option<&'a Variable>,
 }
@@ -87,6 +84,7 @@ struct EntailmentRule<'a> {
 impl<'a> EntailmentRule<'a> {
     pub fn new(
         context: RdfFusionContextView,
+        entailment: Arc<RdfsEntailment>,
         active_graph: ActiveGraph,
         graph_variables: Option<&'a Variable>,
     ) -> Self {
@@ -94,6 +92,7 @@ impl<'a> EntailmentRule<'a> {
             builder: RdfFusionLogicalPlanBuilderContext::new(context),
             active_graph,
             graph_variables,
+            entailment,
         }
     }
 
@@ -397,22 +396,25 @@ impl<'a> AnalyzerRule for EntailmentRule<'a> {
     }
 }
 
-pub fn geo_rdfs_entailment_rule(
+pub fn rdfs_entailment_rule(
     context: RdfFusionContextView,
+    entailment: Arc<RdfsEntailment>,
 ) -> Arc<dyn AnalyzerRule + Send + Sync> {
     Arc::new(EntailmentRule::new(
         context,
+        entailment,
         ActiveGraph::DefaultGraph,
         None,
         // TODO: Get these from somewhere
     ))
 }
 
-// Since we will almost always lack the RDFS-data in our graph,
+// Since we may lack the relevant RDFS-data in our graph,
 // we must rewrite certain terms to be able to query it properly.
 #[derive(Debug)]
 struct RdfsResolutionRule<'a> {
     builder: RdfFusionLogicalPlanBuilderContext,
+    entailment: Arc<RdfsEntailment>,
     active_graph: ActiveGraph,
     graph_variables: Option<&'a Variable>,
 }
@@ -420,11 +422,13 @@ struct RdfsResolutionRule<'a> {
 impl<'a> RdfsResolutionRule<'a> {
     pub fn new(
         context: RdfFusionContextView,
+        entailment: Arc<RdfsEntailment>,
         active_graph: ActiveGraph,
         graph_variables: Option<&'a Variable>,
     ) -> Self {
         Self {
             builder: RdfFusionLogicalPlanBuilderContext::new(context),
+            entailment,
             active_graph,
             graph_variables,
         }
@@ -468,4 +472,17 @@ impl<'a> AnalyzerRule for RdfsResolutionRule<'a> {
     fn name(&self) -> &str {
         "rdfs_entailment_resolver"
     }
+}
+
+pub fn rdfs_resolution_rule(
+    context: RdfFusionContextView,
+    entailment: Arc<RdfsEntailment>,
+) -> Arc<dyn AnalyzerRule + Send + Sync> {
+    Arc::new(RdfsResolutionRule::new(
+        context,
+        entailment,
+        ActiveGraph::DefaultGraph,
+        None,
+        // TODO: Get these from somewhere
+    ))
 }

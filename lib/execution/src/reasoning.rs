@@ -13,9 +13,13 @@ macro_rules! rdfs {
 }
 
 #[macro_use]
-mod config;
-mod rdfs;
 mod scheme;
+#[macro_use]
+mod config;
+mod axioms;
+mod closure;
+mod rdfs;
+mod rewriting;
 
 pub use crate::{
     reasoning::{

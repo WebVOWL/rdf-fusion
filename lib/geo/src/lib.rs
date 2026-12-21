@@ -94,7 +94,7 @@ pub use crate::encoding::{
     GeometryFamily, GeometryFamilyArray, GeometryFormat, GeometryKind, ReprojectToCrs84,
     WktLiteral, parse_geojson, parse_gml, parse_kml, parse_wkt, parse_wkt_literal,
 };
-use crate::logical::{geo_rdfs_entailment_rule, geo_relation_rewrite_rule};
+use crate::logical::geo_relation_rewrite_rule;
 pub use crate::scalar::{
     GeoRelationOp, ModularUDFImpl, eh_contains_udf, eh_covered_by_udf, eh_covers_udf,
     eh_disjoint_udf, eh_equals_udf, eh_inside_udf, eh_meet_udf, eh_overlap_udf,
@@ -180,9 +180,6 @@ impl RdfFusionGeoExt for RdfFusionContextBuilder {
         let mut analyzer_rules: Vec<FnAnalyzerRule> = Vec::new();
         if config.use_rewriting {
             analyzer_rules.push(geo_relation_rewrite_rule);
-        }
-        if config.use_entailment {
-            analyzer_rules.push(geo_rdfs_entailment_rule);
         }
 
         let builder = self
