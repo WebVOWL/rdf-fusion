@@ -10,7 +10,7 @@ use rdf_fusion_execution::results::{
     QueryResultsFormat, QueryResultsParser, QueryResultsSerializer,
     ReaderQueryResultsParserOutput,
 };
-use reqwest::StatusCode;
+use reqwest::{StatusCode, header::ACCEPT};
 use serde_json::Value;
 use tokio::time::Instant;
 use urlencoding::encode;
@@ -26,14 +26,10 @@ impl Database {
         let host = "http://localhost";
         let port = 7878;
         let dataset_name = "repositories/default";
-        let from_format = QueryResultsFormat::Xml;
 
         Self {
-            server_url: format!(
-                "{host}:{port}/{dataset_name}/query?query_format={}&query=",
-                from_format.file_extension() // FIXME: doesn't work
-            ),
-            from_format,
+            server_url: format!("{host}:{port}/{dataset_name}/query?query=",),
+            from_format: QueryResultsFormat::Xml,
             to_format: QueryResultsFormat::Json,
         }
     }
@@ -152,7 +148,11 @@ pub async fn main() {
         let query = format!("{}{encoded}", db.server_url);
         debug!("{query}");
 
-        let req = client.get(&query).build().unwrap();
+        let req = client
+            .get(&query)
+            .header(ACCEPT, db.from_format.media_type())
+            .build()
+            .unwrap();
 
         let query_start_time = Instant::now();
         let query_response = client.execute(req).await.unwrap();
