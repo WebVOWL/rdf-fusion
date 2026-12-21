@@ -23,10 +23,14 @@ impl Database {
         let host = "http://localhost";
         let port = 7878;
         let dataset_name = "repositories/default";
+        let from_format = QueryResultsFormat::Xml;
 
         Self {
-            server_url: format!("{host}:{port}/{dataset_name}/query?query="),
-            from_format: QueryResultsFormat::Xml,
+            server_url: format!(
+                "{host}:{port}/{dataset_name}/query?query_format={}&query=",
+                from_format.file_extension() // FIXME: doesn't work
+            ),
+            from_format,
             to_format: QueryResultsFormat::Json,
         }
     }
