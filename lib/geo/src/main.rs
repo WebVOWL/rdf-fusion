@@ -150,16 +150,17 @@ pub async fn main() {
         let query_start_time = Instant::now();
         let query_response = client.execute(req).await.unwrap();
 
-        let query_end_time = Instant::now()
-            .checked_duration_since(query_start_time)
-            .unwrap_or_default()
-            .as_secs_f32();
-
+        let headers = query_response.headers().clone();
         let status = query_response.status();
         let reponse_txt = query_response
             .text()
             .await
             .expect("getting response text should succeed");
+
+        let query_end_time = Instant::now()
+            .checked_duration_since(query_start_time)
+            .unwrap_or_default()
+            .as_secs_f32();
 
         if status != StatusCode::OK {
             let err_msg = format!("{status}: {reponse_txt}");
@@ -170,7 +171,7 @@ pub async fn main() {
             }
         }
 
-        debug!("Response:\n{reponse_txt}\n");
+        debug!("Header: {headers:?}\nResponse:\n{reponse_txt}\n");
 
         let query_result = convert_query_results(
             &reponse_txt.clone().into_bytes(),
