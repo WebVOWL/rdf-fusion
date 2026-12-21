@@ -5,13 +5,14 @@ use crate::reasoning::scheme::RdfsEntailmentScheme;
 /// A group of graphs which provide and share an entailment scheme among themselves.
 ///
 /// Holds an optional [RdfsEntailmentScheme] to use for reasoning in addition to the information provided by the graphs.
+#[derive(Debug, Clone)]
 pub struct RdfsSchemeGroup {
-    pub(crate) group: Vec<GraphName>,
+    pub(crate) graphs: Vec<GraphName>,
     pub(crate) scheme: Option<RdfsEntailmentScheme>,
 }
 impl RdfsSchemeGroup {
     pub fn graphs(&self) -> &Vec<GraphName> {
-        &self.group
+        &self.graphs
     }
     pub fn scheme(&self) -> &Option<RdfsEntailmentScheme> {
         &self.scheme
@@ -19,6 +20,7 @@ impl RdfsSchemeGroup {
 }
 
 /// A list of [RdfsSchemeGroup]s used to specify which graphs should participate in reasoning together.
+#[derive(Debug, Clone)]
 pub struct RdfsConfig {
     scheme_groups: Vec<RdfsSchemeGroup>,
 }
@@ -52,7 +54,7 @@ impl RdfsConfigBuilder {
         scheme: Option<RdfsEntailmentScheme>,
     ) -> Self {
         self.scheme_groups.push(RdfsSchemeGroup {
-            group: vec![graph],
+            graphs: vec![graph],
             scheme,
         });
         self
@@ -63,7 +65,7 @@ impl RdfsConfigBuilder {
     /// The reasoning scheme is generated from the ``graph``.
     pub fn with_graph(mut self, graph: GraphName) -> Self {
         self.scheme_groups.push(RdfsSchemeGroup {
-            group: vec![graph],
+            graphs: vec![graph],
             scheme: None,
         });
         self
@@ -77,10 +79,7 @@ impl RdfsConfigBuilder {
         graphs: Vec<GraphName>,
         scheme: Option<RdfsEntailmentScheme>,
     ) -> Self {
-        self.scheme_groups.push(RdfsSchemeGroup {
-            group: graphs,
-            scheme,
-        });
+        self.scheme_groups.push(RdfsSchemeGroup { graphs, scheme });
         self
     }
 
@@ -89,7 +88,7 @@ impl RdfsConfigBuilder {
     /// The reasoning scheme is generated from the ``graphs``.
     pub fn with_group(mut self, graphs: Vec<GraphName>) -> Self {
         self.scheme_groups.push(RdfsSchemeGroup {
-            group: graphs,
+            graphs,
             scheme: None,
         });
         self

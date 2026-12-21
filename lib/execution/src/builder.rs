@@ -328,6 +328,8 @@ impl RdfFusionContextBuilder {
             registry.register_udaf(udaf(encodings.clone()))?;
         }
 
+        let entailment = Arc::new(RdfsEntailment::new(self.entailment_builder.build()));
+
         let context_view = RdfFusionContextView::new(
             Arc::clone(&registry),
             encodings.clone(),
@@ -378,8 +380,6 @@ impl RdfFusionContextBuilder {
                 Arc::clone(&storage),
             )))
             .build();
-
-        let entailment = Arc::new(RdfsEntailment::new(self.entailment_builder.build()));
 
         // Now we can finally create the context.
         let ctx = RdfFusionContext::new(state, registry, encodings, storage, entailment);
