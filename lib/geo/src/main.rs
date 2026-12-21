@@ -1,7 +1,10 @@
+use std::path::Path;
+
 use anyhow::{Context, bail};
 use clap::Parser;
 use env_logger::Env;
 use glob::glob;
+use jiff::ZonedDateTime;
 use log::{debug, error, info, warn};
 use rdf_fusion_execution::results::{
     QueryResultsFormat, QueryResultsParser, QueryResultsSerializer,
@@ -78,8 +81,8 @@ struct Args {
     #[arg(short, long, default_value_t = "lib/geo/queries".to_string())]
     query_path: String,
     /// Save the benchmark results to this file
-    #[arg(short, long, default_value_t = "lib/geo/bench_result.tsv".to_string())]
-    save_path: String,
+    #[arg(short, long, default_value_t = "lib/geo".to_string())]
+    save_dir: String,
     /// Name of the database to test. Either 'rdf-fusion' or 'jena'.
     #[arg(short, long)]
     bench_db: String,
@@ -135,7 +138,7 @@ pub async fn main() {
     env_logger::Builder::from_env(Env::default().default_filter_or("info")).init();
     let args = Args::parse();
 
-    let db: Database = args.bench_db.try_into().unwrap();
+    let db: Database = args.bench_db.as_str().try_into().unwrap();
     let client = reqwest::Client::new();
 
     let mut query_results = Vec::new();
@@ -191,13 +194,15 @@ pub async fn main() {
             serde_json::from_slice(&query_result).unwrap(),
         ));
     }
-
+    let path = Path::new(&args.save_dir).join(format!(
+        "{}_{}.json",
+        args.bench_db,
+        ZonedDateTime::now().strftime("%Y.%m.%d_%I.%M.%S")
+    ));
     let json = serde_json::to_string_pretty(&query_results).unwrap();
-    tokio::fs::write(args.save_path.clone(), json)
-        .await
-        .unwrap();
+    tokio::fs::write(path, json).await.unwrap();
 
-    info!("Benchmark results written to: {}", args.save_path);
+    info!("Benchmark results written to: {}", args.save_dir);
 }
 
 #[cfg(test)]
