@@ -10,7 +10,6 @@ use std::collections::{HashMap, HashSet};
 type RdfsSchemeTable = HashMap<NamedNode, HashSet<NamedNode>>;
 
 pub struct RdfsEntailmentScheme {
-    types: RdfsSchemeTable,
     subclasses: RdfsSchemeTable,
     subproperties: RdfsSchemeTable,
     domains: RdfsSchemeTable,
@@ -27,22 +26,14 @@ macro_rules! lookup_impl {
 
 impl RdfsEntailmentScheme {
     // Each argument is allowed to have its own type as long as all of them can become an RdfsSchemeTable.
-    pub fn new<T, C, P, D, R>(
-        types: T,
-        subclasses: C,
-        subproperties: P,
-        domains: D,
-        ranges: R,
-    ) -> Self
+    pub fn new<C, P, D, R>(subclasses: C, subproperties: P, domains: D, ranges: R) -> Self
     where
-        RdfsSchemeTable: From<T>,
         RdfsSchemeTable: From<C>,
         RdfsSchemeTable: From<P>,
         RdfsSchemeTable: From<D>,
         RdfsSchemeTable: From<R>,
     {
         Self {
-            types: RdfsSchemeTable::from(types),
             subclasses: RdfsSchemeTable::from(subclasses),
             subproperties: RdfsSchemeTable::from(subproperties),
             domains: RdfsSchemeTable::from(domains),
@@ -52,7 +43,6 @@ impl RdfsEntailmentScheme {
 
     /// Merge this [RdfsEntailmentScheme] with another scheme, returning the result.
     pub fn merge_with(mut self, other: Self) -> Self {
-        merge_table(&mut self.types, other.types);
         merge_table(&mut self.subclasses, other.subclasses);
         merge_table(&mut self.subproperties, other.subproperties);
         merge_table(&mut self.domains, other.domains);
@@ -66,10 +56,6 @@ impl RdfsEntailmentScheme {
     pub fn iter_properties(&self) -> impl Iterator<Item = &'_ NamedNode> {
         self.subproperties.keys()
     }
-    pub fn iter_types(&self) -> impl Iterator<Item = &'_ NamedNode> {
-        self.types.values().map(|set| set.iter()).flatten()
-    }
-    lookup_impl!(get_types_of, types);
     lookup_impl!(get_subclasses_of, subclasses);
     lookup_impl!(get_subproperties_of, subproperties);
     lookup_impl!(get_domains_of, domains);
@@ -100,21 +86,13 @@ impl RdfsEntailmentScheme {
                         // As a consequence of this, rdfs:Class and rdfs:Property IRIs get cloned.
                         // REVIEW We could also Arc them, but then we'd have to do that for all types, classes, and properties.
                         if o.as_str() == rdfs!("Class") {
-                            scheme
-                                .subclasses
-                                .entry(s.clone())
-                                .or_insert_with(|| HashSet::new());
+                            scheme.subclasses.entry(s).or_insert_with(|| HashSet::new());
                         } else if o.as_str() == rdfs!("Property") {
                             scheme
                                 .subproperties
-                                .entry(s.clone())
+                                .entry(s)
                                 .or_insert_with(|| HashSet::new());
                         }
-                        scheme
-                            .types
-                            .entry(s)
-                            .or_insert_with(|| HashSet::new())
-                            .insert(o);
                     }
                     rdfs!("domain") => {
                         scheme
@@ -161,7 +139,6 @@ impl RdfsEntailmentScheme {
 impl Default for RdfsEntailmentScheme {
     fn default() -> Self {
         Self {
-            types: Default::default(),
             subclasses: Default::default(),
             subproperties: Default::default(),
             domains: Default::default(),
@@ -216,17 +193,6 @@ macro_rules! scheme_table_entry {
 pub(crate) static AXIOMATIC_TRIPLES: LazyLock<Arc<RdfsEntailmentScheme>> = LazyLock::new(
     || {
         Arc::new(RdfsEntailmentScheme::new(
-            // RDF Axiomatic Triples
-            [
-                scheme_table_entry!(rdf!("type"); rdf!("Property")),
-                scheme_table_entry!(rdf!("subject"); rdf!("Property")),
-                scheme_table_entry!(rdf!("predicate"); rdf!("Property")),
-                scheme_table_entry!(rdf!("object"); rdf!("Property")),
-                scheme_table_entry!(rdf!("first"); rdf!("Property")),
-                scheme_table_entry!(rdf!("rest"); rdf!("Property")),
-                scheme_table_entry!(rdf!("value"); rdf!("Property")),
-                scheme_table_entry!(rdf!("nil"); rdf!("List")),
-            ],
             // RDFS Axiomatic Triples
             [
                 scheme_table_entry!(rdf!("Alt"); rdfs!("Container")),
@@ -235,7 +201,19 @@ pub(crate) static AXIOMATIC_TRIPLES: LazyLock<Arc<RdfsEntailmentScheme>> = LazyL
                 scheme_table_entry!(rdfs!("ContainerMembershipProperty"); rdf!("Property")),
                 scheme_table_entry!(rdfs!("Datatype"); rdfs!("Class")),
             ],
-            [scheme_table_entry!(rdfs!("isDefinedBy"); rdfs!("seeAlso"))],
+            [
+                // RDF Axiomatic Triples
+                scheme_table_entry!(rdf!("type")),
+                scheme_table_entry!(rdf!("subject")),
+                scheme_table_entry!(rdf!("predicate")),
+                scheme_table_entry!(rdf!("object")),
+                scheme_table_entry!(rdf!("first")),
+                scheme_table_entry!(rdf!("rest")),
+                scheme_table_entry!(rdf!("value")),
+                scheme_table_entry!(rdf!("type")),
+                // RDFS Axiomatic Triples
+                scheme_table_entry!(rdfs!("isDefinedBy"); rdfs!("seeAlso")),
+            ],
             [
                 scheme_table_entry!(rdf!("type"); rdfs!("Resource")),
                 scheme_table_entry!(rdf!("domain"); rdfs!("Property")),
@@ -286,9 +264,9 @@ rdf:object rdf:type rdf:Property .
 rdf:first rdf:type rdf:Property .
 rdf:rest rdf:type rdf:Property .
 rdf:value rdf:type rdf:Property .
-rdf:nil rdf:type rdf:List .
-rdf:_1 rdf:type rdf:Property .
-rdf:_2 rdf:type rdf:Property .
+rdf:nil rdf:type rdf:List .     // TODO Not yet covered!
+rdf:_1 rdf:type rdf:Property .  //
+rdf:_2 rdf:type rdf:Property .  //
 */
 
 /* RDFS Axiomatic Triples

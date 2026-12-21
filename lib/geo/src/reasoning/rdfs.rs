@@ -58,23 +58,7 @@ impl RdfsEntailment {
                     plan_builder
                         .create_values(
                             &[Variable::new_unchecked("p")],
-                            &[vec![
-                                Some(GroundTerm::NamedNode(NamedNode::new_unchecked(
-                                    rdf!("type"),
-                                ))),
-                                Some(GroundTerm::NamedNode(NamedNode::new_unchecked(
-                                    rdfs!("subClassOf"),
-                                ))),
-                                Some(GroundTerm::NamedNode(NamedNode::new_unchecked(
-                                    rdfs!("subPropertyOf"),
-                                ))),
-                                Some(GroundTerm::NamedNode(NamedNode::new_unchecked(
-                                    rdfs!("domain"),
-                                ))),
-                                Some(GroundTerm::NamedNode(NamedNode::new_unchecked(
-                                    rdfs!("range"),
-                                ))),
-                            ]],
+                            &[extraction_properties()],
                         )?
                         .build()?,
                     SparqlJoinType::Inner,
@@ -116,4 +100,21 @@ impl RdfsEntailment {
     pub fn schemes(&self) -> &HashMap<GraphName, Vec<Arc<RdfsEntailmentScheme>>> {
         &self.schemes
     }
+}
+
+macro_rules! value_term {
+    ($e:expr) => {
+        Some(GroundTerm::NamedNode(NamedNode::new_unchecked($e)))
+    };
+}
+
+/// Return the properties needed to extract RDFS-information.
+fn extraction_properties() -> Vec<Option<GroundTerm>> {
+    vec![
+        value_term!(rdf!("type")),
+        value_term!(rdfs!("subClassOf")),
+        value_term!(rdfs!("subPropertyOf")),
+        value_term!(rdfs!("domain")),
+        value_term!(rdfs!("range")),
+    ]
 }
