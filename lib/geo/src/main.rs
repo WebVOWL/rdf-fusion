@@ -200,9 +200,12 @@ pub async fn main() {
         ZonedDateTime::now().strftime("%Y.%m.%d_%I.%M.%S")
     ));
     let json = serde_json::to_string_pretty(&query_results).unwrap();
-    tokio::fs::write(path, json).await.unwrap();
+    tokio::fs::write(path.clone(), json).await.unwrap();
 
-    info!("Benchmark results written to: {}", args.save_dir);
+    info!(
+        "Benchmark results written to: {}",
+        path.as_os_str().display()
+    );
 }
 
 #[cfg(test)]
