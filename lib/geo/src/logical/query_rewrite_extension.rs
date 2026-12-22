@@ -61,22 +61,14 @@ relational_operator;
 );
 
 #[derive(Debug)]
-struct RelationRewriteRule<'a> {
+struct RelationRewriteRule {
     builder: RdfFusionLogicalPlanBuilderContext,
-    active_graph: ActiveGraph,
-    graph_variables: Option<&'a Variable>,
 }
 
-impl<'a> RelationRewriteRule<'a> {
-    pub fn new(
-        context: RdfFusionContextView,
-        active_graph: ActiveGraph,
-        graph_variables: Option<&'a Variable>,
-    ) -> Self {
+impl RelationRewriteRule {
+    pub fn new(context: RdfFusionContextView) -> Self {
         Self {
             builder: RdfFusionLogicalPlanBuilderContext::new(context),
-            active_graph,
-            graph_variables,
         }
     }
 
@@ -85,10 +77,12 @@ impl<'a> RelationRewriteRule<'a> {
         &self,
         subject: &TermPattern,
         object: &TermPattern,
+        active_graph: &ActiveGraph,
+        graph_variable: &Option<Variable>,
     ) -> RdfFusionLogicalPlanBuilder {
         self.builder.create_pattern(
-            self.active_graph.clone(),
-            self.graph_variables.cloned(),
+            active_graph.clone(),
+            graph_variable.clone(),
             predicate_pattern(subject, geo!("hasDefaultGeometry"), object),
         )
     }
@@ -99,18 +93,20 @@ impl<'a> RelationRewriteRule<'a> {
         &self,
         subject: &TermPattern,
         object: &TermPattern,
+        active_graph: &ActiveGraph,
+        graph_variable: &Option<Variable>,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         self.builder
             .create_pattern(
-                self.active_graph.clone(),
-                self.graph_variables.cloned(),
+                active_graph.clone(),
+                graph_variable.clone(),
                 predicate_pattern(subject, geo!("hasSerialization"), object),
             )
             .union(
                 self.builder
                     .create_pattern(
-                        self.active_graph.clone(),
-                        self.graph_variables.cloned(),
+                        active_graph.clone(),
+                        graph_variable.clone(),
                         predicate_pattern(subject, geo!("asWKT"), object),
                     )
                     .build()?,
@@ -118,8 +114,8 @@ impl<'a> RelationRewriteRule<'a> {
             .union(
                 self.builder
                     .create_pattern(
-                        self.active_graph.clone(),
-                        self.graph_variables.cloned(),
+                        active_graph.clone(),
+                        graph_variable.clone(),
                         predicate_pattern(subject, geo!("asGML"), object),
                     )
                     .build()?,
@@ -127,8 +123,8 @@ impl<'a> RelationRewriteRule<'a> {
             .union(
                 self.builder
                     .create_pattern(
-                        self.active_graph.clone(),
-                        self.graph_variables.cloned(),
+                        active_graph.clone(),
+                        graph_variable.clone(),
                         predicate_pattern(subject, geo!("asGeoJSON"), object),
                     )
                     .build()?,
@@ -136,8 +132,8 @@ impl<'a> RelationRewriteRule<'a> {
             .union(
                 self.builder
                     .create_pattern(
-                        self.active_graph.clone(),
-                        self.graph_variables.cloned(),
+                        active_graph.clone(),
+                        graph_variable.clone(),
                         predicate_pattern(subject, geo!("asKML"), object),
                     )
                     .build()?,
@@ -145,8 +141,8 @@ impl<'a> RelationRewriteRule<'a> {
             .union(
                 self.builder
                     .create_pattern(
-                        self.active_graph.clone(),
-                        self.graph_variables.cloned(),
+                        active_graph.clone(),
+                        graph_variable.clone(),
                         predicate_pattern(subject, geo!("asDGGS"), object),
                     )
                     .build()?,
@@ -159,14 +155,18 @@ impl<'a> RelationRewriteRule<'a> {
         so1: &TermPattern, // geo:Feature
         so2: &TermPattern, // geo:Feature
         iri: &str,
+        active_graph: &ActiveGraph,
+        graph_variable: &Option<Variable>,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         let g2 = &TermPattern::Variable(Variable::new_unchecked("g2"));
 
-        self.has_default_geometry_plan(so2, g2).join(
-            self.feature_geometry_plan(so1, g2, iri)?.build()?,
-            SparqlJoinType::Inner,
-            None,
-        )
+        self.has_default_geometry_plan(so2, g2, active_graph, graph_variable)
+            .join(
+                self.feature_geometry_plan(so1, g2, iri, active_graph, graph_variable)?
+                    .build()?,
+                SparqlJoinType::Inner,
+                None,
+            )
     }
 
     /// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object's geometry and the second object fulfill the predicate given by the IRI.
@@ -175,14 +175,18 @@ impl<'a> RelationRewriteRule<'a> {
         so1: &TermPattern, // geo:Feature
         so2: &TermPattern, // geo:Geometry
         iri: &str,
+        active_graph: &ActiveGraph,
+        graph_variable: &Option<Variable>,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         let g1 = &TermPattern::Variable(Variable::new_unchecked("g1"));
 
-        self.has_default_geometry_plan(so1, g1).join(
-            self.geometry_geometry_plan(g1, so2, iri)?.build()?,
-            SparqlJoinType::Inner,
-            None,
-        )
+        self.has_default_geometry_plan(so1, g1, active_graph, graph_variable)
+            .join(
+                self.geometry_geometry_plan(g1, so2, iri, active_graph, graph_variable)?
+                    .build()?,
+                SparqlJoinType::Inner,
+                None,
+            )
     }
 
     /// Return any pairs of `geo:SpatialObject`s where the literal representations of the first object and the second object's geometry fulfill the predicate given by the IRI.
@@ -191,15 +195,19 @@ impl<'a> RelationRewriteRule<'a> {
         so1: &TermPattern, // geo:Geometry
         so2: &TermPattern, // geo:Feature
         iri: &str,
+        active_graph: &ActiveGraph,
+        graph_variable: &Option<Variable>,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         // This rule is the same as the one above, just with the variables swapped!
         let g2 = &TermPattern::Variable(Variable::new_unchecked("g2"));
 
-        self.has_default_geometry_plan(so2, g2).join(
-            self.geometry_geometry_plan(so1, g2, iri)?.build()?,
-            SparqlJoinType::Inner,
-            None,
-        )
+        self.has_default_geometry_plan(so2, g2, active_graph, graph_variable)
+            .join(
+                self.geometry_geometry_plan(so1, g2, iri, active_graph, graph_variable)?
+                    .build()?,
+                SparqlJoinType::Inner,
+                None,
+            )
     }
 
     /// Return any pairs of `geo:SpatialObject`s whose literal representations fulfill the predicate given by the IRI.
@@ -208,14 +216,24 @@ impl<'a> RelationRewriteRule<'a> {
         so1: &TermPattern, // geo:Geometry
         so2: &TermPattern, // geo:Geometry
         iri: &str,
+        active_graph: &ActiveGraph,
+        graph_variable: &Option<Variable>,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
         let g1serial = &Variable::new_unchecked("g1serial");
         let g2serial = &Variable::new_unchecked("g2serial");
 
-        let plan1 =
-            self.as_geom_literal_plan(so1, &TermPattern::Variable(g1serial.clone()))?;
-        let plan2 =
-            self.as_geom_literal_plan(so2, &TermPattern::Variable(g2serial.clone()))?;
+        let plan1 = self.as_geom_literal_plan(
+            so1,
+            &TermPattern::Variable(g1serial.clone()),
+            active_graph,
+            graph_variable,
+        )?;
+        let plan2 = self.as_geom_literal_plan(
+            so2,
+            &TermPattern::Variable(g2serial.clone()),
+            active_graph,
+            graph_variable,
+        )?;
 
         // Note that an inner join on columns with no shared variables acts as a cross join.
         let plan = plan1.join(plan2.build()?, SparqlJoinType::Inner, None)?;
@@ -231,14 +249,20 @@ impl<'a> RelationRewriteRule<'a> {
         so1: &TermPattern,
         so2: &TermPattern,
         iri: &str,
+        active_graph: &ActiveGraph,
+        graph_variable: &Option<Variable>,
     ) -> DFResult<RdfFusionLogicalPlanBuilder> {
-        let feature_feature = self.feature_feature_plan(so1, so2, iri)?;
+        let feature_feature =
+            self.feature_feature_plan(so1, so2, iri, active_graph, graph_variable)?;
 
-        let feature_geometry = self.feature_geometry_plan(so1, so2, iri)?;
+        let feature_geometry =
+            self.feature_geometry_plan(so1, so2, iri, active_graph, graph_variable)?;
 
-        let geometry_feature = self.geometry_feature_plan(so1, so2, iri)?;
+        let geometry_feature =
+            self.geometry_feature_plan(so1, so2, iri, active_graph, graph_variable)?;
 
-        let geometry_geometry = self.geometry_geometry_plan(so1, so2, iri)?;
+        let geometry_geometry =
+            self.geometry_geometry_plan(so1, so2, iri, active_graph, graph_variable)?;
 
         // Combine the plans and project only the variables.
         let mut projection = Vec::with_capacity(2);
@@ -273,11 +297,18 @@ impl<'a> RelationRewriteRule<'a> {
             } = quad_pattern_node.quad_pattern().triple_pattern
             && let Some(iri) = relational_operator(predicate.as_str())
         {
+            let active_graph = &quad_pattern_node.quad_pattern().active_graph;
+            let graph_variable = &quad_pattern_node.quad_pattern().graph_variable;
             // Build a plan for the associated query function.
-            Some(self.geometry_relation_plan(so1, so2, iri).and_then(
-                // If the original plan already includes a result, don't include it again.
-                |transformed_plan| transformed_plan.union(plan.clone())?.distinct(),
-            ))
+            Some(
+                self.geometry_relation_plan(so1, so2, iri, active_graph, graph_variable)
+                    .and_then(
+                        // If the original plan already includes a result, don't include it again.
+                        |transformed_plan| {
+                            transformed_plan.union(plan.clone())?.distinct()
+                        },
+                    ),
+            )
         } else {
             None
         }
@@ -287,7 +318,7 @@ impl<'a> RelationRewriteRule<'a> {
 //NOTE we currently ignore the case where the predicate is a variable.
 // This is fine, according to the GeoSPARQL 1.1, section 13.5, which says that when the predicate is a variable,
 // all *or* none of the rewriting rules may apply, with implementations being free to decide for themselves.
-impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
+impl AnalyzerRule for RelationRewriteRule {
     fn analyze(
         &self,
         plan: LogicalPlan,
@@ -312,10 +343,5 @@ impl<'a> AnalyzerRule for RelationRewriteRule<'a> {
 pub fn geo_relation_rewrite_rule(
     context: RdfFusionContextView,
 ) -> Arc<dyn AnalyzerRule + Send + Sync> {
-    Arc::new(RelationRewriteRule::new(
-        context,
-        ActiveGraph::DefaultGraph,
-        None,
-        // TODO: Get these from somewhere
-    ))
+    Arc::new(RelationRewriteRule::new(context))
 }
