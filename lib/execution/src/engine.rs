@@ -39,7 +39,7 @@ pub struct RdfFusionContext {
     /// The storage that backs this instance.
     storage: Arc<dyn QuadStorage>,
     /// The entailment schemes used by queries to this store.
-    entailment: Arc<RdfsEntailment>,
+    entailment: RdfsEntailment,
 }
 
 impl RdfFusionContext {
@@ -49,7 +49,7 @@ impl RdfFusionContext {
         functions: RdfFusionFunctionRegistryRef,
         encodings: RdfFusionEncodings,
         storage: Arc<dyn QuadStorage>,
-        entailment: Arc<RdfsEntailment>,
+        entailment: RdfsEntailment,
     ) -> Self {
         let session_context = SessionContext::from(state);
         Self {
@@ -93,7 +93,7 @@ impl RdfFusionContext {
     }
 
     /// Returns a reference to the used [RdfsEntailment].
-    pub fn entailment(&self) -> &Arc<RdfsEntailment> {
+    pub fn entailment(&self) -> &RdfsEntailment {
         &self.entailment
     }
 

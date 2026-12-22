@@ -1,6 +1,6 @@
 use crate::RdfFusionPlanner;
 use crate::engine::RdfFusionContext;
-use crate::reasoning::{RdfsConfigBuilder, RdfsEntailment, RdfsEntailmentScheme};
+use crate::reasoning::{RdfsEntailment, RdfsEntailmentScheme, rdfs_entailment_rule};
 use crate::sparql::{create_optimizer_rules, create_pyhsical_optimizer_rules};
 use datafusion::execution::SessionStateBuilder;
 use datafusion::execution::cache::cache_manager::CacheManagerConfig;
@@ -8,9 +8,9 @@ use datafusion::execution::runtime_env::{RuntimeEnv, RuntimeEnvBuilder};
 use datafusion::functions_aggregate::first_last::FirstValue;
 use datafusion::logical_expr::AggregateUDF;
 use datafusion::prelude::SessionConfig;
+use rdf_fusion_common::DFResult;
 use rdf_fusion_common::config::{RdfFusionOptions, RdfFusionSessionConfigExt};
 use rdf_fusion_common::memory::{MemoryFraction, saturating_bytes};
-use rdf_fusion_common::{DFResult, GraphName};
 use rdf_fusion_encoding::RdfFusionEncodings;
 use rdf_fusion_encoding::plain_term::PLAIN_TERM_ENCODING;
 use rdf_fusion_encoding::string::STRING_ENCODING;
@@ -39,7 +39,7 @@ pub struct RdfFusionContextBuilder {
     analyzer_rules: Vec<FnAnalyzerRule>,
     optimizer_rules: Vec<FnOptimizerRule>,
     physical_optimizer_rules: Vec<FnPhysicalOptimizerRule>,
-    entailment_builder: RdfsConfigBuilder,
+    entailment_scheme: RdfsEntailmentScheme,
 }
 
 impl Default for RdfFusionContextBuilder {
@@ -62,7 +62,7 @@ impl RdfFusionContextBuilder {
             analyzer_rules: Vec::new(),
             optimizer_rules: Vec::new(),
             physical_optimizer_rules: Vec::new(),
-            entailment_builder: RdfsConfigBuilder::default(),
+            entailment_scheme: RdfsEntailmentScheme::axioms(),
         }
     }
 
@@ -205,44 +205,21 @@ impl RdfFusionContextBuilder {
         self
     }
 
-    /// Register a graph with its own reasoning scheme.
+    /// Add extra reasoning rules to this RDF Fusion instance.
     ///
-    /// A ``scheme`` may be provided in addition to the scheme generated from the ``graph``.
-    pub fn with_reasoning_scheme(
-        mut self,
-        graph: GraphName,
-        scheme: Option<RdfsEntailmentScheme>,
-    ) -> Self {
-        self.entailment_builder = self.entailment_builder.with_scheme(graph, scheme);
+    /// # Important
+    /// Reasoning rules are added to the existing scheme. Use [Self::with_new_entailment_scheme] to replace the scheme.
+    pub fn with_entailment_scheme(mut self, scheme: RdfsEntailmentScheme) -> Self {
+        self.entailment_scheme = self.entailment_scheme.merge_with(scheme);
         self
     }
 
-    /// Register a graph with its own reasoning scheme.
+    /// Add extra reasoning rules to this RDF Fusion instance.
     ///
-    /// The reasoning scheme is generated from the ``graph``.
-    pub fn with_reasoning_graph(mut self, graph: GraphName) -> Self {
-        self.entailment_builder = self.entailment_builder.with_graph(graph);
-        self
-    }
-
-    /// Register graphs that should share a reasoning scheme.
-    ///  
-    /// A ``scheme`` may be provided in addition to the scheme generated from the ``graphs``.
-    pub fn with_reasoning_scheme_group(
-        mut self,
-        graphs: Vec<GraphName>,
-        scheme: Option<RdfsEntailmentScheme>,
-    ) -> Self {
-        self.entailment_builder =
-            self.entailment_builder.with_scheme_group(graphs, scheme);
-        self
-    }
-
-    /// Register graphs that should share a reasoning scheme.
-    ///  
-    /// The reasoning scheme is generated from the ``graphs``.
-    pub fn with_reasoning_group(mut self, graphs: Vec<GraphName>) -> Self {
-        self.entailment_builder = self.entailment_builder.with_group(graphs);
+    /// # Important
+    /// The existing scheme gets replaced. Use [Self::with_entailment_scheme] to add to the scheme.
+    pub fn with_new_entailment_scheme(mut self, scheme: RdfsEntailmentScheme) -> Self {
+        self.entailment_scheme = scheme;
         self
     }
 
@@ -328,23 +305,27 @@ impl RdfFusionContextBuilder {
             registry.register_udaf(udaf(encodings.clone()))?;
         }
 
-        let entailment = Arc::new(RdfsEntailment::new(self.entailment_builder.build()));
-
         let context_view = RdfFusionContextView::new(
             Arc::clone(&registry),
             encodings.clone(),
             storage.encoding(),
         );
 
+        let entailment = RdfsEntailment::new(self.entailment_scheme);
+        let entailment_rewriter =
+            rdfs_entailment_rule(context_view.clone(), entailment.clone());
+
         let optimization_level = session_config
             .rdf_fusion_options()
             .map(|options| options.execution.optimization_level)
             .unwrap_or_default();
         // No standard analyzer rules as of now
-        let analyzer_rules = self
-            .analyzer_rules
-            .into_iter()
-            .map(|rule| rule(context_view.clone()))
+        let analyzer_rules = once(entailment_rewriter)
+            .chain(
+                self.analyzer_rules
+                    .into_iter()
+                    .map(|rule| rule(context_view.clone())),
+            )
             .collect();
         // Extend the standard optimizer rules with the user-defined ones
         let optimizer_rules =

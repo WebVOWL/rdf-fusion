@@ -2,9 +2,9 @@ use std::sync::{Arc, LazyLock};
 
 use crate::reasoning::RdfsEntailmentScheme;
 
-pub(crate) static AXIOMATIC_TRIPLES: LazyLock<Arc<RdfsEntailmentScheme>> = LazyLock::new(
+pub(crate) static AXIOMATIC_TRIPLES: LazyLock<RdfsEntailmentScheme> = LazyLock::new(
     || {
-        Arc::new(RdfsEntailmentScheme::new(
+        RdfsEntailmentScheme::new(
             // RDFS Axiomatic Triples
             [
                 scheme_table_entry!(rdfs!("Container");rdf!("Alt")),
@@ -62,7 +62,7 @@ pub(crate) static AXIOMATIC_TRIPLES: LazyLock<Arc<RdfsEntailmentScheme>> = LazyL
                 scheme_table_entry!(rdfs!("label" ); rdfs!("Literal")),
                 scheme_table_entry!(rdf!("value"); rdfs!("Resource")),
             ],
-        ))
+        )
     },
 );
 

@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use crate::{
     reasoning::axioms::AXIOMATIC_TRIPLES,
     results::{QuadStream, QuerySolutionStream},
@@ -133,8 +131,12 @@ impl RdfsEntailmentScheme {
         Ok(scheme)
     }
 
-    pub fn axioms() -> Arc<RdfsEntailmentScheme> {
-        Arc::clone(&AXIOMATIC_TRIPLES)
+    pub fn axioms() -> Self {
+        AXIOMATIC_TRIPLES.clone()
+    }
+
+    pub fn empty() -> Self {
+        Self::default()
     }
 }
 

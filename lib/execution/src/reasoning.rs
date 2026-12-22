@@ -15,7 +15,6 @@ macro_rules! rdfs {
 #[macro_use]
 mod scheme;
 #[macro_use]
-mod config;
 mod axioms;
 mod closure;
 mod rdfs;
@@ -23,8 +22,7 @@ mod rewriting;
 
 pub use crate::{
     reasoning::{
-        config::{RdfsConfig, RdfsConfigBuilder},
-        rdfs::RdfsEntailment,
+        rdfs::RdfsEntailment, rewriting::rdfs_entailment_rule,
         scheme::RdfsEntailmentScheme,
     },
     scheme_table_entry,

@@ -8,8 +8,8 @@ use datafusion::{
 };
 
 use rdf_fusion_common::{
-    ActiveGraph, BlankNode, DFResult, NamedNode, NamedNodePattern, TermPattern,
-    TriplePattern, Variable,
+    ActiveGraph, BlankNode, DFResult, GroundTerm, NamedNode, NamedNodePattern,
+    TermPattern, TriplePattern, Variable,
 };
 use rdf_fusion_extensions::RdfFusionContextView;
 use rdf_fusion_logical::{
@@ -74,24 +74,16 @@ macro_rules! T {
 }
 
 #[derive(Debug)]
-struct EntailmentRule<'a> {
+pub struct EntailmentRule {
     builder: RdfFusionLogicalPlanBuilderContext,
-    entailment: Arc<RdfsEntailment>,
-    active_graph: ActiveGraph,
-    graph_variables: Option<&'a Variable>,
+    entailment: RdfsEntailment,
 }
 
-impl<'a> EntailmentRule<'a> {
-    pub fn new(
-        context: RdfFusionContextView,
-        entailment: Arc<RdfsEntailment>,
-        active_graph: ActiveGraph,
-        graph_variables: Option<&'a Variable>,
-    ) -> Self {
+impl<'a> EntailmentRule {
+    pub fn new(context: RdfFusionContextView, entailment: RdfsEntailment) -> Self {
         Self {
             builder: RdfFusionLogicalPlanBuilderContext::new(context),
-            active_graph,
-            graph_variables,
+
             entailment,
         }
     }
@@ -99,6 +91,8 @@ impl<'a> EntailmentRule<'a> {
     fn try_derive(
         &self,
         triple: &TriplePattern,
+        active_graph: &ActiveGraph,
+        graph_variable: &Option<Variable>,
     ) -> Option<DFResult<RdfFusionLogicalPlanBuilder>> {
         /*
         These are the entailed patterns from https://www.w3.org/TR/rdf11-mt/#patterns-of-rdfs-entailment-informative.
@@ -106,7 +100,7 @@ impl<'a> EntailmentRule<'a> {
         iff these patterns don't already produce those results.
         */
         Some(match triple {
-            // RDFS 1
+            // RDFS 1   // STUB
             TriplePattern {
                 subject: TermPattern::Variable(s),
                 predicate: NamedNodePattern::NamedNode(p),
@@ -119,6 +113,7 @@ impl<'a> EntailmentRule<'a> {
                 )
             }
             // RDFS 4a // RDFS 4b
+            // An rdfs:Resource is any subject or object.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
@@ -128,20 +123,28 @@ impl<'a> EntailmentRule<'a> {
                     NamedNodePattern::Variable(Variable::new_unchecked("property"));
 
                 let rdfs4a = self.builder.create_pattern(
-                    self.active_graph.clone(),
-                    self.graph_variables.cloned(),
+                    active_graph.clone(),
+                    graph_variable.clone(),
                     T!(subject.clone(), property.clone(), blank!()),
                 );
 
                 let rdfs4b = self.builder.create_pattern(
-                    self.active_graph.clone(),
-                    self.graph_variables.cloned(),
+                    active_graph.clone(),
+                    graph_variable.clone(),
                     T!(blank!(), property.clone(), subject.clone()),
                 );
 
-                rdfs4b.build().and_then(|rdfs4b| rdfs4a.union(rdfs4b))
+                let mut vars = Vec::new();
+                if let TermPattern::Variable(s) = subject {
+                    vars.push(s.clone());
+                }
+
+                rdfs4b
+                    .build()
+                    .and_then(|rdfs4b| rdfs4a.union(rdfs4b)?.project(vars.as_slice()))
             }
             // RDFS 2 // RDFS 3
+            // The domain and range of a function entails rdf:type.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
@@ -150,8 +153,8 @@ impl<'a> EntailmentRule<'a> {
                 let property = Variable::new_unchecked("property");
 
                 let rdfs2 = self.builder.create_bgp(
-                    &self.active_graph,
-                    self.graph_variables,
+                    &active_graph,
+                    graph_variable.as_ref(),
                     &[
                         T!(
                             TermPattern::Variable(property.clone()),
@@ -167,8 +170,8 @@ impl<'a> EntailmentRule<'a> {
                 );
 
                 let rdfs3 = self.builder.create_bgp(
-                    &self.active_graph,
-                    self.graph_variables,
+                    &active_graph,
+                    graph_variable.as_ref(),
                     &[
                         T!(
                             TermPattern::Variable(property.clone()),
@@ -183,17 +186,28 @@ impl<'a> EntailmentRule<'a> {
                     ],
                 );
 
-                rdfs3.and_then(|rdfs3| rdfs2?.union(rdfs3.build()?))
+                let mut vars = Vec::new();
+                if let TermPattern::Variable(s) = subject {
+                    vars.push(s.clone());
+                }
+                if let TermPattern::Variable(o) = object {
+                    vars.push(o.clone());
+                }
+
+                rdfs3.and_then(|rdfs3| {
+                    rdfs2?.union(rdfs3.build()?)?.project(vars.as_slice())
+                })
             }
             // RDFS 6
+            // All properties are subproperties of themselves.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
             } if p.as_str() == rdfs!("subPropertyOf") && subject == object => {
-                Ok(self.builder.create_pattern(
-                    self.active_graph.clone(),
-                    self.graph_variables.cloned(),
+                let pattern = self.builder.create_pattern(
+                    active_graph.clone(),
+                    graph_variable.clone(),
                     T!(
                         subject.clone(),
                         rdf_type!(),
@@ -201,21 +215,37 @@ impl<'a> EntailmentRule<'a> {
                             "Property"
                         ))),
                     ),
-                ))
+                );
+                if let TermPattern::Variable(s) = subject
+                    && let rw = self.entailment.scheme().read().expect("Poisoned lock.")
+                {
+                    let bindings = rw
+                        .iter_properties()
+                        .cloned()
+                        .map(|prop| Some(GroundTerm::NamedNode(prop)))
+                        .collect::<Vec<_>>();
+
+                    self.builder
+                        .create_values(&[s.clone()], &[bindings])
+                        .and_then(|plan| plan.build())
+                        .and_then(|plan| pattern.union(plan))
+                } else {
+                    Ok(pattern)
+                }
             }
-            // RDFS 13
+            // RDFS 13  // STUB
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object: TermPattern::NamedNode(o),
             } if p.as_str() == rdfs!("subClassOf") && o.as_str() == rdfs!("Literal") => {
                 Ok(self.builder.create_pattern(
-                    self.active_graph.clone(),
-                    self.graph_variables.cloned(),
+                    active_graph.clone(),
+                    graph_variable.clone(),
                     T!(subject.clone(), rdf_type!(), rdfs_Datatype!()),
                 ))
             }
-            // RDFS 5
+            // RDFS 5   // STUB
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
@@ -224,8 +254,8 @@ impl<'a> EntailmentRule<'a> {
                 let property = Variable::new_unchecked("property");
 
                 self.builder.create_bgp(
-                    &self.active_graph,
-                    self.graph_variables,
+                    &active_graph,
+                    graph_variable.as_ref(),
                     &[
                         T!(
                             subject.clone(),
@@ -240,19 +270,19 @@ impl<'a> EntailmentRule<'a> {
                     ],
                 )
             }
-            // RDFS 8
+            // RDFS 8   // STUB
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object: TermPattern::NamedNode(o),
             } if p.as_str() == rdfs!("subClassOf") && o.as_str() == rdfs!("Resource") => {
                 Ok(self.builder.create_pattern(
-                    self.active_graph.clone(),
-                    self.graph_variables.cloned(),
+                    active_graph.clone(),
+                    graph_variable.clone(),
                     T!(subject.clone(), rdf_type!(), rdfs_Class!()),
                 ))
             }
-            // RDFS 9
+            // RDFS 9   // STUB
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
@@ -261,8 +291,8 @@ impl<'a> EntailmentRule<'a> {
                 let class = Variable::new_unchecked("class");
 
                 self.builder.create_bgp(
-                    &self.active_graph,
-                    self.graph_variables,
+                    &active_graph,
+                    graph_variable.as_ref(),
                     &[
                         T!(
                             TermPattern::Variable(class.clone()),
@@ -277,7 +307,7 @@ impl<'a> EntailmentRule<'a> {
                     ],
                 )
             }
-            // RDFS 12
+            // RDFS 12  // STUB
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
@@ -286,8 +316,8 @@ impl<'a> EntailmentRule<'a> {
                 && o.as_str() == rdfs!("member") =>
             {
                 Ok(self.builder.create_pattern(
-                    self.active_graph.clone(),
-                    self.graph_variables.cloned(),
+                    active_graph.clone(),
+                    graph_variable.clone(),
                     T!(
                         subject.clone(),
                         rdf_type!(),
@@ -295,19 +325,19 @@ impl<'a> EntailmentRule<'a> {
                     ),
                 ))
             }
-            // RDFS 10
+            // RDFS 10  // STUB
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
             } if p.as_str() == rdfs!("subClassOf") && subject == object => {
                 Ok(self.builder.create_pattern(
-                    self.active_graph.clone(),
-                    self.graph_variables.cloned(),
+                    active_graph.clone(),
+                    graph_variable.clone(),
                     T!(subject.clone(), rdf_type!(), rdfs_Class!(),),
                 ))
             }
-            // RDFS 11
+            // RDFS 11  // STUB
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
@@ -316,8 +346,8 @@ impl<'a> EntailmentRule<'a> {
                 let class = Variable::new_unchecked("class");
 
                 self.builder.create_bgp(
-                    &self.active_graph,
-                    self.graph_variables,
+                    &active_graph,
+                    graph_variable.as_ref(),
                     &[
                         T!(
                             subject.clone(),
@@ -332,7 +362,7 @@ impl<'a> EntailmentRule<'a> {
                     ],
                 )
             }
-            // RDFS 7
+            // RDFS 7   // STUB
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
@@ -340,8 +370,8 @@ impl<'a> EntailmentRule<'a> {
             } => {
                 let property = Variable::new_unchecked("property");
                 self.builder.create_bgp(
-                    &self.active_graph,
-                    self.graph_variables,
+                    &active_graph,
+                    graph_variable.as_ref(),
                     &[
                         T!(
                             TermPattern::Variable(property.clone()),
@@ -364,7 +394,11 @@ impl<'a> EntailmentRule<'a> {
     fn rewrite(&self, plan: LogicalPlan) -> DFResult<Transformed<LogicalPlan>> {
         if let LogicalPlan::Extension(ref ext) = plan
             && let Some(quad) = ext.node.as_any().downcast_ref::<QuadPatternNode>()
-            && let Some(derived) = self.try_derive(&quad.quad_pattern().triple_pattern)
+            && let Some(derived) = self.try_derive(
+                &quad.quad_pattern().triple_pattern,
+                &quad.quad_pattern().active_graph,
+                &quad.quad_pattern().graph_variable,
+            )
         {
             // Note that we only rewrite the derived plan and not the original to avoid an infinite loop.
             let rewritten_plan = self.rewrite(derived?.build()?)?;
@@ -381,7 +415,7 @@ impl<'a> EntailmentRule<'a> {
     }
 }
 
-impl<'a> AnalyzerRule for EntailmentRule<'a> {
+impl AnalyzerRule for EntailmentRule {
     fn analyze(
         &self,
         plan: LogicalPlan,
@@ -398,39 +432,24 @@ impl<'a> AnalyzerRule for EntailmentRule<'a> {
 
 pub fn rdfs_entailment_rule(
     context: RdfFusionContextView,
-    entailment: Arc<RdfsEntailment>,
+    entailment: RdfsEntailment,
 ) -> Arc<dyn AnalyzerRule + Send + Sync> {
-    Arc::new(EntailmentRule::new(
-        context,
-        entailment,
-        ActiveGraph::DefaultGraph,
-        None,
-        // TODO: Get these from somewhere
-    ))
+    Arc::new(EntailmentRule::new(context, entailment))
 }
 
 // Since we may lack the relevant RDFS-data in our graph,
 // we must rewrite certain terms to be able to query it properly.
 #[derive(Debug)]
-struct RdfsResolutionRule<'a> {
+struct RdfsResolutionRule {
     builder: RdfFusionLogicalPlanBuilderContext,
-    entailment: Arc<RdfsEntailment>,
-    active_graph: ActiveGraph,
-    graph_variables: Option<&'a Variable>,
+    entailment: RdfsEntailment,
 }
 
-impl<'a> RdfsResolutionRule<'a> {
-    pub fn new(
-        context: RdfFusionContextView,
-        entailment: Arc<RdfsEntailment>,
-        active_graph: ActiveGraph,
-        graph_variables: Option<&'a Variable>,
-    ) -> Self {
+impl<'a> RdfsResolutionRule {
+    pub fn new(context: RdfFusionContextView, entailment: RdfsEntailment) -> Self {
         Self {
             builder: RdfFusionLogicalPlanBuilderContext::new(context),
             entailment,
-            active_graph,
-            graph_variables,
         }
     }
     /*
@@ -460,7 +479,7 @@ impl<'a> RdfsResolutionRule<'a> {
      */
 }
 
-impl<'a> AnalyzerRule for RdfsResolutionRule<'a> {
+impl<'a> AnalyzerRule for RdfsResolutionRule {
     fn analyze(
         &self,
         plan: LogicalPlan,
@@ -476,13 +495,7 @@ impl<'a> AnalyzerRule for RdfsResolutionRule<'a> {
 
 pub fn rdfs_resolution_rule(
     context: RdfFusionContextView,
-    entailment: Arc<RdfsEntailment>,
+    entailment: RdfsEntailment,
 ) -> Arc<dyn AnalyzerRule + Send + Sync> {
-    Arc::new(RdfsResolutionRule::new(
-        context,
-        entailment,
-        ActiveGraph::DefaultGraph,
-        None,
-        // TODO: Get these from somewhere
-    ))
+    Arc::new(RdfsResolutionRule::new(context, entailment))
 }
