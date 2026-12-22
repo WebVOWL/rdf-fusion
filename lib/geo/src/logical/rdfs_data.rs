@@ -314,7 +314,7 @@ fn geo_subproperties() -> [(NamedNode, HashSet<NamedNode>); 3] {
 }
 
 /// Get the reasoning scheme required by GeoSPARQL's RDFS Entailment Extension.
-pub fn geo_rdfs_scheme() -> RdfsEntailmentScheme {
+pub fn geo_entailment_scheme() -> RdfsEntailmentScheme {
     RdfsEntailmentScheme::new(
         geo_subclasses(),
         geo_subproperties(),

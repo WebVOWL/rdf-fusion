@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, RwLockReadGuard};
 
 use datafusion::{
     common::tree_node::{Transformed, TreeNode},
@@ -14,10 +14,10 @@ use rdf_fusion_common::{
 use rdf_fusion_extensions::RdfFusionContextView;
 use rdf_fusion_logical::{
     RdfFusionLogicalPlanBuilder, RdfFusionLogicalPlanBuilderContext,
-    quad_pattern::QuadPatternNode,
+    join::SparqlJoinType, quad_pattern::QuadPatternNode,
 };
 
-use crate::reasoning::RdfsEntailment;
+use crate::reasoning::{RdfsEntailment, RdfsEntailmentScheme};
 
 macro_rules! blank {
     () => {
@@ -73,6 +73,37 @@ macro_rules! T {
     };
 }
 
+fn all_classes(
+    lock: &RwLockReadGuard<RdfsEntailmentScheme>,
+) -> Option<Vec<Option<GroundTerm>>> {
+    if let vec = lock
+        .iter_classes()
+        .cloned()
+        .map(|prop| Some(GroundTerm::NamedNode(prop)))
+        .collect::<Vec<_>>()
+        && !vec.is_empty()
+    {
+        Some(vec)
+    } else {
+        None
+    }
+}
+fn all_properties(
+    lock: &RwLockReadGuard<RdfsEntailmentScheme>,
+) -> Option<Vec<Option<GroundTerm>>> {
+    if let vec = lock
+        .iter_properties()
+        .cloned()
+        .map(|prop| Some(GroundTerm::NamedNode(prop)))
+        .collect::<Vec<_>>()
+        && !vec.is_empty()
+    {
+        Some(vec)
+    } else {
+        None
+    }
+}
+
 #[derive(Debug)]
 pub struct EntailmentRule {
     builder: RdfFusionLogicalPlanBuilderContext,
@@ -88,6 +119,44 @@ impl<'a> EntailmentRule {
         }
     }
 
+    fn get_class_bindings(&self, term: &TermPattern) -> Option<Vec<Option<GroundTerm>>> {
+        let lock = self.entailment.scheme();
+        if let TermPattern::NamedNode(c) = term {
+            lock.get_subclasses_of(c)
+                .map(|props| {
+                    props
+                        .iter()
+                        .cloned()
+                        .map(|prop| Some(GroundTerm::NamedNode(prop)))
+                        .collect::<Vec<_>>()
+                })
+                .and_then(|vec| if vec.is_empty() { None } else { Some(vec) })
+        } else {
+            all_classes(&lock)
+        }
+    }
+
+    fn get_property_bindings(
+        &self,
+        term: &TermPattern,
+    ) -> Option<Vec<Option<GroundTerm>>> {
+        let lock = self.entailment.scheme();
+
+        if let TermPattern::NamedNode(p) = term {
+            lock.get_subproperties_of(p)
+                .map(|props| {
+                    props
+                        .iter()
+                        .cloned()
+                        .map(|prop| Some(GroundTerm::NamedNode(prop)))
+                        .collect::<Vec<_>>()
+                })
+                .and_then(|vec| if vec.is_empty() { None } else { Some(vec) })
+        } else {
+            all_properties(&lock)
+        }
+    }
+
     fn try_derive(
         &self,
         triple: &TriplePattern,
@@ -100,13 +169,14 @@ impl<'a> EntailmentRule {
         iff these patterns don't already produce those results.
         */
         Some(match triple {
-            // RDFS 1   // STUB
+            // RDFS 1
             TriplePattern {
                 subject: TermPattern::Variable(s),
                 predicate: NamedNodePattern::NamedNode(p),
                 object: TermPattern::NamedNode(o),
             } if p.as_str() == rdf!("type") && o.as_str() == rdfs!("Datatype") => {
-                // FIXME RDFS 1 returns nothing! It should return all the IRIs for which we know a datatype.
+                println!("RDFS 1");
+                // STUB RDFS 1 returns nothing! It should return all the IRIs for which we know a datatype.
                 self.builder.create_values(
                     &[s.clone()],
                     &[vec![/* I should hold all the IRIs as GroundTerm::NamedNodes! */]],
@@ -119,6 +189,7 @@ impl<'a> EntailmentRule {
                 predicate: NamedNodePattern::NamedNode(p),
                 object: TermPattern::NamedNode(o),
             } if p.as_str() == rdf!("type") && o.as_str() == rdfs!("Resource") => {
+                println!("RDFS 4a, 4b");
                 let property =
                     NamedNodePattern::Variable(Variable::new_unchecked("property"));
 
@@ -139,17 +210,22 @@ impl<'a> EntailmentRule {
                     vars.push(s.clone());
                 }
 
-                rdfs4b
-                    .build()
-                    .and_then(|rdfs4b| rdfs4a.union(rdfs4b)?.project(vars.as_slice()))
+                // NOTE Because blank nodes aren't able to be coerced to a schema that makes sense,
+                // we need to project them away *before* we make a union or the Optimizer will raise an error.
+                rdfs4b.project(vars.as_slice()).and_then(|rdfs4b| {
+                    rdfs4a
+                        .project(vars.as_slice())?
+                        .union(rdfs4b.project(vars.as_slice())?.build()?)
+                })
             }
             // RDFS 2 // RDFS 3
-            // The domain and range of a function entails rdf:type.
+            // The domain and range of a function entail an rdf:type.  // STUB
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
             } if p.as_str() == rdf!("type") => {
+                println!("RDFS 2, 3");
                 let property = Variable::new_unchecked("property");
 
                 let rdfs2 = self.builder.create_bgp(
@@ -195,16 +271,19 @@ impl<'a> EntailmentRule {
                 }
 
                 rdfs3.and_then(|rdfs3| {
-                    rdfs2?.union(rdfs3.build()?)?.project(vars.as_slice())
+                    rdfs2?
+                        .project(vars.as_slice())?
+                        .union(rdfs3.project(vars.as_slice())?.build()?)
                 })
             }
             // RDFS 6
-            // All properties are subproperties of themselves.
+            // Every property is a subproperty of itself.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
             } if p.as_str() == rdfs!("subPropertyOf") && subject == object => {
+                println!("RDFS 6");
                 let pattern = self.builder.create_pattern(
                     active_graph.clone(),
                     graph_variable.clone(),
@@ -217,14 +296,9 @@ impl<'a> EntailmentRule {
                     ),
                 );
                 if let TermPattern::Variable(s) = subject
-                    && let rw = self.entailment.scheme().read().expect("Poisoned lock.")
+                    && let rw = self.entailment.scheme()
+                    && let Some(bindings) = all_properties(&rw)
                 {
-                    let bindings = rw
-                        .iter_properties()
-                        .cloned()
-                        .map(|prop| Some(GroundTerm::NamedNode(prop)))
-                        .collect::<Vec<_>>();
-
                     self.builder
                         .create_values(&[s.clone()], &[bindings])
                         .and_then(|plan| plan.build())
@@ -233,81 +307,120 @@ impl<'a> EntailmentRule {
                     Ok(pattern)
                 }
             }
-            // RDFS 13  // STUB
+            // RDFS 13
+            // The subclass of a rdfs:Literal is a rdfs:Datatype.
+            // This leads to the pattern for RDFS 1
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object: TermPattern::NamedNode(o),
             } if p.as_str() == rdfs!("subClassOf") && o.as_str() == rdfs!("Literal") => {
+                println!("RDFS 13");
                 Ok(self.builder.create_pattern(
                     active_graph.clone(),
                     graph_variable.clone(),
                     T!(subject.clone(), rdf_type!(), rdfs_Datatype!()),
                 ))
             }
-            // RDFS 5   // STUB
+            // RDFS 5
+            // A query for something's subproperty should find all subproperties of the subproperty as well.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
-            } if p.as_str() == rdfs!("subPropertyOf") => {
+            } if p.as_str() == rdfs!("subPropertyOf")
+                && let Some(bindings) =
+                    self.get_property_bindings(&TermPattern::NamedNode(p.clone())) =>
+            {
+                println!("RDFS 5");
                 let property = Variable::new_unchecked("property");
 
-                self.builder.create_bgp(
-                    &active_graph,
-                    graph_variable.as_ref(),
-                    &[
-                        T!(
-                            subject.clone(),
-                            rdfs_subPropertyOf!(),
-                            TermPattern::Variable(property.clone())
-                        ),
-                        T!(
-                            TermPattern::Variable(property.clone()),
-                            rdfs_subPropertyOf!(),
-                            object.clone()
-                        ),
-                    ],
-                )
+                let mut vars = Vec::new();
+                if let TermPattern::Variable(s) = subject {
+                    vars.push(s.clone());
+                }
+                if let TermPattern::Variable(o) = object {
+                    vars.push(o.clone());
+                }
+
+                self.builder
+                    .create_values(&[property.clone()], &[bindings])
+                    .and_then(|plan| {
+                        plan.join(
+                            self.builder
+                                .create_pattern(
+                                    active_graph.clone(),
+                                    graph_variable.clone(),
+                                    T!(
+                                        subject.clone(),
+                                        rdfs_subPropertyOf!(),
+                                        TermPattern::Variable(property)
+                                    ),
+                                )
+                                .build()?,
+                            SparqlJoinType::Inner,
+                            None,
+                        )?
+                        .project(vars.as_slice())
+                    })
             }
-            // RDFS 8   // STUB
+            // RDFS 8
+            // If something is a rdfs:Class then it is a subclass of rdfs:Resource.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object: TermPattern::NamedNode(o),
             } if p.as_str() == rdfs!("subClassOf") && o.as_str() == rdfs!("Resource") => {
+                println!("RDFS 8");
                 Ok(self.builder.create_pattern(
                     active_graph.clone(),
                     graph_variable.clone(),
                     T!(subject.clone(), rdf_type!(), rdfs_Class!()),
                 ))
             }
-            // RDFS 9   // STUB
+            // RDFS 9
+            // A query for something with a type should find all subclasses of the type as well.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
-            } if p.as_str() == rdf!("type") => {
+            } if p.as_str() == rdf!("type")
+                && let Some(bindings) = self.get_class_bindings(object) =>
+            {
+                println!("RDFS 9");
                 let class = Variable::new_unchecked("class");
 
-                self.builder.create_bgp(
-                    &active_graph,
-                    graph_variable.as_ref(),
-                    &[
-                        T!(
-                            TermPattern::Variable(class.clone()),
-                            rdfs_subClassOf!(),
-                            object.clone()
-                        ),
-                        T!(
-                            subject.clone(),
-                            rdf_type!(),
-                            TermPattern::Variable(class.clone())
-                        ),
-                    ],
-                )
+                let mut vars = Vec::new();
+                if let TermPattern::Variable(s) = subject {
+                    vars.push(s.clone());
+                }
+                if let TermPattern::Variable(o) = object {
+                    vars.push(o.clone());
+                }
+
+                self.builder
+                    .create_values(&[class.clone()], &[bindings])
+                    .and_then(|plan| {
+                        plan.join(
+                            self.builder
+                                .create_pattern(
+                                    active_graph.clone(),
+                                    graph_variable.clone(),
+                                    T!(
+                                        subject.clone(),
+                                        rdfs_subClassOf!(),
+                                        TermPattern::Variable(class)
+                                    ),
+                                )
+                                .build()?,
+                            SparqlJoinType::Inner,
+                            None,
+                        )?
+                        .project(vars.as_slice())
+                    })
             }
-            // RDFS 12  // STUB
+            // RDFS 12
+            // A thing with the type rdfs:ContainerMembershipProperty is a subproperty of rdfs:member.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
@@ -315,6 +428,7 @@ impl<'a> EntailmentRule {
             } if p.as_str() == rdfs!("subPropertyOf")
                 && o.as_str() == rdfs!("member") =>
             {
+                println!("RDFS 12");
                 Ok(self.builder.create_pattern(
                     active_graph.clone(),
                     graph_variable.clone(),
@@ -325,66 +439,112 @@ impl<'a> EntailmentRule {
                     ),
                 ))
             }
-            // RDFS 10  // STUB
+            // RDFS 10
+            // Every class is a subclass of itself.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
             } if p.as_str() == rdfs!("subClassOf") && subject == object => {
-                Ok(self.builder.create_pattern(
+                println!("RDFS 10");
+                let pattern = self.builder.create_pattern(
                     active_graph.clone(),
                     graph_variable.clone(),
                     T!(subject.clone(), rdf_type!(), rdfs_Class!(),),
-                ))
+                );
+                if let TermPattern::Variable(s) = subject
+                    && let rw = self.entailment.scheme()
+                    && let Some(bindings) = all_classes(&rw)
+                {
+                    self.builder
+                        .create_values(&[s.clone()], &[bindings])
+                        .and_then(|plan| plan.build())
+                        .and_then(|plan| pattern.union(plan))
+                } else {
+                    Ok(pattern)
+                }
             }
-            // RDFS 11  // STUB
+            // RDFS 11
+            // A query for something's subclass should find all subclasses of the subclass as well.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
-            } if p.as_str() == rdfs!("subClassOf") => {
+            } if p.as_str() == rdfs!("subClassOf")
+                && let Some(bindings) = self.get_class_bindings(object) =>
+            {
+                println!("RDFS 11");
                 let class = Variable::new_unchecked("class");
 
-                self.builder.create_bgp(
-                    &active_graph,
-                    graph_variable.as_ref(),
-                    &[
-                        T!(
-                            subject.clone(),
-                            rdfs_subClassOf!(),
-                            TermPattern::Variable(class.clone())
-                        ),
-                        T!(
-                            TermPattern::Variable(class.clone()),
-                            rdfs_subClassOf!(),
-                            object.clone()
-                        ),
-                    ],
-                )
+                let mut vars = Vec::new();
+                if let TermPattern::Variable(s) = subject {
+                    vars.push(s.clone());
+                }
+                if let TermPattern::Variable(o) = object {
+                    vars.push(o.clone());
+                }
+
+                self.builder
+                    .create_values(&[class.clone()], &[bindings])
+                    .and_then(|plan| {
+                        plan.join(
+                            self.builder
+                                .create_pattern(
+                                    active_graph.clone(),
+                                    graph_variable.clone(),
+                                    T!(
+                                        subject.clone(),
+                                        rdfs_subClassOf!(),
+                                        TermPattern::Variable(class)
+                                    ),
+                                )
+                                .build()?,
+                            SparqlJoinType::Inner,
+                            None,
+                        )?
+                        .project(vars.as_slice())
+                    })
             }
-            // RDFS 7   // STUB
+            // RDFS 7
+            // A query for a specific predicate should also find subproperties of that predicate.
             TriplePattern {
                 subject,
                 predicate: NamedNodePattern::NamedNode(p),
                 object,
-            } => {
+            } if let Some(bindings) =
+                self.get_property_bindings(&TermPattern::NamedNode(p.clone())) =>
+            {
+                println!("RDFS 7");
                 let property = Variable::new_unchecked("property");
-                self.builder.create_bgp(
-                    &active_graph,
-                    graph_variable.as_ref(),
-                    &[
-                        T!(
-                            TermPattern::Variable(property.clone()),
-                            rdfs_subPropertyOf!(),
-                            TermPattern::NamedNode(p.clone())
-                        ),
-                        T!(
-                            subject.clone(),
-                            NamedNodePattern::Variable(property.clone()),
-                            object.clone()
-                        ),
-                    ],
-                )
+
+                let mut vars = Vec::new();
+                if let TermPattern::Variable(s) = subject {
+                    vars.push(s.clone());
+                }
+                if let TermPattern::Variable(o) = object {
+                    vars.push(o.clone());
+                }
+
+                self.builder
+                    .create_values(&[property.clone()], &[bindings])
+                    .and_then(|plan| {
+                        plan.join(
+                            self.builder
+                                .create_pattern(
+                                    active_graph.clone(),
+                                    graph_variable.clone(),
+                                    T!(
+                                        subject.clone(),
+                                        NamedNodePattern::Variable(property.clone()),
+                                        object.clone()
+                                    ),
+                                )
+                                .build()?,
+                            SparqlJoinType::Inner,
+                            None,
+                        )?
+                        .project(vars.as_slice())
+                    })
             }
             _ => None?,
         })
@@ -477,25 +637,4 @@ impl<'a> RdfsResolutionRule {
     // rdf:Property
     fn resolve_rdf_property() {}
      */
-}
-
-impl<'a> AnalyzerRule for RdfsResolutionRule {
-    fn analyze(
-        &self,
-        plan: LogicalPlan,
-        _config: &ConfigOptions,
-    ) -> DFResult<LogicalPlan> {
-        todo!()
-    }
-
-    fn name(&self) -> &str {
-        "rdfs_entailment_resolver"
-    }
-}
-
-pub fn rdfs_resolution_rule(
-    context: RdfFusionContextView,
-    entailment: RdfsEntailment,
-) -> Arc<dyn AnalyzerRule + Send + Sync> {
-    Arc::new(RdfsResolutionRule::new(context, entailment))
 }

@@ -1,5 +1,10 @@
 use crate::{
-    reasoning::axioms::AXIOMATIC_TRIPLES,
+    RdfFusionContext,
+    reasoning::{
+        axioms::AXIOMATIC_TRIPLES,
+        closure::{close_table, dfs_closure},
+        make_extraction_query,
+    },
     results::{QuadStream, QuerySolutionStream},
     sparql::QueryEvaluationError,
 };
@@ -50,6 +55,24 @@ impl RdfsEntailmentScheme {
         self
     }
 
+    /// Ensure that all values in this [RdfsEntailmentScheme] are also keys.
+    pub fn closed(mut self) -> Self {
+        close_table(&mut self.subclasses);
+        close_table(&mut self.subproperties);
+        close_table(&mut self.domains);
+        close_table(&mut self.ranges);
+        self
+    }
+
+    /// Compute the transitive closure for this [RdfsEntailmentScheme].
+    pub fn transitive_closure(mut self) -> Self {
+        dfs_closure(&mut self.subclasses);
+        dfs_closure(&mut self.subproperties);
+        dfs_closure(&mut self.domains);
+        dfs_closure(&mut self.ranges);
+        self
+    }
+
     pub fn iter_classes(&self) -> impl Iterator<Item = &'_ NamedNode> {
         self.subclasses.keys()
     }
@@ -60,6 +83,21 @@ impl RdfsEntailmentScheme {
     lookup_impl!(get_subproperties_of, subproperties);
     lookup_impl!(get_domains_of, domains);
     lookup_impl!(get_ranges_of, ranges);
+
+    pub fn size(&self) -> usize {
+        self.subclasses.len()
+            + self.subproperties.len()
+            + self.domains.len()
+            + self.ranges.len()
+    }
+
+    /// Generate a new [RdfsEntailmentScheme] for the given ``context``.
+    pub async fn from_context(
+        context: &RdfFusionContext,
+    ) -> Result<Self, QueryEvaluationError> {
+        let results = make_extraction_query(context).await?;
+        Self::try_from_solution_stream(results).await
+    }
 
     /// Attempt to create a new [RdfsEntailmentScheme] from the [Quad]s in a [QuerySolutionStream].
     pub async fn try_from_solution_stream(
@@ -141,6 +179,7 @@ impl RdfsEntailmentScheme {
 }
 
 impl Default for RdfsEntailmentScheme {
+    /// Returns an empty [RdfsEntailmentScheme].
     fn default() -> Self {
         Self {
             subclasses: Default::default(),

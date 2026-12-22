@@ -1,3 +1,10 @@
+use rdf_fusion_common::{
+    ActiveGraph, GroundTerm, NamedNode, NamedNodePattern, TermPattern, TriplePattern,
+    Variable,
+    quads::{COL_GRAPH, COL_OBJECT, COL_PREDICATE, COL_SUBJECT},
+};
+use rdf_fusion_logical::{RdfFusionLogicalPlanBuilderContext, join::SparqlJoinType};
+
 /// Adds the prefix `http://www.w3.org/1999/02/22-rdf-syntax-ns#` to an expression.
 macro_rules! rdf {
     ($e:expr) => {
@@ -20,6 +27,9 @@ mod closure;
 mod rdfs;
 mod rewriting;
 
+use crate::{
+    RdfFusionContext, results::QuerySolutionStream, sparql::QueryEvaluationError,
+};
 pub use crate::{
     reasoning::{
         rdfs::RdfsEntailment, rewriting::rdfs_entailment_rule,
@@ -27,3 +37,55 @@ pub use crate::{
     },
     scheme_table_entry,
 };
+
+/// Query the given ``context`` to extract the information needed for reasoning.
+pub(crate) async fn make_extraction_query(
+    context: &RdfFusionContext,
+) -> Result<QuerySolutionStream, QueryEvaluationError> {
+    let plan_builder = RdfFusionLogicalPlanBuilderContext::new(context.create_view());
+    let plan = plan_builder
+        .create_pattern(
+            ActiveGraph::AllGraphs,
+            Some(Variable::new_unchecked(COL_GRAPH)),
+            TriplePattern {
+                subject: TermPattern::Variable(Variable::new_unchecked(COL_SUBJECT)),
+                predicate: NamedNodePattern::Variable(Variable::new_unchecked(
+                    COL_PREDICATE,
+                )),
+                object: TermPattern::Variable(Variable::new_unchecked(COL_OBJECT)),
+            },
+        )
+        .join(
+            plan_builder
+                .create_values(
+                    &[Variable::new_unchecked(COL_PREDICATE)],
+                    &[extraction_properties()],
+                )?
+                .build()?,
+            SparqlJoinType::Inner,
+            None,
+        )?
+        .with_plain_terms()?
+        .build()?;
+    let dataframe = context.session_context().execute_logical_plan(plan).await?;
+    let results = QuerySolutionStream::try_from_dataframe(dataframe).await?;
+
+    Ok(results)
+}
+
+macro_rules! value_term {
+    ($e:expr) => {
+        Some(GroundTerm::NamedNode(NamedNode::new_unchecked($e)))
+    };
+}
+
+/// Return the properties needed to extract RDFS-information.
+fn extraction_properties() -> Vec<Option<GroundTerm>> {
+    vec![
+        value_term!(rdf!("type")),
+        value_term!(rdfs!("subClassOf")),
+        value_term!(rdfs!("subPropertyOf")),
+        value_term!(rdfs!("domain")),
+        value_term!(rdfs!("range")),
+    ]
+}

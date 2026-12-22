@@ -39,7 +39,7 @@ pub struct RdfFusionContextBuilder {
     analyzer_rules: Vec<FnAnalyzerRule>,
     optimizer_rules: Vec<FnOptimizerRule>,
     physical_optimizer_rules: Vec<FnPhysicalOptimizerRule>,
-    entailment_scheme: RdfsEntailmentScheme,
+    entailment_scheme: Option<RdfsEntailmentScheme>,
 }
 
 impl Default for RdfFusionContextBuilder {
@@ -62,7 +62,7 @@ impl RdfFusionContextBuilder {
             analyzer_rules: Vec::new(),
             optimizer_rules: Vec::new(),
             physical_optimizer_rules: Vec::new(),
-            entailment_scheme: RdfsEntailmentScheme::axioms(),
+            entailment_scheme: None,
         }
     }
 
@@ -210,8 +210,14 @@ impl RdfFusionContextBuilder {
     /// # Important
     /// Reasoning rules are added to the existing scheme. Use [Self::with_new_entailment_scheme] to replace the scheme.
     pub fn with_entailment_scheme(mut self, scheme: RdfsEntailmentScheme) -> Self {
-        self.entailment_scheme = self.entailment_scheme.merge_with(scheme);
-        self
+        if self.entailment_scheme.is_none() {
+            self.with_new_entailment_scheme(scheme)
+        } else {
+            self.entailment_scheme = self
+                .entailment_scheme
+                .map(|current| current.merge_with(scheme));
+            self
+        }
     }
 
     /// Add extra reasoning rules to this RDF Fusion instance.
@@ -219,7 +225,7 @@ impl RdfFusionContextBuilder {
     /// # Important
     /// The existing scheme gets replaced. Use [Self::with_entailment_scheme] to add to the scheme.
     pub fn with_new_entailment_scheme(mut self, scheme: RdfsEntailmentScheme) -> Self {
-        self.entailment_scheme = scheme;
+        self.entailment_scheme = Some(scheme);
         self
     }
 
@@ -311,7 +317,7 @@ impl RdfFusionContextBuilder {
             storage.encoding(),
         );
 
-        let entailment = RdfsEntailment::new(self.entailment_scheme);
+        let entailment = RdfsEntailment::new(None, self.entailment_scheme);
         let entailment_rewriter =
             rdfs_entailment_rule(context_view.clone(), entailment.clone());
 

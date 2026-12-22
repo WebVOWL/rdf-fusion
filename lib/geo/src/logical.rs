@@ -6,6 +6,7 @@ use rdf_fusion_common::{
 use rdf_fusion_extensions::functions::FunctionName;
 
 pub use crate::logical::query_rewrite_extension::geo_relation_rewrite_rule;
+pub use crate::logical::rdfs_data::geo_entailment_scheme;
 
 /// Generates a function with a match-statement based on the &str pairs provided.
 macro_rules! make_str_matcher {

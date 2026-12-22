@@ -1,3 +1,4 @@
+use crate::RdfFusionContextBuilder;
 use crate::reasoning::RdfsEntailment;
 use crate::results::QueryResults;
 use crate::sparql::QueryEvaluationError;
@@ -197,6 +198,15 @@ impl RdfFusionContext {
         options: UpdateOptions,
     ) -> Result<(), QueryEvaluationError> {
         Box::pin(evaluate_update(self, update, options)).await
+    }
+
+    /// Updates the reasoning scheme used by queries in this context to match the loaded graphs.
+    pub async fn update_entailment_scheme(&mut self) -> Result<(), QueryEvaluationError> {
+        // RDFS-information must be extracted without any AnalyzerRules being applied, so we create a default context to do it.
+        let default_context = RdfFusionContextBuilder::default()
+            .with_storage(Arc::clone(&self.storage))
+            .build()?;
+        self.entailment.update_from_context(&default_context).await
     }
 }
 

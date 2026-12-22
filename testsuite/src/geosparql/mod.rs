@@ -158,6 +158,9 @@ impl GeoSparqlTestSuiteBuilder {
             if required_config != current_config {
                 current_config = required_config;
                 store = get_store_from_opts(current_config).await?;
+                if requirement.extension == Extension::RdfsEntailment {
+                    store.update_entailment_scheme().await?;
+                }
             }
             for query in requirement.queries() {
                 self.builder.add_test(Box::new(GeoSparqlEvaluationTest {

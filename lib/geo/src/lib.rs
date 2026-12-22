@@ -94,7 +94,7 @@ pub use crate::encoding::{
     GeometryFamily, GeometryFamilyArray, GeometryFormat, GeometryKind, ReprojectToCrs84,
     WktLiteral, parse_geojson, parse_gml, parse_kml, parse_wkt, parse_wkt_literal,
 };
-use crate::logical::geo_relation_rewrite_rule;
+use crate::logical::{geo_entailment_scheme, geo_relation_rewrite_rule};
 pub use crate::scalar::{
     GeoRelationOp, ModularUDFImpl, eh_contains_udf, eh_covered_by_udf, eh_covers_udf,
     eh_disjoint_udf, eh_equals_udf, eh_inside_udf, eh_meet_udf, eh_overlap_udf,
@@ -263,8 +263,8 @@ impl RdfFusionGeoExt for RdfFusionContextBuilder {
                 geo_union_udaf,
             ])
             .with_typed_families(vec![TypedFamilyRef::new::<GeometryFamily>()])
-            .with_analyzer_rules(analyzer_rules);
-
+            .with_analyzer_rules(analyzer_rules)
+            .with_entailment_scheme(geo_entailment_scheme());
         Ok(builder)
     }
 }
