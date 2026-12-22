@@ -7,11 +7,11 @@ pub(crate) static AXIOMATIC_TRIPLES: LazyLock<Arc<RdfsEntailmentScheme>> = LazyL
         Arc::new(RdfsEntailmentScheme::new(
             // RDFS Axiomatic Triples
             [
-                scheme_table_entry!(rdf!("Alt"); rdfs!("Container")),
-                scheme_table_entry!(rdf!("Bag"); rdfs!("Container")),
-                scheme_table_entry!(rdf!("Seq"); rdfs!("Container")),
-                scheme_table_entry!(rdfs!("ContainerMembershipProperty"); rdf!("Property")),
-                scheme_table_entry!(rdfs!("Datatype"); rdfs!("Class")),
+                scheme_table_entry!(rdfs!("Container");rdf!("Alt")),
+                scheme_table_entry!( rdfs!("Container");rdf!("Bag")),
+                scheme_table_entry!(rdfs!("Container");rdf!("Seq")),
+                scheme_table_entry!(rdfs!("Property"); rdf!("ContainerMembershipProperty")),
+                scheme_table_entry!(rdfs!("Class"); rdfs!("Datatype")),
             ],
             [
                 // RDF Axiomatic Triples
@@ -24,7 +24,7 @@ pub(crate) static AXIOMATIC_TRIPLES: LazyLock<Arc<RdfsEntailmentScheme>> = LazyL
                 scheme_table_entry!(rdf!("value")),
                 scheme_table_entry!(rdf!("type")),
                 // RDFS Axiomatic Triples
-                scheme_table_entry!(rdfs!("isDefinedBy"); rdfs!("seeAlso")),
+                scheme_table_entry!(rdfs!("seeAlso");rdfs!("isDefinedBy")),
             ],
             [
                 scheme_table_entry!(rdf!("type"); rdfs!("Resource")),
