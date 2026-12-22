@@ -1,0 +1,10 @@
+# Line-polygon join: streams that cross a forest.
+PREFIX y2g: <http://kr.di.uoa.gr/yago2geo/ontology/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+SELECT (COUNT(*) AS ?n)
+WHERE {
+    ?stream a y2g:OSM_stream ; geo:hasGeometry/geo:asWKT ?s .
+    ?forest a y2g:OSM_forest ; geo:hasGeometry/geo:asWKT ?f .
+    FILTER(geof:sfCrosses(?s, ?f))
+}

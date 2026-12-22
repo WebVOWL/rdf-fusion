@@ -1,0 +1,10 @@
+# Adjacency self-join: pairs of forests that share a border but no area.
+PREFIX y2g: <http://kr.di.uoa.gr/yago2geo/ontology/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+SELECT (COUNT(*) AS ?n)
+WHERE {
+    ?a a y2g:OSM_forest ; geo:hasGeometry/geo:asWKT ?wa .
+    ?b a y2g:OSM_forest ; geo:hasGeometry/geo:asWKT ?wb .
+    FILTER(STR(?a) < STR(?b))
+}

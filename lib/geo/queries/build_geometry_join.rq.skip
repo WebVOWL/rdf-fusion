@@ -1,0 +1,14 @@
+# Join that also builds geometries: the shared area of each lake and park that intersect.
+# The inner group makes sure that only intersecting pairs reach geof:intersection.
+PREFIX y2g: <http://kr.di.uoa.gr/yago2geo/ontology/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+SELECT (COUNT(?shared) AS ?n)
+WHERE {
+    {
+        ?park a y2g:OSM_park ; geo:hasGeometry/geo:asWKT ?p .
+        ?lake a y2g:OSM_lake ; geo:hasGeometry/geo:asWKT ?l .
+        FILTER(geof:sfIntersects(?p, ?l))
+    }
+    BIND(geof:intersection(?p, ?l) AS ?shared)
+}
