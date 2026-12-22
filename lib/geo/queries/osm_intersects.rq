@@ -1,0 +1,10 @@
+PREFIX osm: <https://www.openstreetmap.org/>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+SELECT (COUNT(?s1) AS ?way) WHERE {
+    ?s1 geo:hasGeometry/geo:asWKT ?o1 . 
+    ?s1 a osm:way .
+    ?s2 geo:hasGeometry/geo:asWKT ?o2 . 
+    ?s2 a osm:way .
+    FILTER(geof:sfIntersects(?o1,?o2))
+}
