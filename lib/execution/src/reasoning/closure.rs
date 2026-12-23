@@ -6,6 +6,7 @@ use crate::reasoning::scheme::RdfsSchemeTable;
 
 /// Ensure that all values in the given ``table`` are also keys.
 fn close_table(table: &mut RdfsSchemeTable) {
+pub(crate) fn close_table(table: &mut RdfsSchemeTable) {
     let missing = table
         .values()
         .map(|set| set.iter())
@@ -21,6 +22,7 @@ fn close_table(table: &mut RdfsSchemeTable) {
 
 /// Compute the transitive closure for the ``table`` via DFS.
 fn dfs_closure(table: &mut RdfsSchemeTable) {
+pub(crate) fn dfs_closure(table: &mut RdfsSchemeTable) {
     let keys = table.keys().cloned().collect::<Vec<_>>();
     for key in keys {
         let mut visited: HashSet<NamedNode> = HashSet::new();
