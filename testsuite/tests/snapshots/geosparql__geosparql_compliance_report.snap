@@ -1,18 +1,18 @@
 ---
 source: testsuite/tests/geosparql.rs
-assertion_line: 46
+assertion_line: 56
 expression: "ComplianceReport::new(&result).to_string()"
 ---
 GeoSPARQL Compliance Benchmark
-Correct answers:      163/206
-GeoSPARQL compliance: 80.00%
+Correct answers:      170/206
+GeoSPARQL compliance: 93.33%
 
 Extension  Fulfilled    Score  Support
 CORE       3/3        100.00%  Full
 TOP        3/3        100.00%  Full
 GEOEXT     13/14       92.86%  Partial
 GTOP       4/4        100.00%  Full
-RDFSE      0/3          0.00%  None
+RDFSE      3/3        100.00%  Full
 QRW        0/3         66.67%  Partial
 
 Req.  Extension  Correct    Score  Requirement
@@ -40,9 +40,9 @@ R21   GTOP       4/4      100.00%  geometry-topology-extension/relate-query-func
 R22   GTOP       32/32    100.00%  geometry-topology-extension/sf-query-functions
 R23   GTOP       32/32    100.00%  geometry-topology-extension/eh-query-functions
 R24   GTOP       32/32    100.00%  geometry-topology-extension/rcc8-query-functions
-R25   RDFSE      0/3        0.00%  rdfs-entailment-extension/bgp-rdfs-ent
-R26   RDFSE      0/2        0.00%  rdfs-entailment-extension/wkt-geometry-types
-R27   RDFSE      0/1        0.00%  rdfs-entailment-extension/gml-geometry-types
+R25   RDFSE      3/3      100.00%  rdfs-entailment-extension/bgp-rdfs-ent
+R26   RDFSE      2/2      100.00%  rdfs-entailment-extension/wkt-geometry-types
+R27   RDFSE      1/1      100.00%  rdfs-entailment-extension/gml-geometry-types
 R28   QRW        7/8       87.50%  query-rewrite-extension/sf-query-rewrite
 R29   QRW        6/8       75.00%  query-rewrite-extension/eh-query-rewrite
 R30   QRW        3/8       37.50%  query-rewrite-extension/rcc8-query-rewrite

@@ -125,7 +125,7 @@ impl RdfsEntailmentScheme {
                         // REVIEW We could also Arc them, but then we'd have to do that for all types, classes, and properties.
                         if o.as_str() == rdfs!("Class") {
                             scheme.subclasses.entry(s).or_insert_with(|| HashSet::new());
-                        } else if o.as_str() == rdfs!("Property") {
+                        } else if o.as_str() == rdf!("Property") {
                             scheme
                                 .subproperties
                                 .entry(s)
@@ -133,6 +133,7 @@ impl RdfsEntailmentScheme {
                         }
                     }
                     rdfs!("domain") => {
+                        // 's' has the domain 'o'
                         scheme
                             .domains
                             .entry(s)
@@ -140,6 +141,7 @@ impl RdfsEntailmentScheme {
                             .insert(o);
                     }
                     rdfs!("range") => {
+                        // 's' has the range 'o'
                         scheme
                             .ranges
                             .entry(s)
@@ -147,24 +149,26 @@ impl RdfsEntailmentScheme {
                             .insert(o);
                     }
                     rdfs!("subClassOf") => {
+                        // 'o' has the subclass 's'
                         scheme
                             .subclasses
-                            .entry(s)
+                            .entry(o)
                             .or_insert_with(|| HashSet::new())
-                            .insert(o);
+                            .insert(s);
                     }
                     rdfs!("subPropertyOf") => {
+                        // 'o' has the subproperty 's'
                         scheme
                             .subproperties
-                            .entry(s)
+                            .entry(o)
                             .or_insert_with(|| HashSet::new())
-                            .insert(o);
+                            .insert(s);
                     }
                     _ => {}
                 }
             }
             // REVIEW We should never reach here unless the source graph does something wierd like explicitly declaring that a literal is an instance of a type.
-            // Consider printing a warning if this happens. Or if it should be handled in some way.
+            // This should probably be handled in some way.
         }
         Ok(scheme)
     }

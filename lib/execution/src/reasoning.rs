@@ -59,7 +59,7 @@ pub(crate) async fn make_extraction_query(
             plan_builder
                 .create_values(
                     &[Variable::new_unchecked(COL_PREDICATE)],
-                    &[extraction_properties()],
+                    extraction_properties().as_slice(),
                 )?
                 .build()?,
             SparqlJoinType::Inner,
@@ -80,12 +80,12 @@ macro_rules! value_term {
 }
 
 /// Return the properties needed to extract RDFS-information.
-fn extraction_properties() -> Vec<Option<GroundTerm>> {
+fn extraction_properties() -> Vec<Vec<Option<GroundTerm>>> {
     vec![
-        value_term!(rdf!("type")),
-        value_term!(rdfs!("subClassOf")),
-        value_term!(rdfs!("subPropertyOf")),
-        value_term!(rdfs!("domain")),
-        value_term!(rdfs!("range")),
+        vec![value_term!(rdf!("type"))],
+        vec![value_term!(rdfs!("subClassOf"))],
+        vec![value_term!(rdfs!("subPropertyOf"))],
+        vec![value_term!(rdfs!("domain"))],
+        vec![value_term!(rdfs!("range"))],
     ]
 }
