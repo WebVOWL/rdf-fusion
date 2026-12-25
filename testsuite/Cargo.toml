@@ -1,37 +1,40 @@
 [package]
-name = "rdf-fusion-testsuite"
-publish = false
-version = "0.0.0"
-authors.workspace = true
-license.workspace = true
-description = "Test suites for RDF Fusion"
-edition.workspace = true
-rust-version.workspace = true
+    authors.workspace=true
+    description="Test suites for RDF Fusion"
+    edition.workspace=true
+    license.workspace=true
+    name="rdf-fusion-testsuite"
+    publish=false
+    rust-version.workspace=true
+    version="0.0.0"
 
 [dependencies]
-anyhow.workspace = true
-async-trait.workspace = true
-datafusion.workspace = true
-deltalake.workspace = true
-futures.workspace = true
-rdf-fusion.workspace = true
-rdf-fusion-common.workspace = true
-rdf-fusion-sparql-parser.workspace = true
-rdf-fusion-geo.workspace = true
-object_store.workspace = true
-oxttl.workspace = true
-oxrdfio.workspace = true
-quick-xml.workspace = true
-sparesults.workspace = true
-text-diff.workspace = true
-time = { workspace = true, features = ["formatting"] }
-tokio.workspace = true
-tempfile.workspace = true
-tokio-util = { workspace = true, features = ["io"] }
-url.workspace = true
+    anyhow.workspace=true
+    async-trait.workspace=true
+    axum.workspace=true
+    axum-test.workspace=true
+    datafusion.workspace=true
+    deltalake.workspace=true
+    futures.workspace=true
+    object_store.workspace=true
+    oxrdfio.workspace=true
+    oxttl.workspace=true
+    quick-xml.workspace=true
+    rdf-fusion.workspace=true
+    rdf-fusion-common.workspace=true
+    rdf-fusion-geo.workspace=true
+    rdf-fusion-sparql-parser.workspace=true
+    rdf-fusion-web.workspace=true
+    sparesults.workspace=true
+    tempfile.workspace=true
+    text-diff.workspace=true
+    time={workspace=true, features=["formatting"]}
+    tokio.workspace=true
+    tokio-util={workspace=true, features=["io"]}
+    url.workspace=true
 
 [dev-dependencies]
-insta.workspace = true
+    insta.workspace=true
 
 [lints]
-workspace = true
+    workspace=true

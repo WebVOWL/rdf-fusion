@@ -1,0 +1,17 @@
+# One region against everything: the features in one city, per class.
+PREFIX y2g: <http://kr.di.uoa.gr/yago2geo/ontology/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+SELECT ?class (COUNT(*) AS ?n)
+WHERE {
+    {
+        SELECT ?region
+        WHERE { ?c a y2g:OSM_city ; geo:hasGeometry/geo:asWKT ?region . }
+        ORDER BY DESC(STRLEN(STR(?region))) ?c
+        LIMIT 1
+    }
+    ?f a ?class ; geo:hasGeometry/geo:asWKT ?wkt .
+    FILTER(geof:sfContains(?region, ?wkt))
+}
+GROUP BY ?class
+ORDER BY DESC(?n) ?class

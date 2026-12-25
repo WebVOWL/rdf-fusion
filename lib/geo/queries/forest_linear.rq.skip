@@ -1,0 +1,9 @@
+# One function call per geometry, linear in the number of forests.
+PREFIX y2g: <http://kr.di.uoa.gr/yago2geo/ontology/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+SELECT (COUNT(?hull) AS ?hulls)
+WHERE {
+    ?forest a y2g:OSM_forest ; geo:hasGeometry/geo:asWKT ?wkt .
+    BIND(geof:convexHull(?wkt) AS ?hull)
+}

@@ -1,7 +1,7 @@
 use datafusion::arrow::array::{
     Array, ArrayRef, AsArray, BinaryArray, BooleanArray, BooleanBuilder,
-    GenericBinaryBuilder, StringArray, StringBuilder, StructArray, UInt8Array,
-    UInt8Builder,
+    GenericBinaryBuilder, LargeStringArray, LargeStringBuilder, StringArray,
+    StringBuilder, StructArray, UInt8Array, UInt8Builder,
 };
 use datafusion::arrow::buffer::NullBuffer;
 use datafusion::arrow::datatypes::{DataType, Field, Fields, UInt8Type};
@@ -351,7 +351,7 @@ static FIELDS: LazyLock<Fields> = LazyLock::new(|| {
         Field::new("geometry", GEOMETRY_TYPE.data_type(), true),
         Field::new("crs", DataType::Utf8, true),
         Field::new("format", DataType::UInt8, false),
-        Field::new("lexical", DataType::Utf8, false),
+        Field::new("lexical", DataType::LargeUtf8, false),
         Field::new("kind", DataType::UInt8, false),
         Field::new("exact", DataType::Boolean, false),
     ])
@@ -439,7 +439,7 @@ impl TypedFamily for GeometryFamily {
             builder.finish(),
             crss.finish(),
             formats.finish(),
-            parts.value.clone(),
+            LargeStringArray::from_iter(parts.value),
             kinds.finish(),
             exact.finish(),
         )
@@ -833,7 +833,7 @@ pub struct GeometryFamilyArray {
     geometries: GeometryArray,
     crss: StringArray,
     formats: UInt8Array,
-    lexicals: StringArray,
+    lexicals: LargeStringArray,
     kinds: UInt8Array,
     exact: BooleanArray,
 }
@@ -856,7 +856,7 @@ impl GeometryFamilyArray {
         geometries: GeometryArray,
         crss: StringArray,
         formats: UInt8Array,
-        lexicals: StringArray,
+        lexicals: LargeStringArray,
         kinds: UInt8Array,
         exact: BooleanArray,
     ) -> AResult<Self> {
@@ -1119,9 +1119,9 @@ impl GeometryFamilyArray {
 /// `write` fails, e.g., because they are null or cannot be represented, are null.
 fn write_lexicals(
     len: usize,
-    mut write: impl FnMut(usize, &mut StringBuilder) -> fmt::Result,
-) -> StringArray {
-    let mut lexicals = StringBuilder::with_capacity(len, len * 32);
+    mut write: impl FnMut(usize, &mut LargeStringBuilder) -> fmt::Result,
+) -> LargeStringArray {
+    let mut lexicals = LargeStringBuilder::with_capacity(len, len * 32);
     for index in 0..len {
         match write(index, &mut lexicals) {
             // Completes the value that has been written.
@@ -1145,7 +1145,7 @@ impl FamilyArray for GeometryFamilyArray {
         .expect("Array of the geometry family must contain a GeoArrow geometry array");
         let crss = struct_array.column(1).as_string::<i32>().clone();
         let formats = struct_array.column(2).as_primitive::<UInt8Type>().clone();
-        let lexicals = struct_array.column(3).as_string::<i32>().clone();
+        let lexicals = struct_array.column(3).as_string::<i64>().clone();
         let kinds = struct_array.column(4).as_primitive::<UInt8Type>().clone();
         let exact = struct_array.column(5).as_boolean().clone();
         Self {
