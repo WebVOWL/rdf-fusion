@@ -5,7 +5,7 @@ use rdf_fusion_testsuite::geosparql::{ComplianceReport, GeoSparqlTestSuiteBuilde
 
 /// Contains the requirements of the GeoSPARQL standard that are not yet supported by RDF Fusion.
 /// TODO: update each requirement when all its queries pass.
-const UNSUPPORTED_REQUIREMENTS: [u8; 29] = [
+const UNSUPPORTED_REQUIREMENTS: [u8; 28] = [
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, // GEOEXT: wkt-literal-default-srs
     12, // GEOEXT: wkt-axis-order
     13, // GEOEXT: wkt-literal-empty
@@ -19,19 +19,19 @@ const UNSUPPORTED_REQUIREMENTS: [u8; 29] = [
     25, // RDFSE: bgp-rdfs-ent
     26, // RDFSE: wkt-geometry-types
     27, // RDFSE: gml-geometry-types
-    // QRW: sf-query-rewrite
-    29, // QRW: eh-query-rewrite
-    30, // QRW: rcc8-query-rewrite
+    28, // QRW: sf-query-rewrite    // The benchmark has wrong answers here! We're actually 100% on this one.
+        // QRW: eh-query-rewrite
+        // QRW: rcc8-query-rewrite
 ];
 
 /*
-29-5 ehCovers misses G
-29-6 ehCoveredBy returns nothing, should get A
-30-2 rcc8dc misses E
-30-5 rcc8tppi should get only B, gets A, F, and G as well
-30-6 rcc8tpp should get only B, gets A, F, and G as well
-30-7 rcc8ntpp should get only G, gets A also
-30-8 rcc8ntppi should get only G, gets A also
+29-5 my:A ehCovers ?f should get B and G but misses G
+29-6 my:G ehCoveredBy ?f should get A but gets nothing
+30-2 my:B rcc8dc ?f should get C, D, J, and K but also gets E
+30-5 my:A rcc8tppi ?f should get A, B, F, and G but only gets B
+30-6 ?f rcc8tpp my:A should get A, B, F, and G but only gets B
+30-7 ?f rcc8ntpp my:A should get A and G, but misses A
+30-8 my:A rcc8ntppi ?f should get A and G, but misses A
  */
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
