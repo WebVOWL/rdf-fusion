@@ -68,8 +68,8 @@ This indicates that it is once again the benchmark that expects incorrect result
 For the sake of a more comprehensive argument,
 consider also that ehInside and ehContains correspond to more relaxed versions of rcc8ntpp and rcc8ntppi, which are satisfied by A and G.
 That is, it follows from the fact that A rcc8ntppi G and G rcc8ntpp A that A ehContains G and G ehInside A.
-From this, I will conclude that the benchmark has treates strict containment (ehInside, ehContains, rcc8ntpp, rcc8ntppi)
-and non-strict containment (ehCoveredBy, ehCovers, rcc8tpp, rcc8tppi) as interchangable, even though they're not.
+From this, I will conclude that the benchmark treats strict containment (ehInside, ehContains, rcc8ntpp, rcc8ntppi)
+and non-strict containment (ehCoveredBy, ehCovers, rcc8tpp, rcc8tppi) as interchangeable, even though they're not.
 
 If you subscribe to this explanation of the answers,
 then you will find that we correctly and completely fulfill the GeoSPARQL requirements for the query rewrite extension.
