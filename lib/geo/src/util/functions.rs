@@ -67,11 +67,11 @@ pub fn to_relatable_geometry(geometry: &impl GeometryTrait<T = f64>) -> Geometry
 
 /// Return the number of dimensions of the given geometry, that is, whether the geometry represents a point (0), a line (1) or an area (2).
 ///
-/// When passed a geometry collection,
+/// When passed a [GeometryCollection],
 /// will return the highest dimension of any contained geometries, or [None] if the collection is empty.
 ///
 /// Empty geometries have the dimension of their type, e.g., 0 for `POINT EMPTY`.
-pub fn dimensions(g: &impl GeometryTrait<T = f64>) -> Option<i64> {
+pub fn dimensions(g: &impl GeometryTrait) -> Option<i64> {
     use geo_traits::GeometryType as G;
     match g.as_type() {
         G::Point(_) | G::MultiPoint(_) => Some(0),

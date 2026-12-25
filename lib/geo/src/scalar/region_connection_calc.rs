@@ -1,5 +1,6 @@
 use crate::geo_modular_udf;
 use crate::scalar::relation::{GeoRelationOp, is_topologically_equal, matches_any_spec};
+use crate::util::functions::dimensions;
 use geo::{CoordNum, GeoFloat, Geometry};
 use rdf_fusion_common::DFResult;
 use std::fmt::{Debug, Display, Formatter};
@@ -56,9 +57,15 @@ impl GeoRelationOp for RegionConnectionCalculus {
         lhs: &Geometry<T>,
         rhs: &Geometry<T>,
     ) -> DFResult<bool> {
-        match self {
-            Self::Eq => Ok(is_topologically_equal(lhs, rhs)),
-            _ => matches_any_spec(lhs, rhs, self.get_specs()),
+        if dimensions(lhs).is_none_or(|d| d == 2)
+            && dimensions(rhs).is_none_or(|d| d == 2)
+        {
+            match self {
+                Self::Eq => Ok(is_topologically_equal(lhs, rhs)),
+                _ => matches_any_spec(lhs, rhs, self.get_specs()),
+            }
+        } else {
+            Ok(false)
         }
     }
 
