@@ -325,13 +325,12 @@ impl RdfFusionContextBuilder {
             .rdf_fusion_options()
             .map(|options| options.execution.optimization_level)
             .unwrap_or_default();
-        // No standard analyzer rules as of now
-        let analyzer_rules = once(entailment_rewriter)
-            .chain(
-                self.analyzer_rules
-                    .into_iter()
-                    .map(|rule| rule(context_view.clone())),
-            )
+        // The entailment rewriter has to go last in order for entailment to work with other rewrites
+        let analyzer_rules = self
+            .analyzer_rules
+            .into_iter()
+            .map(|rule| rule(context_view.clone()))
+            .chain(once(entailment_rewriter))
             .collect();
         // Extend the standard optimizer rules with the user-defined ones
         let optimizer_rules =
