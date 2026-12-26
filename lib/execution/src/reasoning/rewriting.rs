@@ -93,6 +93,24 @@ fn all_properties(
         None
     }
 }
+fn all_domains(lock: &RwLockReadGuard<RdfsEntailmentScheme>) -> Option<Vec<NamedNode>> {
+    if let vec = lock.iter_domains().cloned().collect::<Vec<_>>()
+        && !vec.is_empty()
+    {
+        Some(vec)
+    } else {
+        None
+    }
+}
+fn all_ranges(lock: &RwLockReadGuard<RdfsEntailmentScheme>) -> Option<Vec<NamedNode>> {
+    if let vec = lock.iter_ranges().cloned().collect::<Vec<_>>()
+        && !vec.is_empty()
+    {
+        Some(vec)
+    } else {
+        None
+    }
+}
 
 /// [RdfFusionLogicalPlanBuilderContext::create_values()] takes a slice of variables and a slice of [Vec]s.
 /// Those [Vec]s are *not* columns corresponding to each variable in the first slice. They are rows.
@@ -139,6 +157,28 @@ impl<'a> EntailmentRule {
                 .map(|props| props.iter().cloned().collect::<Vec<_>>())
         } else {
             all_properties(&lock)
+        }
+    }
+
+    fn get_domain_bindings(&self, term: &TermPattern) -> Option<Vec<NamedNode>> {
+        let lock = self.entailment.scheme();
+
+        if let TermPattern::NamedNode(c) = term {
+            lock.get_domains_of(c)
+                .map(|props| props.iter().cloned().collect::<Vec<_>>())
+        } else {
+            all_domains(&lock)
+        }
+    }
+
+    fn get_range_bindings(&self, term: &TermPattern) -> Option<Vec<NamedNode>> {
+        let lock = self.entailment.scheme();
+
+        if let TermPattern::NamedNode(c) = term {
+            lock.get_ranges_of(c)
+                .map(|props| props.iter().cloned().collect::<Vec<_>>())
+        } else {
+            all_ranges(&lock)
         }
     }
 

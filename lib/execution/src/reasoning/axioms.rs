@@ -27,46 +27,24 @@ pub(crate) static AXIOMATIC_TRIPLES: LazyLock<RdfsEntailmentScheme> = LazyLock::
                 scheme_table_entry!(rdfs!("seeAlso");rdfs!("isDefinedBy")),
             ],
             [
-                scheme_table_entry!(rdf!("type"); rdfs!("Resource")),
-                scheme_table_entry!(rdf!("domain"); rdf!("Property")),
-                scheme_table_entry!(rdf!("range"); rdf!("Property")),
-                scheme_table_entry!(rdf!("subPropertyOf"); rdf!("Property")),
-                scheme_table_entry!(rdf!("subClassOf"); rdfs!("Class")),
-                scheme_table_entry!(rdf!("subject"); rdf!("Statement")),
-                scheme_table_entry!(rdf!("predicate"); rdf!("Statement")),
-                scheme_table_entry!(rdf!("object"); rdf!("Statement")),
-                scheme_table_entry!(rdfs!("member"); rdfs!("Resource")),
-                scheme_table_entry!(rdf!("first"); rdf!("List")),
-                scheme_table_entry!(rdf!("rest"); rdf!("List")),
-                scheme_table_entry!(rdfs!("seeAlso"); rdfs!("Resource")),
-                scheme_table_entry!(rdfs!("isDefinedBy"); rdfs!("Resource") ),
-                scheme_table_entry!(rdfs!("comment "); rdfs!("Resource") ),
-                scheme_table_entry!(rdfs!("label" ); rdfs!("Resource")),
-                scheme_table_entry!(rdf!("value"); rdfs!("Resource")),
+                scheme_table_entry!(rdfs!("Resource");rdf!("type"),rdfs!("member"),rdfs!("seeAlso"),rdfs!("isDefinedBy"),rdfs!("comment"),rdfs!("label"),rdf!("value")),
+                scheme_table_entry!(rdf!("Property");rdf!("domain"),rdf!("range"),rdf!("subPropertyOf")),
+                scheme_table_entry!(rdfs!("Class"); rdf!("subClassOf")),
+                scheme_table_entry!(rdf!("Statement");rdf!("subject"),rdf!("predicate"),rdf!("object")),
+                scheme_table_entry!(rdf!("List"); rdf!("first"),rdf!("rest")),
             ],
             [
-                scheme_table_entry!(rdf!("type"); rdfs!("Class")),
-                scheme_table_entry!(rdfs!("domain"); rdfs!("Class")),
-                scheme_table_entry!(rdfs!("range"); rdfs!("Class")),
-                scheme_table_entry!(rdfs!("subPropertyOf"); rdf!("Property")),
-                scheme_table_entry!(rdfs!("subClassOf"); rdfs!("Class")),
-                scheme_table_entry!(rdf!("subject"); rdfs!("Resource")),
-                scheme_table_entry!(rdf!("predicate"); rdfs!("Resource")),
-                scheme_table_entry!(rdf!("object"); rdfs!("Resource")),
-                scheme_table_entry!(rdfs!("member"); rdfs!("Resource")),
-                scheme_table_entry!(rdf!("first"); rdfs!("Resource")),
-                scheme_table_entry!(rdf!("rest"); rdf!("List")),
-                scheme_table_entry!(rdfs!("seeAlso"); rdfs!("Resource")),
-                scheme_table_entry!(rdfs!("isDefinedBy"); rdfs!("Resource") ),
-                scheme_table_entry!(rdfs!("comment "); rdfs!("Literal") ),
-                scheme_table_entry!(rdfs!("label" ); rdfs!("Literal")),
-                scheme_table_entry!(rdf!("value"); rdfs!("Resource")),
+                scheme_table_entry!(rdfs!("Class");rdf!("type"),rdfs!("domain"),rdfs!("range"),rdfs!("subClassOf")),
+                scheme_table_entry!(rdf!("Property");rdfs!("subPropertyOf")),
+                scheme_table_entry!(rdfs!("Resource");rdf!("subject"),rdf!("predicate"),rdf!("object"),rdfs!("member"),rdf!("first"),rdfs!("seeAlso"),rdfs!("isDefinedBy"),rdf!("value")),
+                scheme_table_entry!(rdf!("List");rdf!("rest")),
+                scheme_table_entry!(rdfs!("Literal");rdfs!("comment "),rdfs!("label" )),
             ],
         )
     },
 );
 
-// TODO: Expand scheme extraction code to make use of more axioms. Maybe we can get away with not explicitly tracking types?
+// TODO: Expand scheme extraction code to make use of more axioms.
 
 /* RDF Axiomatic Triples
 rdf:type rdf:type rdf:Property .
