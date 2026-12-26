@@ -51,8 +51,6 @@ macro_rules! rdfs_term {
     };
 }
 
-rdfs_named_node!(rdfs_domain, "domain");
-rdfs_named_node!(rdfs_range, "range");
 rdfs_named_node!(rdfs_subClassOf, "subClassOf");
 rdfs_named_node!(rdfs_subPropertyOf, "subPropertyOf");
 
@@ -217,7 +215,7 @@ impl<'a> EntailmentRule {
             ));
         }
         // RDFS 2 // RDFS 3
-        // The domain and range of a function entail an rdf:type.  // STUB
+        // The domain and range of a function entail an rdf:type.
         if let TriplePattern {
             subject,
             predicate: NamedNodePattern::NamedNode(p),
@@ -226,42 +224,6 @@ impl<'a> EntailmentRule {
             && p.as_str() == rdf!("type")
         {
             // println!("RDFS 2, 3");
-            let property = Variable::new_unchecked("property");
-
-            let rdfs2 = self.builder.create_bgp(
-                &active_graph,
-                graph_variable.as_ref(),
-                &[
-                    T!(
-                        TermPattern::Variable(property.clone()),
-                        rdfs_domain!(),
-                        object.clone()
-                    ),
-                    T!(
-                        subject.clone(),
-                        NamedNodePattern::Variable(property.clone()),
-                        blank!()
-                    ),
-                ],
-            );
-
-            let rdfs3 = self.builder.create_bgp(
-                &active_graph,
-                graph_variable.as_ref(),
-                &[
-                    T!(
-                        TermPattern::Variable(property.clone()),
-                        rdfs_range!(),
-                        object.clone()
-                    ),
-                    T!(
-                        blank!(),
-                        NamedNodePattern::Variable(property.clone()),
-                        subject.clone()
-                    ),
-                ],
-            );
-
             let mut vars = Vec::new();
             if let TermPattern::Variable(s) = subject {
                 vars.push(s.clone());
@@ -270,14 +232,51 @@ impl<'a> EntailmentRule {
                 vars.push(o.clone());
             }
 
-            plans.push((
-                rdfs3.and_then(|rdfs3| {
-                    rdfs2?
-                        .project(vars.as_slice())?
-                        .union(rdfs3.project(vars.as_slice())?.build()?)
-                }),
-                Tnr::Continue,
-            ));
+            let property = Variable::new_unchecked("property");
+
+            if let Some(domain_bindings) = self.get_domain_bindings(object) {
+                let domain_values = self.builder.create_values(
+                    &[property.clone()],
+                    bindings_to_value_column(domain_bindings).as_slice(),
+                );
+                let rdfs2 = domain_values.and_then(|values| {
+                    self.builder
+                        .create_pattern(
+                            active_graph.clone(),
+                            graph_variable.clone(),
+                            T!(
+                                subject.clone(),
+                                NamedNodePattern::Variable(property.clone()),
+                                blank!()
+                            ),
+                        )
+                        .join(values.build()?, SparqlJoinType::Inner, None)?
+                        .project(vars.as_slice())
+                });
+                plans.push((rdfs2, Tnr::Continue));
+            }
+
+            if let Some(range_bindings) = self.get_range_bindings(object) {
+                let range_values = self.builder.create_values(
+                    &[property.clone()],
+                    bindings_to_value_column(range_bindings).as_slice(),
+                );
+                let rdfs3 = range_values.and_then(|values| {
+                    self.builder
+                        .create_pattern(
+                            active_graph.clone(),
+                            graph_variable.clone(),
+                            T!(
+                                blank!(),
+                                NamedNodePattern::Variable(property.clone()),
+                                subject.clone()
+                            ),
+                        )
+                        .join(values.build()?, SparqlJoinType::Inner, None)?
+                        .project(vars.as_slice())
+                });
+                plans.push((rdfs3, Tnr::Continue));
+            }
         }
         // RDFS 4a // RDFS 4b
         // An rdfs:Resource is any subject or object.
