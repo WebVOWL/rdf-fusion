@@ -8,8 +8,8 @@ use datafusion::{
 };
 
 use rdf_fusion_common::{
-    ActiveGraph, BlankNode, DFResult, GroundTerm, NamedNode, NamedNodePattern,
-    TermPattern, TriplePattern, Variable,
+    ActiveGraph, BlankNode, DFResult, NamedNode, NamedNodePattern, TermPattern,
+    TriplePattern, Variable,
 };
 use rdf_fusion_extensions::RdfFusionContextView;
 use rdf_fusion_logical::{
@@ -17,7 +17,13 @@ use rdf_fusion_logical::{
     join::SparqlJoinType, quad_pattern::QuadPatternNode,
 };
 
-use crate::reasoning::{RdfsEntailment, RdfsEntailmentScheme};
+use crate::reasoning::{
+    RdfsEntailment, RdfsEntailmentScheme,
+    rewriting_utils::{
+        all_classes, all_properties, bindings_to_value_column, get_class_bindings,
+        get_domain_bindings, get_property_bindings, get_range_bindings,
+    },
+};
 
 macro_rules! blank {
     () => {
@@ -71,57 +77,6 @@ macro_rules! T {
     };
 }
 
-fn all_classes(lock: &RwLockReadGuard<RdfsEntailmentScheme>) -> Option<Vec<NamedNode>> {
-    if let vec = lock.iter_classes().cloned().collect::<Vec<_>>()
-        && !vec.is_empty()
-    {
-        Some(vec)
-    } else {
-        None
-    }
-}
-fn all_properties(
-    lock: &RwLockReadGuard<RdfsEntailmentScheme>,
-) -> Option<Vec<NamedNode>> {
-    if let vec = lock.iter_properties().cloned().collect::<Vec<_>>()
-        && !vec.is_empty()
-    {
-        Some(vec)
-    } else {
-        None
-    }
-}
-fn all_domains(lock: &RwLockReadGuard<RdfsEntailmentScheme>) -> Option<Vec<NamedNode>> {
-    if let vec = lock.iter_domains().cloned().collect::<Vec<_>>()
-        && !vec.is_empty()
-    {
-        Some(vec)
-    } else {
-        None
-    }
-}
-fn all_ranges(lock: &RwLockReadGuard<RdfsEntailmentScheme>) -> Option<Vec<NamedNode>> {
-    if let vec = lock.iter_ranges().cloned().collect::<Vec<_>>()
-        && !vec.is_empty()
-    {
-        Some(vec)
-    } else {
-        None
-    }
-}
-
-/// [RdfFusionLogicalPlanBuilderContext::create_values()] takes a slice of variables and a slice of [Vec]s.
-/// Those [Vec]s are *not* columns corresponding to each variable in the first slice. They are rows.
-///
-/// This function turns a [Vec] of [NamedNode]s into a column of [GroundTerm]s
-/// that can then be turned into a slice to bind all the values to a single variable.
-fn bindings_to_value_column(column: Vec<NamedNode>) -> Vec<Vec<Option<GroundTerm>>> {
-    column
-        .into_iter()
-        .map(|node| vec![Some(GroundTerm::NamedNode(node))])
-        .collect()
-}
-
 #[derive(Debug)]
 pub struct EntailmentRule {
     builder: RdfFusionLogicalPlanBuilderContext,
@@ -137,51 +92,9 @@ impl<'a> EntailmentRule {
         }
     }
 
-    fn get_class_bindings(&self, term: &TermPattern) -> Option<Vec<NamedNode>> {
-        let lock = self.entailment.scheme();
-        if let TermPattern::NamedNode(c) = term {
-            lock.get_subclasses_of(c)
-                .map(|props| props.iter().cloned().collect::<Vec<_>>())
-        } else {
-            all_classes(&lock)
-        }
-    }
-
-    fn get_property_bindings(&self, term: &TermPattern) -> Option<Vec<NamedNode>> {
-        let lock = self.entailment.scheme();
-
-        if let TermPattern::NamedNode(p) = term {
-            lock.get_subproperties_of(p)
-                .map(|props| props.iter().cloned().collect::<Vec<_>>())
-        } else {
-            all_properties(&lock)
-        }
-    }
-
-    fn get_domain_bindings(&self, term: &TermPattern) -> Option<Vec<NamedNode>> {
-        let lock = self.entailment.scheme();
-
-        if let TermPattern::NamedNode(c) = term {
-            lock.get_domains_of(c)
-                .map(|props| props.iter().cloned().collect::<Vec<_>>())
-        } else {
-            all_domains(&lock)
-        }
-    }
-
-    fn get_range_bindings(&self, term: &TermPattern) -> Option<Vec<NamedNode>> {
-        let lock = self.entailment.scheme();
-
-        if let TermPattern::NamedNode(c) = term {
-            lock.get_ranges_of(c)
-                .map(|props| props.iter().cloned().collect::<Vec<_>>())
-        } else {
-            all_ranges(&lock)
-        }
-    }
-
     fn try_derive(
         &self,
+        rw: &RwLockReadGuard<RdfsEntailmentScheme>,
         triple: &TriplePattern,
         active_graph: &ActiveGraph,
         graph_variable: &Option<Variable>,
@@ -234,7 +147,7 @@ impl<'a> EntailmentRule {
 
             let property = Variable::new_unchecked("property");
 
-            if let Some(domain_bindings) = self.get_domain_bindings(object) {
+            if let Some(domain_bindings) = get_domain_bindings(rw, object) {
                 let domain_values = self.builder.create_values(
                     &[property.clone()],
                     bindings_to_value_column(domain_bindings).as_slice(),
@@ -256,7 +169,7 @@ impl<'a> EntailmentRule {
                 plans.push((rdfs2, Tnr::Continue));
             }
 
-            if let Some(range_bindings) = self.get_range_bindings(object) {
+            if let Some(range_bindings) = get_range_bindings(rw, object) {
                 let range_values = self.builder.create_values(
                     &[property.clone()],
                     bindings_to_value_column(range_bindings).as_slice(),
@@ -328,7 +241,7 @@ impl<'a> EntailmentRule {
             object,
         } = triple
             && p.as_str() == rdfs!("subPropertyOf")
-            && let Some(bindings) = self.get_property_bindings(object)
+            && let Some(bindings) = get_property_bindings(rw, object)
         {
             // println!("RDFS 5");
 
@@ -387,8 +300,7 @@ impl<'a> EntailmentRule {
             );
             plans.push((
                 if let TermPattern::Variable(s) = subject
-                    && let rw = self.entailment.scheme()
-                    && let Some(bindings) = all_properties(&rw)
+                    && let Some(bindings) = all_properties(rw)
                 {
                     self.builder
                         .create_values(
@@ -411,7 +323,7 @@ impl<'a> EntailmentRule {
             object,
         } = triple
             && let Some(bindings) =
-                self.get_property_bindings(&TermPattern::NamedNode(p.clone()))
+                get_property_bindings(rw, &TermPattern::NamedNode(p.clone()))
         {
             // println!("RDFS 7");
             let property = Variable::new_unchecked("property");
@@ -479,7 +391,7 @@ impl<'a> EntailmentRule {
             object,
         } = triple
             && p.as_str() == rdf!("type")
-            && let Some(bindings) = self.get_class_bindings(object)
+            && let Some(bindings) = get_class_bindings(rw, object)
         {
             // println!("RDFS 9");
             for binding in bindings {
@@ -515,8 +427,7 @@ impl<'a> EntailmentRule {
             );
             plans.push((
                 if let TermPattern::Variable(s) = subject
-                    && let rw = self.entailment.scheme()
-                    && let Some(bindings) = all_classes(&rw)
+                    && let Some(bindings) = all_classes(rw)
                 {
                     self.builder
                         .create_values(
@@ -539,7 +450,7 @@ impl<'a> EntailmentRule {
             object,
         } = triple
             && p.as_str() == rdfs!("subClassOf")
-            && let Some(bindings) = self.get_class_bindings(object)
+            && let Some(bindings) = get_class_bindings(rw, object)
         {
             // println!("RDFS 11");
 
@@ -625,10 +536,15 @@ impl<'a> EntailmentRule {
     }
 
     // transform_down not does provide the fine control needed to rewrite correctly, so we do the traversal ourselves.
-    fn rewrite(&self, plan: LogicalPlan) -> DFResult<Transformed<LogicalPlan>> {
+    fn rewrite(
+        &self,
+        rw: &RwLockReadGuard<RdfsEntailmentScheme>,
+        plan: LogicalPlan,
+    ) -> DFResult<Transformed<LogicalPlan>> {
         if let LogicalPlan::Extension(ref ext) = plan
             && let Some(quad) = ext.node.as_any().downcast_ref::<QuadPatternNode>()
             && let derived = self.try_derive(
+                rw,
                 &quad.quad_pattern().triple_pattern,
                 &quad.quad_pattern().active_graph,
                 &quad.quad_pattern().graph_variable,
@@ -638,7 +554,7 @@ impl<'a> EntailmentRule {
             let mut new_plan = self.builder.create(Arc::new(plan));
             for (derived_plan, tnr) in derived {
                 if let TreeNodeRecursion::Continue = tnr {
-                    let rewritten_plan = self.rewrite(derived_plan?.build()?)?;
+                    let rewritten_plan = self.rewrite(rw, derived_plan?.build()?)?;
                     new_plan = new_plan.union(rewritten_plan.data)?;
                 } else {
                     new_plan = new_plan.union(derived_plan?.build()?)?;
@@ -648,7 +564,7 @@ impl<'a> EntailmentRule {
             // Note that we only rewrite the derived plan and not the original to avoid an infinite loop.
             Ok(Transformed::complete(new_plan.distinct()?.build()?))
         } else {
-            plan.map_children(|child| self.rewrite(child))
+            plan.map_children(|child| self.rewrite(rw, child))
         }
     }
 }
@@ -659,7 +575,8 @@ impl AnalyzerRule for EntailmentRule {
         plan: LogicalPlan,
         _config: &ConfigOptions,
     ) -> DFResult<LogicalPlan> {
-        let transformed_plan = self.rewrite(plan)?;
+        let rw = self.entailment.scheme();
+        let transformed_plan = self.rewrite(&rw, plan)?;
         Ok(transformed_plan.data)
     }
 

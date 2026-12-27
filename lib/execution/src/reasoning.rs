@@ -26,6 +26,7 @@ mod axioms;
 mod closure;
 mod rdfs;
 mod rewriting;
+mod rewriting_utils;
 
 use crate::{
     RdfFusionContext, results::QuerySolutionStream, sparql::QueryEvaluationError,
