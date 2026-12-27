@@ -67,8 +67,6 @@ impl RdfsEntailmentScheme {
     pub fn closed(mut self) -> Self {
         close_table(&mut self.subclasses);
         close_table(&mut self.subproperties);
-        close_table(&mut self.domains);
-        close_table(&mut self.ranges);
         self
     }
 
@@ -76,8 +74,6 @@ impl RdfsEntailmentScheme {
     pub fn transitive_closure(mut self) -> Self {
         dfs_closure(&mut self.subclasses);
         dfs_closure(&mut self.subproperties);
-        dfs_closure(&mut self.domains);
-        dfs_closure(&mut self.ranges);
         self
     }
 
