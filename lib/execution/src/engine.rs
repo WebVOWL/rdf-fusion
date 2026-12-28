@@ -6,6 +6,7 @@ use crate::sparql::{
     QueryExplanation, QueryOptions, RdfFusionQuery, RdfFusionUpdate, UpdateOptions,
     evaluate_query, evaluate_update,
 };
+use datafusion::common::exec_err;
 use datafusion::dataframe::DataFrame;
 use datafusion::error::DataFusionError;
 use datafusion::execution::SessionState;
@@ -40,7 +41,7 @@ pub struct RdfFusionContext {
     /// The storage that backs this instance.
     storage: Arc<dyn QuadStorage>,
     /// The entailment schemes used by queries to this store.
-    entailment: RdfsEntailment,
+    entailment: Option<RdfsEntailment>,
 }
 
 impl RdfFusionContext {
@@ -50,7 +51,7 @@ impl RdfFusionContext {
         functions: RdfFusionFunctionRegistryRef,
         encodings: RdfFusionEncodings,
         storage: Arc<dyn QuadStorage>,
-        entailment: RdfsEntailment,
+        entailment: Option<RdfsEntailment>,
     ) -> Self {
         let session_context = SessionContext::from(state);
         Self {
@@ -93,8 +94,8 @@ impl RdfFusionContext {
         &self.storage
     }
 
-    /// Returns a reference to the used [RdfsEntailment].
-    pub fn entailment(&self) -> &RdfsEntailment {
+    /// Returns a reference to the used [RdfsEntailment] if entailment is enabled. Otherwise [None].
+    pub fn entailment(&self) -> &Option<RdfsEntailment> {
         &self.entailment
     }
 
@@ -202,11 +203,15 @@ impl RdfFusionContext {
 
     /// Updates the reasoning scheme used by queries in this context to match the loaded graphs.
     pub async fn update_entailment_scheme(&mut self) -> Result<(), QueryEvaluationError> {
-        // RDFS-information must be extracted without any AnalyzerRules being applied, so we create a default context to do it.
-        let default_context = RdfFusionContextBuilder::default()
-            .with_storage(Arc::clone(&self.storage))
-            .build()?;
-        self.entailment.update_from_context(&default_context).await
+        if let Some(ref mut entailment) = self.entailment {
+            // RDFS-information must be extracted without any AnalyzerRules being applied, so we create a default context to do it.
+            let default_context = RdfFusionContextBuilder::default()
+                .with_storage(Arc::clone(&self.storage))
+                .build()?;
+            entailment.update_from_context(&default_context).await
+        } else {
+            exec_err!("Entailment is not enabled for this context!")? // REVIEW Should this be an exec_err or something else?
+        }
     }
 }
 

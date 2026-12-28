@@ -7,6 +7,7 @@ use datafusion::execution::cache::cache_manager::CacheManagerConfig;
 use datafusion::execution::runtime_env::{RuntimeEnv, RuntimeEnvBuilder};
 use datafusion::functions_aggregate::first_last::FirstValue;
 use datafusion::logical_expr::AggregateUDF;
+use datafusion::optimizer::AnalyzerRule;
 use datafusion::prelude::SessionConfig;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_common::config::{RdfFusionOptions, RdfFusionSessionConfigExt};
@@ -205,8 +206,20 @@ impl RdfFusionContextBuilder {
         self
     }
 
+    /// Enables reasoning without adding any rules.
+    ///
+    /// Has no effect if entailment is already enabled.
+    pub fn with_entailment(self) -> Self {
+        if self.entailment_scheme.is_none() {
+            self.with_new_entailment_scheme(RdfsEntailmentScheme::default())
+        } else {
+            self
+        }
+    }
+
     /// Add extra reasoning rules to this RDF Fusion instance.
     ///
+    /// (Enables reasoning)
     /// # Important
     /// Reasoning rules are added to the existing scheme. Use [Self::with_new_entailment_scheme] to replace the scheme.
     pub fn with_entailment_scheme(mut self, scheme: RdfsEntailmentScheme) -> Self {
@@ -222,6 +235,7 @@ impl RdfFusionContextBuilder {
 
     /// Add extra reasoning rules to this RDF Fusion instance.
     ///
+    /// (Enables reasoning)
     /// # Important
     /// The existing scheme gets replaced. Use [Self::with_entailment_scheme] to add to the scheme.
     pub fn with_new_entailment_scheme(mut self, scheme: RdfsEntailmentScheme) -> Self {
@@ -317,21 +331,27 @@ impl RdfFusionContextBuilder {
             storage.encoding(),
         );
 
-        let entailment = RdfsEntailment::new(None, self.entailment_scheme);
-        let entailment_rewriter =
-            rdfs_entailment_rule(context_view.clone(), entailment.clone());
+        // The entailment rewriter has to go last in order for entailment to work with other rewrites
+        let mut analyzer_rules: Vec<Arc<dyn AnalyzerRule + Send + Sync>> = self
+            .analyzer_rules
+            .into_iter()
+            .map(|rule| rule(context_view.clone()))
+            .collect();
+
+        let entailment = self
+            .entailment_scheme
+            .map(|static_scheme| RdfsEntailment::new(None, Some(static_scheme)));
+
+        if let Some(ref entailment) = entailment {
+            let entailment_rewriter =
+                rdfs_entailment_rule(context_view.clone(), entailment.clone());
+            analyzer_rules.push(entailment_rewriter);
+        }
 
         let optimization_level = session_config
             .rdf_fusion_options()
             .map(|options| options.execution.optimization_level)
             .unwrap_or_default();
-        // The entailment rewriter has to go last in order for entailment to work with other rewrites
-        let analyzer_rules = self
-            .analyzer_rules
-            .into_iter()
-            .map(|rule| rule(context_view.clone()))
-            .chain(once(entailment_rewriter))
-            .collect();
         // Extend the standard optimizer rules with the user-defined ones
         let optimizer_rules =
             create_optimizer_rules(context_view.clone(), optimization_level)
