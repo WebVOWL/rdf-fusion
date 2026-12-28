@@ -21,10 +21,20 @@ pub struct RdfsEntailmentScheme {
     ranges: RdfsSchemeTable,
 }
 
-macro_rules! iter_impl {
+macro_rules! iter_keys_impl {
     ($name:ident,$table:ident) => {
         pub fn $name(&self) -> impl Iterator<Item = &'_ NamedNode> {
             self.$table.keys()
+        }
+    };
+}
+
+macro_rules! iter_values_impl {
+    ($name:ident,$table:ident) => {
+        pub fn $name(&self) -> impl Iterator<Item = &'_ NamedNode> {
+            let mut values = HashSet::new();
+            self.$table.values().for_each(|set| values.extend(set));
+            values.into_iter()
         }
     };
 }
@@ -77,10 +87,10 @@ impl RdfsEntailmentScheme {
         self
     }
 
-    iter_impl!(iter_classes, subclasses);
-    iter_impl!(iter_properties, subproperties);
-    iter_impl!(iter_domains, domains);
-    iter_impl!(iter_ranges, ranges);
+    iter_keys_impl!(iter_classes, subclasses);
+    iter_keys_impl!(iter_properties, subproperties);
+    iter_values_impl!(iter_domains, domains);
+    iter_values_impl!(iter_ranges, ranges);
 
     lookup_impl!(get_subclasses_of, subclasses);
     lookup_impl!(get_subproperties_of, subproperties);
