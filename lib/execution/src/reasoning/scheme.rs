@@ -95,6 +95,8 @@ impl RdfsEntailmentScheme {
     }
 
     /// Generate a new [RdfsEntailmentScheme] for the given ``context``.
+    ///
+    /// In most cases you want to supply a context with as few rewriting rules as possible.
     pub async fn from_context(
         context: &RdfFusionContext,
     ) -> Result<Self, QueryEvaluationError> {
