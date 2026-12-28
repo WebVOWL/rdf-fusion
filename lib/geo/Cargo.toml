@@ -25,9 +25,11 @@ RDF Fusion GeoSPARQL Extension
     geoarrow="0.9"                                                                    # uses Arrow v59
     i_overlay={version="4.5.1, < 4.6.0", default-features=false}                      # the versions that geo accepts
     itertools.workspace=true
+    ordered-float="5.5.1"
     proj={version="0.32", features=["bundled_proj", "bundled_proj_sqlite"]}
     quick-xml.workspace=true
     rand.workspace=true
+    rapidhash="4.5.1"
     rdf-fusion.workspace=true
     rdf-fusion-common.workspace=true
     rdf-fusion-encoding.workspace=true
