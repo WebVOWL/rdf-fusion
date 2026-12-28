@@ -1,14 +1,52 @@
-use std::{collections::HashMap, sync::LazyLock};
-
 use datafusion::common::exec_err;
-use geo::{Coord, Geometry, MapCoordsInPlace};
+use geo::{Coord, Geometry, MapCoords, MapCoordsInPlace};
+use ordered_float::OrderedFloat;
 use proj::Transform;
+use rapidhash::RapidHashMap;
 use rdf_fusion_common::DFResult;
+use std::sync::{Arc, LazyLock, RwLock};
 
 use crate::constants::{
     crs::{CRS84, UTM_ZONE_32N, WEB_MERCATOR, WGS84},
     proj::{EPSG3857_PROJ, EPSG4326_PROJ, EPSG4979_PROJ, EPSG25832_PROJ},
 };
+
+type OrderedGeometry = Arc<Geometry<OrderedFloat<f64>>>;
+
+// Use Rapidhash for datatypes exceeding 64 bit.
+static SUPPORTED_CRS: LazyLock<RapidHashMap<&str, CrsData>> = LazyLock::new(|| {
+    let mut map = RapidHashMap::default();
+    for (code, proj) in [
+        (
+            CRS84, // CRS84
+            EPSG4979_PROJ,
+        ),
+        (
+            WGS84, // WGS84
+            EPSG4326_PROJ,
+        ),
+        (
+            UTM_ZONE_32N, // UTM zone 32N
+            EPSG25832_PROJ,
+        ),
+        (
+            WEB_MERCATOR, // Web Mercator
+            EPSG3857_PROJ,
+        ),
+    ] {
+        map.insert(code, proj);
+    }
+    map
+});
+
+// Use Rapidhash for datatypes exceeding 64 bit.
+// TODO: This is a temporary workaround until #154 is implemented.
+// Projection is very expensive so we want to avoid doing it if possible.
+// One way is using a spatial index with e.g. Minimum Bounding Rectangles to prune geometry candidates. Another is this cache.
+#[expect(clippy::type_complexity, reason = "this is a temporary solution")]
+static PROJECTION_CACHE: LazyLock<
+    RwLock<RapidHashMap<(OrderedGeometry, &str, &str), Geometry>>,
+> = LazyLock::new(|| RwLock::new(RapidHashMap::default()));
 
 // Whether or not the axis order or coordinates should be normalized
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -28,27 +66,6 @@ pub enum Model {
 // For each CRS, we store the corresponding Proj code, its axis order, and its model.
 pub type CrsData = (&'static str, AxisOrder, Model);
 
-static SUPPORTED_CRS: LazyLock<HashMap<&str, CrsData>> = LazyLock::new(|| {
-    HashMap::from([
-        (
-            CRS84, // CRS84
-            EPSG4979_PROJ,
-        ),
-        (
-            WGS84, // WGS84
-            EPSG4326_PROJ,
-        ),
-        (
-            UTM_ZONE_32N, // UTM zone 32N
-            EPSG25832_PROJ,
-        ),
-        (
-            WEB_MERCATOR, // Web Mercator
-            EPSG3857_PROJ,
-        ),
-    ])
-});
-
 /// Converts a supported CRS IRI to the equivalent [CrsData].
 ///
 /// Errors if given a CRS that is not supported.
@@ -59,8 +76,16 @@ pub fn lookup_crs(iri: &str) -> DFResult<&CrsData> {
 }
 
 /// Reverses the axis order of all coordinates in a geometry in-place.
-fn flip_axis_order(g: &mut Geometry) {
+fn flip_axis_order_in_place(g: &mut Geometry) {
     g.map_coords_in_place(|c| Coord { x: c.y, y: c.x });
+}
+
+fn geometry_to_ordered(g: &Geometry) -> OrderedGeometry {
+    g.map_coords(|c| Coord {
+        x: OrderedFloat(c.x),
+        y: OrderedFloat(c.y),
+    })
+    .into()
 }
 
 /// Transforms the coordinate reference system of `g` from `crs_from` to `crs_to`.
@@ -73,23 +98,45 @@ fn transform_crs(
     crs_to: &CrsData,
 ) -> DFResult<Geometry> {
     if crs_from == crs_to {
-        Ok(g)
-    } else {
-        // if crs_from.1 == AxisOrder::Reversed {
-        //     flip_axis_order(&mut g);
-        // }
-        g.transform_crs_to_crs(crs_from.0, crs_to.0)
-            .or_else(|err| {
-                exec_err!(
-                    "CRS conversion from '{:?}' to '{:?}' failed: {err}",
-                    crs_from,
-                    crs_to
-                )
-            })?;
-        // if crs_to.1 == AxisOrder::Reversed {
-        //     flip_axis_order(&mut g);
-        // }
-        Ok(g)
+        return Ok(g);
+    }
+
+    let ord_g = geometry_to_ordered(&g);
+
+    let cache_guard = PROJECTION_CACHE
+        .read()
+        .or_else(|_| exec_err!("poisoned lock on projection cache"))?;
+
+    match cache_guard.get(&(Arc::clone(&ord_g), crs_from.0, crs_to.0)) {
+        Some(proj) => Ok(proj.clone()),
+        None => {
+            drop(cache_guard);
+
+            // if crs_from.1 == AxisOrder::Reversed {
+            //     flip_axis_order_in_place(&mut g);
+            // }
+
+            g.transform_crs_to_crs(crs_from.0, crs_to.0)
+                .or_else(|err| {
+                    exec_err!(
+                        "CRS conversion from '{:?}' to '{:?}' failed: {err}",
+                        crs_from,
+                        crs_to
+                    )
+                })?;
+
+            // if crs_to.1 == AxisOrder::Reversed {
+            //     flip_axis_order_in_place(&mut g);
+            // }
+
+            let mut write_guard = PROJECTION_CACHE
+                .write()
+                .or_else(|_| exec_err!("poisoned lock on projection cache"))?;
+
+            write_guard.insert((ord_g, crs_from.0, crs_to.0), g.clone());
+
+            Ok(g)
+        }
     }
 }
 
