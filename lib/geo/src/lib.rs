@@ -123,16 +123,59 @@ pub mod __private {
 }
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
+
+pub struct RdfFusionGeoExtConfigBuilder {
+    use_entailment: bool,
+    use_rewriting: bool,
+    expect_normalized_axis_order: bool,
+}
+
+impl RdfFusionGeoExtConfigBuilder {
+    pub const fn new() -> Self {
+        Self {
+            use_entailment: false,
+            use_rewriting: false,
+            expect_normalized_axis_order: false,
+        }
+    }
+    pub const fn with_entailment(mut self) -> Self {
+        self.use_entailment = true;
+        self
+    }
+    pub const fn with_rewriting(mut self) -> Self {
+        self.use_rewriting = true;
+        self
+    }
+    pub const fn with_expect_normalized_axis_order(mut self) -> Self {
+        self.expect_normalized_axis_order = true;
+        self
+    }
+    pub const fn build(self) -> RdfFusionGeoExtConfig {
+        RdfFusionGeoExtConfig::new(
+            self.use_entailment,
+            self.use_rewriting,
+            self.expect_normalized_axis_order,
+        )
+    }
+}
+
+#[derive(PartialEq, Eq, Debug, Clone, Copy)]
 pub struct RdfFusionGeoExtConfig {
     use_entailment: bool,
     use_rewriting: bool,
+    expect_normalized_axis_order: bool,
 }
 
 impl RdfFusionGeoExtConfig {
-    pub const fn new(use_entailment: bool, use_rewriting: bool) -> Self {
+    pub const fn new(
+        use_entailment: bool,
+        use_rewriting: bool,
+        expect_normalized_axis_order: bool,
+    ) -> Self {
         Self {
             use_entailment,
             use_rewriting,
+            expect_normalized_axis_order,
         }
     }
     /// Preset config with all optional features disabled.
@@ -140,6 +183,7 @@ impl RdfFusionGeoExtConfig {
         Self {
             use_entailment: false,
             use_rewriting: false,
+            expect_normalized_axis_order: false,
         }
     }
     /// Preset config with only the query rewriting feature enabled.
@@ -147,6 +191,7 @@ impl RdfFusionGeoExtConfig {
         Self {
             use_entailment: false,
             use_rewriting: true,
+            expect_normalized_axis_order: false,
         }
     }
     /// Preset config with only the RDFS entailment feature enabled.
@@ -154,13 +199,7 @@ impl RdfFusionGeoExtConfig {
         Self {
             use_entailment: true,
             use_rewriting: false,
-        }
-    }
-    /// Preset config with all optional features enabled.
-    pub const fn all_opts() -> Self {
-        Self {
-            use_entailment: true,
-            use_rewriting: true,
+            expect_normalized_axis_order: false,
         }
     }
 }
