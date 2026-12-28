@@ -60,7 +60,7 @@ fn create_custom_function_expr(
 
 /// Creates a union of `lhs` and `rhs` such that the final result only includes values from `lhs` if they are not present in `rhs`.
 /// FIXME This function currently causes an error due to a potential bug in RDF Fusion.
-#[allow(unused)]
+#[expect(unused)]
 fn distinct_union(
     lhs: RdfFusionLogicalPlanBuilder,
     rhs: LogicalPlan,

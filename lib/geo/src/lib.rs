@@ -57,6 +57,7 @@ macro_rules! xsd {
 }
 
 /// Adds the prefix `http://www.w3.org/1999/02/22-rdf-syntax-ns#` to an expression.
+#[expect(unused_macros)]
 macro_rules! rdf {
     ($e:expr) => {
         concat!("http://www.w3.org/1999/02/22-rdf-syntax-ns#", $e)
@@ -84,7 +85,6 @@ pub mod util;
 use rdf_fusion_common::DFResult;
 use rdf_fusion_encoding::typed_family::TypedFamilyRef;
 use rdf_fusion_execution::RdfFusionContextBuilder;
-use rdf_fusion_extensions::FnAnalyzerRule;
 
 pub use crate::aggregate::{
     geo_bounding_box_udaf, geo_bounding_circle_udaf, geo_centroid_udaf,
@@ -124,8 +124,8 @@ pub mod __private {
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
 pub struct RdfFusionGeoExtConfig {
-    use_rewriting: bool,
     use_entailment: bool,
+    use_rewriting: bool,
 }
 
 impl RdfFusionGeoExtConfig {
@@ -177,12 +177,7 @@ impl RdfFusionGeoExt for RdfFusionContextBuilder {
     where
         Self: Sized,
     {
-        let mut analyzer_rules: Vec<FnAnalyzerRule> = Vec::new();
-        if config.use_rewriting {
-            analyzer_rules.push(geo_relation_rewrite_rule);
-        }
-
-        let builder = self
+        let mut builder = self
             .with_scalar_functions(vec![
                 eh_contains_udf,
                 eh_covered_by_udf,
@@ -262,9 +257,13 @@ impl RdfFusionGeoExt for RdfFusionContextBuilder {
                 geo_convex_hull_udaf,
                 geo_union_udaf,
             ])
-            .with_typed_families(vec![TypedFamilyRef::new::<GeometryFamily>()])
-            .with_analyzer_rules(analyzer_rules)
-            .with_entailment_scheme(geo_entailment_scheme());
+            .with_typed_families(vec![TypedFamilyRef::new::<GeometryFamily>()]);
+        if config.use_entailment {
+            builder = builder.with_entailment_scheme(geo_entailment_scheme());
+        }
+        if config.use_rewriting {
+            builder = builder.with_analyzer_rules(vec![geo_relation_rewrite_rule]);
+        }
         Ok(builder)
     }
 }
