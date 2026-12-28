@@ -145,9 +145,30 @@ impl<'a> EntailmentRule {
                 vars.push(o.clone());
             }
 
+            // We want to find not just the domains and ranges for the given type, for for its subclasses as well.
+            let class_bindings = get_class_bindings(rw, object);
+
             let property = Variable::new_unchecked("property");
 
-            if let Some(domain_bindings) = get_domain_bindings(rw, object) {
+            if let Some(domain_bindings) = class_bindings.as_ref().map_or_else(
+                || get_domain_bindings(rw, object),
+                |subclasses| {
+                    Some(
+                        subclasses
+                            .into_iter()
+                            .filter_map(|subclass| {
+                                get_domain_bindings(
+                                    rw,
+                                    &TermPattern::NamedNode(subclass.clone()),
+                                )
+                            })
+                            .map(|vec| vec.into_iter())
+                            .flatten()
+                            .collect(),
+                    )
+                },
+            ) && !domain_bindings.is_empty()
+            {
                 let domain_values = self.builder.create_values(
                     &[property.clone()],
                     bindings_to_value_column(domain_bindings).as_slice(),
@@ -169,7 +190,22 @@ impl<'a> EntailmentRule {
                 plans.push((rdfs2, Tnr::Continue));
             }
 
-            if let Some(range_bindings) = get_range_bindings(rw, object) {
+            if let Some(range_bindings) = class_bindings.map_or_else(
+                || get_range_bindings(rw, object),
+                |subclasses| {
+                    Some(
+                        subclasses
+                            .into_iter()
+                            .filter_map(|subclass| {
+                                get_range_bindings(rw, &TermPattern::NamedNode(subclass))
+                            })
+                            .map(|vec| vec.into_iter())
+                            .flatten()
+                            .collect(),
+                    )
+                },
+            ) && !range_bindings.is_empty()
+            {
                 let range_values = self.builder.create_values(
                     &[property.clone()],
                     bindings_to_value_column(range_bindings).as_slice(),
@@ -188,7 +224,7 @@ impl<'a> EntailmentRule {
                         .join(values.build()?, SparqlJoinType::Inner, None)?
                         .project(vars.as_slice())
                 });
-                plans.push((rdfs3, Tnr::Continue));
+                plans.push((rdfs3, Tnr::Stop));
             }
         }
         // RDFS 4a // RDFS 4b
