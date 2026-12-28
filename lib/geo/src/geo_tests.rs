@@ -175,10 +175,6 @@ async fn rewriting_store_with_data() -> Result<Store, Box<dyn Error>> {
     store_with_config(DATA, RdfFusionGeoExtConfig::rewriting()).await
 }
 
-async fn entailment_store_with_data() -> Result<Store, Box<dyn Error>> {
-    store_with_config(DATA, RdfFusionGeoExtConfig::entailment()).await
-}
-
 /// Creates a store with the GeoSPARQL extension and the given Turtle data.
 async fn store_with(data: &str) -> Result<Store, Box<dyn Error>> {
     store_with_config(data, RdfFusionGeoExtConfig::no_opts()).await
