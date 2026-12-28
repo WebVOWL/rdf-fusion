@@ -47,6 +47,11 @@ First you must start the server you wish to benchmark:
 - RDF Fusion CLI
 
     ```bash
+    # Build CLI
+    cargo build -p rdf-fusion-cli --release
+    ```
+
+    ```bash
     # Load data
     ./target/release/rdf-fusion --storage-type delta-quads --location file://tmp/geo_bench_db load OSM_extended.nt
 
@@ -59,14 +64,14 @@ First you must start the server you wish to benchmark:
     java -Xmx80G -jar jena-fuseki-geosparql-6.3.0.jar -rf "OSM_extended.nt"
     ```
 
-To build:
+To build the benchmarking tool:
 
 ```bash
-cargo build -p rdf-fusion-geo --bin rdf-fusion-geo --all-features
+cargo build -p rdf-fusion-geo --bin rdf-fusion-geo --all-features --profile profiling-nonlto
 ```
 
-To run:
+To run it:
 
 ```bash
-./target/debug/rdf-fusion-geo --help
+./target/profiling-nonlto/rdf-fusion-geo --help
 ```
