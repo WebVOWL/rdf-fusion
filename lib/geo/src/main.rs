@@ -154,6 +154,7 @@ pub async fn main() {
             .build()
             .unwrap();
 
+        info!("Running benchmark '{}'", path.display());
         let query_start_time = Instant::now();
         let query_response = client.execute(req).await.unwrap();
 
