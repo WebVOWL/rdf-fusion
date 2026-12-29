@@ -907,11 +907,19 @@ impl GeometryFamilyArray {
             };
             let crs = crss.is_valid(index).then(|| crss.value(index));
             let mut written = String::new();
-            let res = GeometryFormat::Wkt.write(&mut written, &geometry, crs);
-            out.append_value(written);
-            let kind = res.map_or(0, |()| GeometryKind::of(&geometry).id());
-            kinds.append_value(kind);
-            res
+
+            match GeometryFormat::Wkt.write(&mut written, &geometry, crs) {
+                Ok(()) => {
+                    out.append_value(written);
+                    let kind = GeometryKind::of(&geometry).id();
+                    kinds.append_value(kind);
+                    Ok(())
+                }
+                e => {
+                    kinds.append_value(0);
+                    e
+                }
+            }
         });
         Self::from_columns(
             geometries,
@@ -1136,8 +1144,7 @@ fn write_lexicals(
     let mut lexicals = StringViewBuilder::with_capacity(len);
     for index in 0..len {
         match write(index, &mut lexicals) {
-            // Completes the value that has been written.
-            Ok(()) => lexicals.append_value(""),
+            Ok(()) => {}
             // A partially written value becomes the content of the null slot.
             Err(fmt::Error) => lexicals.append_null(),
         }
