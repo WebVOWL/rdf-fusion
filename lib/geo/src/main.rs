@@ -82,6 +82,9 @@ struct Args {
     /// Name of the database to test. Either 'rdf-fusion' or 'jena'.
     #[arg(short, long)]
     bench_db: String,
+    /// Repeat each query this many times.
+    #[arg(short, long, default_value_t = 3)]
+    iterations: u32,
 }
 
 /// Convert SPARQL query results from one format to another.
@@ -115,14 +118,21 @@ fn convert_query_results(
 #[derive(serde::Serialize)]
 struct QueryResultRecord {
     query_path: String,
+    iteration: u32,
     execution_time_secs: f32,
     results: Value,
 }
 
 impl QueryResultRecord {
-    pub fn new(query_path: String, execution_time_secs: f32, results: Value) -> Self {
+    pub fn new(
+        query_path: String,
+        iteration: u32,
+        execution_time_secs: f32,
+        results: Value,
+    ) -> Self {
         Self {
             query_path,
+            iteration,
             execution_time_secs,
             results,
         }
@@ -146,54 +156,62 @@ pub async fn main() {
         let query_str = String::from_utf8(bytes).unwrap();
         let encoded = encode(&query_str);
         let query = format!("{}{encoded}", db.server_url);
+
         debug!("{query}");
 
-        let req = client
-            .get(&query)
-            .header(ACCEPT, db.from_format.media_type())
-            .build()
+        for i in 1..args.iterations + 1 {
+            info!(
+                "({i}/{}) Running benchmark '{}'",
+                args.iterations,
+                path.display()
+            );
+            let req = client
+                .get(&query)
+                .header(ACCEPT, db.from_format.media_type())
+                .build()
+                .unwrap();
+
+            let query_start_time = Instant::now();
+            let query_response = client.execute(req).await.unwrap();
+
+            let headers = query_response.headers().clone();
+            let status = query_response.status();
+            let reponse_txt = query_response
+                .text()
+                .await
+                .expect("getting response text should succeed");
+
+            let query_end_time = Instant::now()
+                .checked_duration_since(query_start_time)
+                .unwrap_or_default()
+                .as_secs_f32();
+
+            if status != StatusCode::OK {
+                let err_msg = format!("{status}: {reponse_txt}");
+                if status.is_server_error() {
+                    error!("{err_msg}");
+                } else {
+                    warn!("{err_msg}")
+                }
+            }
+
+            debug!("Header: {headers:?}\nResponse:\n{reponse_txt}\n");
+
+            let query_result = convert_query_results(
+                &reponse_txt.clone().into_bytes(),
+                db.from_format,
+                db.to_format,
+            )
+            .context(format!("\n{reponse_txt}"))
             .unwrap();
 
-        info!("Running benchmark '{}'", path.display());
-        let query_start_time = Instant::now();
-        let query_response = client.execute(req).await.unwrap();
-
-        let headers = query_response.headers().clone();
-        let status = query_response.status();
-        let reponse_txt = query_response
-            .text()
-            .await
-            .expect("getting response text should succeed");
-
-        let query_end_time = Instant::now()
-            .checked_duration_since(query_start_time)
-            .unwrap_or_default()
-            .as_secs_f32();
-
-        if status != StatusCode::OK {
-            let err_msg = format!("{status}: {reponse_txt}");
-            if status.is_server_error() {
-                error!("{err_msg}");
-            } else {
-                warn!("{err_msg}")
-            }
+            query_results.push(QueryResultRecord::new(
+                path.to_str().unwrap().to_string(),
+                i,
+                query_end_time,
+                serde_json::from_slice(&query_result).unwrap(),
+            ));
         }
-
-        debug!("Header: {headers:?}\nResponse:\n{reponse_txt}\n");
-
-        let query_result = convert_query_results(
-            &reponse_txt.clone().into_bytes(),
-            db.from_format,
-            db.to_format,
-        )
-        .context(format!("\n{reponse_txt}"))
-        .unwrap();
-
-        query_results.push(QueryResultRecord::new(
-            path.to_str().unwrap().to_string(),
-            query_end_time,
-            serde_json::from_slice(&query_result).unwrap(),
-        ));
     }
     let path = Path::new(&args.save_dir).join(format!(
         "{}_{}.json",
