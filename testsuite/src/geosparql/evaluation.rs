@@ -21,7 +21,7 @@ pub struct GeoSparqlEvaluationTest {
     pub name: String,
     pub query_url: String,
     /// The store that contains the benchmark dataset.
-    pub store: Store,
+    pub store: Option<Store>,
     pub runtime: W3CTestRuntime,
 }
 
@@ -39,9 +39,36 @@ impl Test for GeoSparqlEvaluationTest {
         let query = self.runtime.read_file_to_string(&self.query_url).await?;
         let results = self
             .store
+            .as_ref()
+            .expect("No store associated with the test")
             .query(&query)
             .await
             .context("Failure to execute query")?;
+        self.verify(&query, results).await
+    }
+}
+
+impl GeoSparqlEvaluationTest {
+    async fn load_answer(&self, url: &str) -> Result<StaticQueryResults> {
+        let answer = self.runtime.read_file_to_string(url).await?;
+        let answer = replace_cdata_sections(&answer)
+            .with_context(|| format!("Failed to parse {url}"))?;
+        let results = QueryResults::read(Cursor::new(answer), QueryResultsFormat::Xml)
+            .await
+            .with_context(|| format!("Failed to parse {url}"))?;
+        // The order of the expected solutions matters, as the benchmark uses ORDER BY in all
+        // queries with more than one solution.
+        Ok(normalize_geometry_literals(
+            StaticQueryResults::from_query_results(results, true).await?,
+        ))
+    }
+
+    /// Compare `results` against the expected answer of the query.
+    pub async fn verify(
+        &self,
+        query: &str,
+        results: QueryResults,
+    ) -> Result<TestOutcome> {
         let actual = normalize_geometry_literals(
             StaticQueryResults::from_query_results(results, true)
                 .await
@@ -71,22 +98,6 @@ impl Test for GeoSparqlEvaluationTest {
             "The results match none of the {accepted_answers} accepted answers.\nDiff to the expected answer (after normalizing geometry literals):\n{}\nQuery:\n{query}",
             static_query_results_diff(expected_answer, actual),
         )))
-    }
-}
-
-impl GeoSparqlEvaluationTest {
-    async fn load_answer(&self, url: &str) -> Result<StaticQueryResults> {
-        let answer = self.runtime.read_file_to_string(url).await?;
-        let answer = replace_cdata_sections(&answer)
-            .with_context(|| format!("Failed to parse {url}"))?;
-        let results = QueryResults::read(Cursor::new(answer), QueryResultsFormat::Xml)
-            .await
-            .with_context(|| format!("Failed to parse {url}"))?;
-        // The order of the expected solutions matters, as the benchmark uses ORDER BY in all
-        // queries with more than one solution.
-        Ok(normalize_geometry_literals(
-            StaticQueryResults::from_query_results(results, true).await?,
-        ))
     }
 }
 

@@ -21,7 +21,7 @@ use rdf_fusion::execution::RdfFusionContextBuilder;
 use rdf_fusion_geo::RdfFusionGeoExt;
 pub use report::ComplianceReport;
 
-use crate::geosparql::evaluation::GeoSparqlEvaluationTest;
+pub use crate::geosparql::evaluation::GeoSparqlEvaluationTest;
 use crate::geosparql::requirements::{REQUIREMENTS, find_requirement};
 use crate::store_factories::delta_quads_store_factory;
 use crate::testsuite::{TestSuite, TestSuiteBuilder};
@@ -86,6 +86,12 @@ impl GeoSparqlTestSuiteBuilder {
         self
     }
 
+    /// Overrides the default name of the test suite.
+    pub fn with_name(mut self, name: &str) -> Self {
+        self.builder.with_name(name);
+        self
+    }
+
     /// Sets the factory for the store that is loaded with the benchmark dataset. All queries are
     /// evaluated on the same store.
     pub fn with_store_factory(mut self, factory: StoreFactory) -> Self {
@@ -93,30 +99,9 @@ impl GeoSparqlTestSuiteBuilder {
         self
     }
 
+    /// Builds the test suite with a [`Store`](rdf_fusion::store::Store) attached.
     pub async fn build(mut self) -> Result<TestSuite> {
-        for number in self.ignored_requirements {
-            let requirement = find_requirement(number).with_context(|| {
-                format!("Ignored requirement {number} does not exist")
-            })?;
-            self.builder
-                .ignore_tests(requirement.queries().into_iter().map(|query| query.id));
-        }
-
-        let test_ids = REQUIREMENTS
-            .iter()
-            .flat_map(|requirement| requirement.queries())
-            .map(|query| query.id)
-            .collect::<HashSet<_>>();
-        for id in &self.builder.ignored_tests {
-            if !test_ids.contains(id) {
-                bail!("Ignored test {id} not found in benchmark");
-            }
-        }
-        if let Some(id) = &self.builder.only_test
-            && !test_ids.contains(id)
-        {
-            bail!("Only test {id} not found in benchmark");
-        }
+        let tests = self.make_tests().await?;
 
         let runtime = W3CTestRuntime::new(TEST_RUNTIME_ENV.clone());
         let dataset_url = format!("{BENCHMARK_URL}gsb_dataset/dataset.rdf");
@@ -146,22 +131,63 @@ impl GeoSparqlTestSuiteBuilder {
         .await
         .context("Failed to load the GeoSPARQL benchmark dataset")?;
 
+        for mut test in tests {
+            test.store = Some(store.clone());
+            self.builder.add_test(Box::new(test));
+        }
+
+        Ok(self.builder.build())
+    }
+
+    /// Returns the tests of the suite without a [`Store`](rdf_fusion::store::Store) attached.
+    pub async fn make_tests(&mut self) -> Result<Vec<GeoSparqlEvaluationTest>> {
+        for number in &self.ignored_requirements {
+            let requirement = find_requirement(*number).with_context(|| {
+                format!("Ignored requirement {number} does not exist")
+            })?;
+            self.builder
+                .ignore_tests(requirement.queries().into_iter().map(|query| query.id));
+        }
+
+        let test_ids = REQUIREMENTS
+            .iter()
+            .flat_map(|requirement| requirement.queries())
+            .map(|query| query.id)
+            .collect::<HashSet<_>>();
+        for id in &self.builder.ignored_tests {
+            if !test_ids.contains(id) {
+                bail!("Ignored test {id} not found in benchmark");
+            }
+        }
+        if let Some(id) = &self.builder.only_test
+            && !test_ids.contains(id)
+        {
+            bail!("Only test {id} not found in benchmark");
+        }
+
+        let runtime = W3CTestRuntime::new(TEST_RUNTIME_ENV.clone());
+        let dataset_url = format!("{BENCHMARK_URL}gsb_dataset/dataset.rdf");
+        ensure!(
+            runtime.file_exists(&dataset_url).await?,
+            "The GeoSPARQL benchmark dataset is missing. Run `git submodule update --init` to check out testsuite/suites/geosparql-benchmark."
+        );
+
+        let mut tests = Vec::new();
         for requirement in &REQUIREMENTS {
             for query in requirement.queries() {
-                self.builder.add_test(Box::new(GeoSparqlEvaluationTest {
+                tests.push(GeoSparqlEvaluationTest {
                     name: format!(
                         "Requirement {}: {}",
                         requirement.number, requirement.name
                     ),
                     query_url: format!("{BENCHMARK_URL}gsb_queries/{}.rq", query.id),
                     id: query.id,
-                    store: store.clone(),
+                    store: None,
                     runtime: runtime.clone(),
-                }));
+                });
             }
         }
-
-        Ok(self.builder.build())
+        Ok(tests)
     }
 }
 
