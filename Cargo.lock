@@ -5476,12 +5476,26 @@ version = "0.4.0-dev"
 dependencies = [
  "anyhow",
  "async-trait",
+ "clap",
  "datafusion",
+ "env_logger",
  "futures",
+ "glob",
  "insta",
+ "jiff",
+ "log",
+ "oxrdfio",
  "rdf-fusion",
+ "rdf-fusion-execution",
  "rdf-fusion-geo",
+ "rdf-fusion-testsuite",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "strum",
+ "time",
  "tokio",
+ "urlencoding",
 ]
 
 [[package]]
@@ -5556,23 +5570,16 @@ dependencies = [
 name = "rdf-fusion-geo"
 version = "0.4.0-dev"
 dependencies = [
- "anyhow",
- "clap",
  "criterion",
  "datafusion",
- "env_logger",
  "futures",
  "geo",
  "geo-traits",
  "geoarrow",
- "glob",
  "i_overlay",
  "insta",
  "itertools 0.15.0",
- "jiff",
- "log",
  "ordered-float",
- "oxrdfio",
  "proj",
  "quick-xml 0.37.5",
  "rand 0.10.4",
@@ -5585,12 +5592,9 @@ dependencies = [
  "rdf-fusion-functions",
  "rdf-fusion-storage",
  "regex",
- "reqwest 0.12.28",
- "serde",
  "serde_json",
  "tokio",
  "uom",
- "urlencoding",
  "wkt 0.15.0",
 ]
 
