@@ -201,7 +201,7 @@ fn unsupported_length_unit<T>(iri: &str) -> DFResult<T> {
     // lengths are measured on the ground instead of in Web Mercator, whose units are metres only
     // at the equator.
     if unit_size(iri).is_some() {
-        exec_err!("Unsupported UoM: {iri}")
+        exec_err!("Unsupported UoM in Web Mercator: {iri}")
     } else {
         exec_err!("Unrecognized UoM: {iri}")
     }
