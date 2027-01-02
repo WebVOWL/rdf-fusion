@@ -7,4 +7,5 @@ WHERE {
     ?a a y2g:OSM_forest ; geo:hasGeometry/geo:asWKT ?wa .
     ?b a y2g:OSM_forest ; geo:hasGeometry/geo:asWKT ?wb .
     FILTER(STR(?a) < STR(?b))
+    FILTER(geof:sfTouches(?wa, ?wb))
 }
