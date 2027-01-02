@@ -1,37 +1,3 @@
-/* How to find elements of a given class, given as an IRI in a triple pattern:
-First, lookup the IRI's subclasses.
-Then, lookup which properties' domains and ranges the IRI and its subclasses belong to.
-For each ocurrence of rdf:type, retrieve the subject if the object matches the IRI or a subclass of it.
-For each property with a relevant domain, retrieve its subjects.
-For each property with a relevant range, retrieve its objects.
-Union everything together and deduplicate.
-*/
-
-// Did you know that GeoSPARQL 1.1 uses gml:SurfacePatch in their example for how to implement this,
-// while gml:SurfacePatch is not defined in the ontology they refer to? Not fun to figure out.
-
-/*
-geo!(Geometry
-    sf:Geometry
-        sf:Curve
-            sf:LineString
-                sf:Line
-                sf:LinearRing
-        sf:GeometryCollection
-            sf:MultiCurve
-                sf:MultiLineString
-            sf:MultiPoint
-            sf:MultiSurface
-                sf:MultiPolygon
-        sf:Point
-        sf:Surface
-            sf:Polygon
-                sf:Envelope
-                sf:Triangle
-            sf:PolyhedralSurface
-                sf:TIN
- */
-
 use rdf_fusion_common::NamedNode;
 use rdf_fusion_execution::reasoning::{RdfsEntailmentScheme, scheme_table_entry};
 use std::collections::HashSet;
