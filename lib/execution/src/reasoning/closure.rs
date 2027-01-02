@@ -8,8 +8,7 @@ use crate::reasoning::scheme::RdfsSchemeTable;
 pub(crate) fn close_table(table: &mut RdfsSchemeTable) {
     let missing = table
         .values()
-        .map(|set| set.iter())
-        .flatten()
+        .flat_map(|set| set.iter())
         .filter(|node| !table.contains_key(node))
         .cloned()
         .collect::<Vec<_>>();
@@ -19,7 +18,7 @@ pub(crate) fn close_table(table: &mut RdfsSchemeTable) {
     }
 }
 
-/// Compute the transitive closure for the ``table`` via DFS.
+/// Compute the transitive closure for the ``table`` via depth-first search.
 pub(crate) fn dfs_closure(table: &mut RdfsSchemeTable) {
     let keys = table.keys().cloned().collect::<Vec<_>>();
     for key in keys {

@@ -18,8 +18,7 @@ impl RdfsEntailment {
         inferred_scheme: Option<RdfsEntailmentScheme>,
         static_scheme: Option<RdfsEntailmentScheme>,
     ) -> Self {
-        let static_scheme =
-            static_scheme.unwrap_or_else(|| RdfsEntailmentScheme::axioms()); // TODO: Default to None instead and only do reasoning if the schemes are there!
+        let static_scheme = static_scheme.unwrap_or_else(RdfsEntailmentScheme::axioms); // TODO: Default to None instead and only do reasoning if the schemes are there!
         let scheme = inferred_scheme
             .map(|scheme| {
                 scheme

@@ -119,7 +119,7 @@ impl RdfsEntailmentScheme {
         results: QuerySolutionStream,
     ) -> Result<Self, QueryEvaluationError> {
         let quads = QuadStream::try_new(results)
-            .or_else(|err| QueryEvaluationError::internal(err))?
+            .or_else(QueryEvaluationError::internal)?
             .try_collect_to_vec()
             .await?;
 
@@ -139,12 +139,9 @@ impl RdfsEntailmentScheme {
                         // As a consequence of this, rdfs:Class and rdfs:Property IRIs get cloned.
                         // REVIEW We could also Arc them, but then we'd have to do that for all types, classes, and properties.
                         if o.as_str() == rdfs!("Class") {
-                            scheme.subclasses.entry(s).or_insert_with(|| HashSet::new());
+                            scheme.subclasses.entry(s).or_insert_with(HashSet::new);
                         } else if o.as_str() == rdf!("Property") {
-                            scheme
-                                .subproperties
-                                .entry(s)
-                                .or_insert_with(|| HashSet::new());
+                            scheme.subproperties.entry(s).or_insert_with(HashSet::new);
                         }
                     }
                     rdfs!("domain") => {
@@ -152,7 +149,7 @@ impl RdfsEntailmentScheme {
                         scheme
                             .domains
                             .entry(s)
-                            .or_insert_with(|| HashSet::new())
+                            .or_insert_with(HashSet::new)
                             .insert(o);
                     }
                     rdfs!("range") => {
@@ -160,7 +157,7 @@ impl RdfsEntailmentScheme {
                         scheme
                             .ranges
                             .entry(s)
-                            .or_insert_with(|| HashSet::new())
+                            .or_insert_with(HashSet::new)
                             .insert(o);
                     }
                     rdfs!("subClassOf") => {
@@ -168,7 +165,7 @@ impl RdfsEntailmentScheme {
                         scheme
                             .subclasses
                             .entry(o)
-                            .or_insert_with(|| HashSet::new())
+                            .or_insert_with(HashSet::new)
                             .insert(s);
                     }
                     rdfs!("subPropertyOf") => {
@@ -176,7 +173,7 @@ impl RdfsEntailmentScheme {
                         scheme
                             .subproperties
                             .entry(o)
-                            .or_insert_with(|| HashSet::new())
+                            .or_insert_with(HashSet::new)
                             .insert(s);
                     }
                     _ => {}

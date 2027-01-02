@@ -17,7 +17,7 @@ pub struct EntailmentRule {
     entailment: RdfsEntailment,
 }
 
-impl<'a> EntailmentRule {
+impl EntailmentRule {
     pub fn new(context: RdfFusionContextView, entailment: RdfsEntailment) -> Self {
         Self {
             builder: RdfFusionLogicalPlanBuilderContext::new(context),

@@ -174,7 +174,6 @@ impl RdfFusionContextBuilder {
     /// # Important
     /// The default analyzer rules are always registered and must not
     /// be supplied as argument to this method.
-    // NOTE There are no default analyzer rules as of writing this but better safe than sorry..
     pub fn with_analyzer_rules(mut self, rules: Vec<FnAnalyzerRule>) -> Self {
         self.analyzer_rules.extend(rules);
         self
@@ -219,9 +218,7 @@ impl RdfFusionContextBuilder {
 
     /// Add extra reasoning rules to this RDF Fusion instance.
     ///
-    /// (Enables reasoning)
-    /// # Important
-    /// Reasoning rules are added to the existing scheme. Use [Self::with_new_entailment_scheme] to replace the scheme.
+    /// Implies [Self::with_entailment].
     pub fn with_entailment_scheme(mut self, scheme: RdfsEntailmentScheme) -> Self {
         if self.entailment_scheme.is_none() {
             self.with_new_entailment_scheme(scheme)
@@ -233,11 +230,9 @@ impl RdfFusionContextBuilder {
         }
     }
 
-    /// Add extra reasoning rules to this RDF Fusion instance.
+    /// Replace the reasoning rules of this RDF Fusion instance with `scheme`.
     ///
-    /// (Enables reasoning)
-    /// # Important
-    /// The existing scheme gets replaced. Use [Self::with_entailment_scheme] to add to the scheme.
+    /// Implies [Self::with_entailment].
     pub fn with_new_entailment_scheme(mut self, scheme: RdfsEntailmentScheme) -> Self {
         self.entailment_scheme = Some(scheme);
         self
@@ -306,7 +301,6 @@ impl RdfFusionContextBuilder {
 
         // We need the SessionStateBuilder to register rules,
         // since we need to access an RdfFusionContextView.
-        // This part was originally inside RdfFusionContext::new
         let object_id_encoding = storage.encoding().object_id_encoding().cloned();
         let encodings = RdfFusionEncodings::new(
             Arc::clone(&PLAIN_TERM_ENCODING),

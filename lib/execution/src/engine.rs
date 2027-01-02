@@ -210,7 +210,7 @@ impl RdfFusionContext {
                 .build()?;
             entailment.update_from_context(&default_context).await
         } else {
-            exec_err!("Entailment is not enabled for this context!")? // REVIEW Should this be an exec_err or something else?
+            exec_err!("Entailment is not enabled for this context!")?
         }
     }
 }

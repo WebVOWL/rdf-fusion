@@ -190,7 +190,6 @@ fn try_rdfs_1(
         && p.as_str() == rdf!("type")
         && o.as_str() == rdfs!("Datatype")
     {
-        // println!("RDFS 1");
         vec![/* STUB */]
     } else {
         vec![]
@@ -210,7 +209,6 @@ fn try_rdfs_2(
         && p.as_str() == rdf!("type")
         && let Some(bindings) = get_domain_bindings(rw, object)
     {
-        // println!("RDFS 2");
         bindings
             .into_iter()
             .map(|binding| {
@@ -239,7 +237,6 @@ fn try_rdfs_3(
         && p.as_str() == rdf!("type")
         && let Some(bindings) = get_range_bindings(rw, object)
     {
-        // println!("RDFS 3");
         bindings
             .into_iter()
             .map(|binding| {
@@ -268,7 +265,6 @@ fn try_rdfs_4(
         && p.as_str() == rdf!("type")
         && o.as_str() == rdfs!("Resource")
     {
-        // println!("RDFS 4");
         let predicate =
             NamedNodePattern::Variable(Variable::new_unchecked(COL_PREDICATE));
 
@@ -294,7 +290,6 @@ fn try_rdfs_5(
         && p.as_str() == rdfs!("subPropertyOf")
         && let Some(bindings) = get_property_bindings(rw, object)
     {
-        // println!("RDFS 5");
         bindings
             .into_iter()
             .map(|binding| {
@@ -324,7 +319,6 @@ fn try_rdfs_6(
         && subject == object
         && let Some(bindings) = all_properties(rw)
     {
-        // println!("RDFS 6");
         bindings
             .into_iter()
             .map(|binding| {
@@ -353,7 +347,6 @@ fn try_rdfs_7(
         && let Some(bindings) =
             get_property_bindings(rw, &TermPattern::NamedNode(p.clone()))
     {
-        // println!("RDFS 7");
         bindings
             .into_iter()
             .map(|binding| {
@@ -382,7 +375,6 @@ fn try_rdfs_8(
         && p.as_str() == rdfs!("subClassOf")
         && o.as_str() == rdfs!("Resource")
     {
-        // println!("RDFS 8");
         vec![T!(subject.clone(), rdf_type!(), rdfs_Class!())]
     } else {
         vec![]
@@ -402,7 +394,6 @@ fn try_rdfs_9(
         && p.as_str() == rdf!("type")
         && let Some(bindings) = get_class_bindings(rw, object)
     {
-        // println!("RDFS 9");
         bindings
             .into_iter()
             .map(|binding| {
@@ -432,7 +423,6 @@ fn try_rdfs_10(
         && subject == object
         && let Some(bindings) = all_classes(rw)
     {
-        // println!("RDFS 10");
         bindings
             .into_iter()
             .map(|binding| {
@@ -461,7 +451,6 @@ fn try_rdfs_11(
         && p.as_str() == rdfs!("subClassOf")
         && let Some(bindings) = get_class_bindings(rw, object)
     {
-        // println!("RDFS 11");
         bindings
             .into_iter()
             .map(|binding| {
@@ -490,7 +479,6 @@ fn try_rdfs_12(
         && p.as_str() == rdfs!("subPropertyOf")
         && o.as_str() == rdfs!("member")
     {
-        // println!("RDFS 12");
         vec![T!(
             subject.clone(),
             rdf_type!(),
@@ -515,7 +503,6 @@ fn try_rdfs_13(
         && p.as_str() == rdfs!("subClassOf")
         && o.as_str() == rdfs!("Literal")
     {
-        // println!("RDFS 13");
         vec![T!(subject.clone(), rdf_type!(), rdfs_Datatype!())]
     } else {
         vec![]
@@ -536,13 +523,13 @@ fn union_triples(
     })?;
     // NOTE Because blank nodes aren't able to be coerced to a schema that makes sense,
     // we need to project them away *before* we make a union or the Optimizer will raise an error.
-    iter.fold(
-        Ok(builder.create_pattern(active_graph.clone(), graph_variable.clone(), init)),
+    iter.try_fold(
+        builder.create_pattern(active_graph.clone(), graph_variable.clone(), init),
         |init, triple| {
             builder
                 .create_pattern(active_graph.clone(), graph_variable.clone(), triple)
                 .project(projection_variables)?
-                .union(init?.project(projection_variables)?.build()?)
+                .union(init.project(projection_variables)?.build()?)
         },
     )
 }
@@ -567,18 +554,18 @@ pub(crate) fn try_derive(
         while let Some(ref triple) = queue.pop_back() {
             try_rdfs_1(rw, triple)
                 .into_iter()
-                .chain(try_rdfs_2(rw, triple).into_iter())
-                .chain(try_rdfs_3(rw, triple).into_iter())
-                .chain(try_rdfs_4(rw, triple).into_iter())
-                .chain(try_rdfs_5(rw, triple).into_iter())
-                .chain(try_rdfs_6(rw, triple).into_iter())
-                .chain(try_rdfs_7(rw, triple).into_iter())
-                .chain(try_rdfs_8(rw, triple).into_iter())
-                .chain(try_rdfs_9(rw, triple).into_iter())
-                .chain(try_rdfs_10(rw, triple).into_iter())
-                .chain(try_rdfs_11(rw, triple).into_iter())
-                .chain(try_rdfs_12(rw, triple).into_iter())
-                .chain(try_rdfs_13(rw, triple).into_iter())
+                .chain(try_rdfs_2(rw, triple))
+                .chain(try_rdfs_3(rw, triple))
+                .chain(try_rdfs_4(rw, triple))
+                .chain(try_rdfs_5(rw, triple))
+                .chain(try_rdfs_6(rw, triple))
+                .chain(try_rdfs_7(rw, triple))
+                .chain(try_rdfs_8(rw, triple))
+                .chain(try_rdfs_9(rw, triple))
+                .chain(try_rdfs_10(rw, triple))
+                .chain(try_rdfs_11(rw, triple))
+                .chain(try_rdfs_12(rw, triple))
+                .chain(try_rdfs_13(rw, triple))
                 .for_each(|triple| {
                     if derived.insert(triple.clone()) {
                         queue.push_back(triple);
