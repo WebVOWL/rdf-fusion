@@ -1,4 +1,3 @@
-use crate::bgp::BgpNode;
 use crate::check_same_schema;
 use crate::extend::ExtendNode;
 use crate::extend::rewrite_extend_node;
@@ -84,31 +83,14 @@ impl OptimizerRule for RdfFusionLoweringRule {
             return Ok(Transformed::no(plan));
         }
 
-        plan.transform_down_up(
-            |plan| {
-                if is_bgp_or_quad_pattern(&plan) {
-                    Ok(Transformed::new(plan, false, TreeNodeRecursion::Jump))
-                } else {
-                    Ok(Transformed::no(plan))
-                }
-            },
-            |plan| {
-                let new_plan = match self.try_lower(&plan)? {
-                    Some(new_plan) => Transformed::yes(new_plan),
-                    None => Transformed::no(plan),
-                };
-                Ok(new_plan)
-            },
-        )
+        plan.transform_up(|plan| {
+            let new_plan = match self.try_lower(&plan)? {
+                Some(new_plan) => Transformed::yes(new_plan),
+                None => Transformed::no(plan),
+            };
+            Ok(new_plan)
+        })
     }
-}
-
-fn is_bgp_or_quad_pattern(plan: &LogicalPlan) -> bool {
-    let LogicalPlan::Extension(Extension { node }) = plan else {
-        return false;
-    };
-    let node = node.as_any();
-    node.is::<BgpNode>() || node.is::<QuadPatternNode>()
 }
 
 fn contains_lowerable_node(plan: &LogicalPlan) -> DFResult<bool> {
@@ -118,7 +100,7 @@ fn contains_lowerable_node(plan: &LogicalPlan) -> DFResult<bool> {
             return Ok(TreeNodeRecursion::Continue);
         };
         let node = node.as_any();
-        if node.is::<BgpNode>() || node.is::<QuadPatternNode>() {
+        if node.is::<QuadPatternNode>() {
             return Ok(TreeNodeRecursion::Jump);
         }
         if node.is::<ExtendNode>()

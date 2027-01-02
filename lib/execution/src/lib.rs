@@ -36,6 +36,7 @@
 mod builder;
 mod engine;
 mod planner;
+pub mod reasoning;
 pub mod results;
 pub mod sparql;
 

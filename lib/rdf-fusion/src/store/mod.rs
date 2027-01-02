@@ -986,6 +986,11 @@ impl Store {
             .validate(&self.context.session_context().state())
             .await
     }
+
+    /// Updates the reasoning scheme used by queries in this store to match the loaded graphs.
+    pub async fn update_entailment_scheme(&mut self) -> Result<(), QueryEvaluationError> {
+        self.context.update_entailment_scheme().await
+    }
 }
 
 impl TryFrom<RdfFusionContextBuilder> for Store {
