@@ -112,9 +112,9 @@ fn transform_crs(
         None => {
             drop(cache_guard);
 
-            // if crs_from.1 == AxisOrder::Reversed {
-            //     flip_axis_order_in_place(&mut g);
-            // }
+            if crs_from.1 == AxisOrder::Reversed {
+                flip_axis_order_in_place(&mut g);
+            }
 
             g.transform_crs_to_crs(crs_from.0, crs_to.0)
                 .or_else(|err| {
@@ -125,9 +125,9 @@ fn transform_crs(
                     )
                 })?;
 
-            // if crs_to.1 == AxisOrder::Reversed {
-            //     flip_axis_order_in_place(&mut g);
-            // }
+            if crs_to.1 == AxisOrder::Reversed {
+                flip_axis_order_in_place(&mut g);
+            }
 
             let mut write_guard = PROJECTION_CACHE
                 .write()
