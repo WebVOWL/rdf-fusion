@@ -29,7 +29,7 @@ pub async fn main() -> anyhow::Result<()> {
     let file = tokio::fs::File::open("./examples/data/park.ttl")
         .await
         .context("Could not find park.ttl")?;
-    println!("Loading");
+
     store
         .load_from_reader(file, RdfFileScanOptions::with_format(RdfFormat::Turtle))
         .await?;

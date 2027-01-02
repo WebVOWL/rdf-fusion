@@ -12,6 +12,7 @@ const EPSILON: f64 = 1e-9;
 /// requirement, the score is distributed among the queries testing it. Requirement 17 is not
 /// testable and is awarded to every system that answers at least one query correctly.
 pub struct ComplianceReport {
+    name: String,
     correct_answers: usize,
     total_queries: usize,
     requirements: Vec<RequirementScore>,
@@ -64,6 +65,7 @@ impl ComplianceReport {
         }
 
         Self {
+            name: result.suite_name.clone(),
             correct_answers,
             total_queries,
             requirements,
@@ -83,7 +85,7 @@ impl ComplianceReport {
 
 impl fmt::Display for ComplianceReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "GeoSPARQL Compliance Benchmark")?;
+        writeln!(f, "{}", self.name)?;
         writeln!(
             f,
             "Correct answers:      {}/{}",

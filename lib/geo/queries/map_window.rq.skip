@@ -1,0 +1,9 @@
+# Map window: everything that intersects a constant box.
+# CHANGE the box to one inside the subset, and run a small, a medium and a large one.
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+SELECT (COUNT(*) AS ?n)
+WHERE {
+    ?f geo:hasGeometry/geo:asWKT ?wkt .
+    FILTER(geof:sfIntersects("POLYGON((...))"^^geo:wktLiteral, ?wkt))
+}

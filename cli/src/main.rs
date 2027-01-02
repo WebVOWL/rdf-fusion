@@ -25,6 +25,7 @@ use rdf_fusion::storage::delta::{DeltaQuadsStorageBuilder, LoadMode};
 use rdf_fusion::storage::parquet::ParquetQuadStorage;
 use rdf_fusion::store::Store;
 use rdf_fusion_extensions::storage::QuadStorage;
+use rdf_fusion_geo::RdfFusionGeoExt;
 use std::env;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -149,7 +150,7 @@ pub async fn main() -> anyhow::Result<()> {
 async fn create_store(args: &Args) -> anyhow::Result<Store> {
     let location = Url::parse(&resolve_location(&args.storage.location)?)
         .context("Invalid object store URL")?;
-    let session_config = create_cli_session_config(&location, &args.command)?;
+    let session_config = create_cli_session_config(&location)?;
     let rdf_fusion_options = session_config
         .rdf_fusion_options()
         .expect("RDF fusion options must be set")
@@ -192,33 +193,21 @@ async fn create_store(args: &Args) -> anyhow::Result<Store> {
         }
     };
 
-    let context = RdfFusionContextBuilder::new()
+    let store = RdfFusionContextBuilder::new()
         .with_storage(storage)
         .with_runtime_env(Some(runtime_env))
         .with_session_config(Some(session_config))
-        .build()
-        .context("Failed to create RDF Fusion Context")?;
-    Ok(Store::new(context))
+        .with_geo()?
+        .try_into()
+        .context("Failed to create RDF Fusion Store")?;
+    Ok(store)
 }
 
-/// Creates the session config of the CLI for a store at `location` that executes `command`.
-fn create_cli_session_config(
-    location: &Url,
-    command: &Command,
-) -> anyhow::Result<SessionConfig> {
+/// Creates the session config of the CLI for a store at `location`.
+fn create_cli_session_config(location: &Url) -> anyhow::Result<SessionConfig> {
     let mut config = session_config_from_env_for_rdf_fusion()?;
 
     // CLI-specific overrides
-    //
-    // For queries, a single partition avoids the repartitioning overhead, which dominates for the
-    // selective queries that are typical for SPARQL workloads. Loading and optimizing keep
-    // DataFusion's default (the number of cores), as they parse, encode, and write the quads in
-    // parallel.
-    let is_bulk_command = matches!(command, Command::Load { .. } | Command::Optimize);
-    if env::var("DATAFUSION_EXECUTION_TARGET_PARTITIONS").is_err() && !is_bulk_command {
-        config = config.with_target_partitions(1);
-    }
-
     //
     // Executing small scans during planning overlaps their latency, which only pays off for
     // remote stores. Larger thresholds also execute broad patterns (e.g., all labels) that dynamic

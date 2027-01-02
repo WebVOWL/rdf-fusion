@@ -1,0 +1,7 @@
+# Baseline without a spatial function: fetch every forest geometry.
+PREFIX y2g: <http://kr.di.uoa.gr/yago2geo/ontology/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+SELECT (SUM(STRLEN(STR(?wkt))) AS ?chars)
+WHERE {
+    ?forest a y2g:OSM_forest ; geo:hasGeometry/geo:asWKT ?wkt .
+}

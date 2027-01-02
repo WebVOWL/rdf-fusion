@@ -1,60 +1,61 @@
 [package]
-name = "rdf-fusion-cli"
-version.workspace = true
-authors.workspace = true
-license.workspace = true
-homepage.workspace = true
-readme = "README.md"
-keywords = ["RDF", "SPARQL", "graph-database", "database"]
-categories = ["command-line-utilities", "database"]
-repository.workspace = true
-description = "RDF Fusion CLI tool and SPARQL HTTP server"
-edition.workspace = true
-rust-version.workspace = true
+  authors.workspace=true
+  categories=["command-line-utilities", "database"]
+  description="RDF Fusion CLI tool and SPARQL HTTP server"
+  edition.workspace=true
+  homepage.workspace=true
+  keywords=["RDF", "SPARQL", "graph-database", "database"]
+  license.workspace=true
+  name="rdf-fusion-cli"
+  readme="README.md"
+  repository.workspace=true
+  rust-version.workspace=true
+  version.workspace=true
 
 [[bin]]
-name = "rdf-fusion"
-path = "src/main.rs"
-doc = false
+  doc=false
+  name="rdf-fusion"
+  path="src/main.rs"
 
 [dependencies]
-anyhow.workspace = true
-clap = { workspace = true, features = ["derive"] }
-datafusion.workspace = true
-deltalake = { workspace = true, features = ["s3"] }
-object_store = { workspace = true, features = ["aws", "http"] }
-rdf-fusion.workspace = true
-rdf-fusion-extensions.workspace = true
-rdf-fusion-web.workspace = true
-snmalloc-rs.workspace = true
-sysinfo.workspace = true
-tokio = { workspace = true, features = [
-  "macros",
-  "parking_lot",
-  "rt",
-  "rt-multi-thread",
-  "signal",
-  "sync",
-  "time",
-] }
-console-subscriber = { workspace = true, optional = true }
-tokio-util.workspace = true
-tracing.workspace = true
-tracing-subscriber.workspace = true
-url.workspace = true
+  anyhow.workspace=true
+  clap={workspace=true, features=["derive"]}
+  console-subscriber={workspace=true, optional=true}
+  datafusion.workspace=true
+  deltalake={workspace=true, features=["s3"]}
+  object_store={workspace=true, features=["aws", "http"]}
+  rdf-fusion.workspace=true
+  rdf-fusion-extensions.workspace=true
+  rdf-fusion-geo.workspace=true
+  rdf-fusion-web.workspace=true
+  snmalloc-rs.workspace=true
+  sysinfo.workspace=true
+  tokio={workspace=true, features=[
+    "macros",
+    "parking_lot",
+    "rt",
+    "rt-multi-thread",
+    "signal",
+    "sync",
+    "time",
+  ]}
+  tokio-util.workspace=true
+  tracing.workspace=true
+  tracing-subscriber.workspace=true
+  url.workspace=true
 
 [build-dependencies]
-clap = { workspace = true, features = ["derive"] }
-clap_complete.workspace = true
-clap_mangen.workspace = true
+  clap={workspace=true, features=["derive"]}
+  clap_complete.workspace=true
+  clap_mangen.workspace=true
 
 [lints]
-workspace = true
+  workspace=true
 
 [dev-dependencies]
-assert_cmd.workspace = true
-insta.workspace = true
-tempfile.workspace = true
+  assert_cmd.workspace=true
+  insta.workspace=true
+  tempfile.workspace=true
 
 [features]
-perf-debugging = ["console-subscriber"]
+  perf-debugging=["console-subscriber"]

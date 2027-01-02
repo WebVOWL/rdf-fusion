@@ -1,0 +1,14 @@
+# Containment join: the 10 cities with the most parks.
+# Tests every pair of a city and a park. 
+PREFIX y2g: <http://kr.di.uoa.gr/yago2geo/ontology/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+SELECT ?city (COUNT(*) AS ?parks)
+WHERE {
+    ?city a y2g:OSM_city ; geo:hasGeometry/geo:asWKT ?c .
+    ?park a y2g:OSM_park ; geo:hasGeometry/geo:asWKT ?p .
+    FILTER(geof:sfContains(?c, ?p))
+}
+GROUP BY ?city
+ORDER BY DESC(?parks) ?city
+LIMIT 10
